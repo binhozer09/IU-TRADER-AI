@@ -12,7 +12,7 @@ import kotlin.math.exp
  */
 object MarketResearchEngine {
     data class Levels(val support: Double, val resistance: Double, val nearSupport: Boolean, val nearResistance: Boolean)
-    data class Backtest(val trades: Int, val wins: Int, val losses: Int, val winRate: Double, val note: String)
+    data class Backtest(val trades: Int, val wins: Int, val losses: Int, val winRate: Double, val note: String, val expiry: Int = 1)
 
     data class Calibration(val left: Float, val top: Float, val right: Float, val bottom: Float, val timeframe: String)
 
@@ -39,7 +39,7 @@ object MarketResearchEngine {
     }
 
 
-    private fun timeframeMillis(timeframe: String): Long = when (timeframe) {
+    fun timeframeDurationMs(timeframe: String): Long = when (timeframe) {
         "5s" -> 5_000L
         "15s" -> 15_000L
         "30s" -> 30_000L
@@ -66,52 +66,54 @@ object MarketResearchEngine {
      * Stores a rolling visual-candle series. The current rightmost candle is sampled
      * no more often than the selected timeframe. Values remain screen-coordinate estimates.
      */
+    private fun validCandle(c: TechnicalAnalysisEngine.Candle): Boolean {
+        val values=listOf(c.open,c.high,c.low,c.close,c.body,c.upperWick,c.lowerWick)
+        return values.all{it.isFinite()}&&c.high>=maxOf(c.open,c.close)&&c.low<=minOf(c.open,c.close)&&
+            c.high>c.low&&c.body>=0.0&&c.upperWick>=0.0&&c.lowerWick>=0.0
+    }
+
     @Synchronized
     fun updateRollingCandles(context: Context, visible: List<TechnicalAnalysisEngine.Candle>): List<TechnicalAnalysisEngine.Candle> {
-        if (visible.isEmpty()) return loadRollingCandles(context)
-        val prefs = context.getSharedPreferences("visual_candle_history", Context.MODE_PRIVATE)
-        val interval = timeframeMillis(calibration(context).timeframe)
-        val bucket = System.currentTimeMillis() / interval
-        val stored = try { JSONArray(prefs.getString("candles", "[]")) } catch (_: Exception) { JSONArray() }
-        val history = mutableListOf<TechnicalAnalysisEngine.Candle>()
-        for (i in 0 until stored.length()) stored.optJSONObject(i)?.let { history.add(parseCandle(it)) }
-
-        val current = visible.last()
-        val pendingJson = prefs.getString("pending_candle", null)
-        val lastBucket = prefs.getLong("last_bucket", -1L)
-
-        if (lastBucket < 0L || history.isEmpty()) {
-            // Seed only completed visible candles; keep the rightmost candle as the live sample.
-            history.clear()
-            history.addAll(visible.dropLast(1).takeLast(200))
-            prefs.edit()
-                .putLong("last_bucket", bucket)
-                .putString("pending_candle", candleJson(current).toString())
-                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString())
-                .apply()
-        } else if (bucket > lastBucket) {
-            // Close the previous interval exactly once, then begin the next interval.
-            if (pendingJson != null) {
-                try { history.add(parseCandle(JSONObject(pendingJson))) } catch (_: Exception) { }
-            }
-            while (history.size > 500) history.removeAt(0)
-            prefs.edit()
-                .putLong("last_bucket", bucket)
-                .putString("pending_candle", candleJson(current).toString())
-                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString())
-                .apply()
-        } else {
-            // Update the in-progress candle without adding duplicate historical rows.
-            prefs.edit().putString("pending_candle", candleJson(current).toString()).apply()
+        val clean=visible.filter(::validCandle).takeLast(200)
+        if(clean.size<5)return loadRollingCandles(context)
+        val prefs=context.getSharedPreferences("visual_candle_history",Context.MODE_PRIVATE)
+        val tf=calibration(context).timeframe
+        val interval=timeframeDurationMs(tf)
+        val bucket=System.currentTimeMillis()/interval
+        val medianBody=clean.map{it.body}.sorted().let{it[it.size/2]}.toFloat()
+        val previousScale=prefs.getFloat("body_scale",-1f)
+        val previousTf=prefs.getString("stored_timeframe",null)
+        val ratio=if(previousScale>0f&&medianBody>0f)medianBody/previousScale else 1f
+        val scaleChanged=previousScale>0f&&(ratio<0.40f||ratio>2.50f)
+        val tfChanged=previousTf!=null&&previousTf!=tf
+        if(scaleChanged||tfChanged)prefs.edit().clear().apply()
+        prefs.edit().putFloat("body_scale",medianBody).putString("stored_timeframe",tf).apply()
+        val stored=try{JSONArray(prefs.getString("candles","[]"))}catch(_:Exception){JSONArray()}
+        val history=mutableListOf<TechnicalAnalysisEngine.Candle>()
+        for(i in 0 until stored.length()){
+            val obj=stored.optJSONObject(i)?:continue
+            runCatching{parseCandle(obj)}.getOrNull()?.takeIf(::validCandle)?.let(history::add)
         }
-        // Inclui a vela em formação na análise; antes ela ficava de fora até o próximo período.
-        return (history + current).takeLast(500)
+        val current=clean.last()
+        val pending=prefs.getString("pending_candle",null)
+        val lastBucket=prefs.getLong("last_bucket",-1L)
+        if(lastBucket<0L||history.isEmpty()){
+            history.clear();history.addAll(clean.dropLast(1).takeLast(200))
+            prefs.edit().putLong("last_bucket",bucket).putString("pending_candle",candleJson(current).toString())
+                .putString("candles",JSONArray().apply{history.forEach{put(candleJson(it))}}.toString()).apply()
+        }else if(bucket>lastBucket){
+            if(pending!=null)runCatching{parseCandle(JSONObject(pending))}.getOrNull()?.takeIf(::validCandle)?.let(history::add)
+            while(history.size>500)history.removeAt(0)
+            prefs.edit().putLong("last_bucket",bucket).putString("pending_candle",candleJson(current).toString())
+                .putString("candles",JSONArray().apply{history.forEach{put(candleJson(it))}}.toString()).apply()
+        }else prefs.edit().putString("pending_candle",candleJson(current).toString()).apply()
+        return (history+current).takeLast(500)
     }
 
     fun loadRollingCandles(context: Context): List<TechnicalAnalysisEngine.Candle> {
         val a = try { JSONArray(context.getSharedPreferences("visual_candle_history", Context.MODE_PRIVATE)
             .getString("candles", "[]")) } catch (_: Exception) { JSONArray() }
-        return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> parseCandle(o) } }
+        return (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o -> runCatching { parseCandle(o) }.getOrNull() } }.filter(::validCandle)
     }
 
     fun resetRollingCandles(context: Context) {
@@ -150,89 +152,118 @@ object MarketResearchEngine {
      * Simple walk-forward simulation. Entry uses only information available at candle i;
      * outcome is the direction of the next candle. No payout/expiry claim is made.
      */
-    fun backtest(candles: List<TechnicalAnalysisEngine.Candle>): Backtest {
-        if (candles.size < TechnicalAnalysisEngine.MIN_CANDLES + 1) return Backtest(0, 0, 0, 0.0, "Dados insuficientes: envie ao menos ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles.")
-        var wins = 0
-        var losses = 0
-        for (i in (TechnicalAnalysisEngine.MIN_CANDLES - 1) until candles.lastIndex) {
-            val sample = candles.subList(0, i + 1)
-            val result = TechnicalAnalysisEngine.analyze(sample)
-            val next = candles[i + 1]
-            if (result.signal.startsWith("CALL")) {
-                if (next.close > next.open) wins++ else losses++
-            } else if (result.signal.startsWith("PUT")) {
-                if (next.close < next.open) wins++ else losses++
+    fun backtest(candles: List<TechnicalAnalysisEngine.Candle>, expiry: Int = 1): Backtest {
+        val horizon=expiry.coerceIn(1,10)
+        if(candles.size<TechnicalAnalysisEngine.MIN_CANDLES+horizon)
+            return Backtest(0,0,0,0.0,"Dados insuficientes: necessários ${TechnicalAnalysisEngine.MIN_CANDLES+horizon} candles.",horizon)
+        var wins=0;var losses=0
+        for(i in (TechnicalAnalysisEngine.MIN_CANDLES-1) until (candles.size-horizon)){
+            val result=TechnicalAnalysisEngine.analyze(candles.subList(0,i+1))
+            val entry=candles[i].close;val exit=candles[i+horizon].close
+            when{
+                result.signal.startsWith("CALL")&&exit>entry->wins++
+                result.signal.startsWith("CALL")&&exit<entry->losses++
+                result.signal.startsWith("PUT")&&exit<entry->wins++
+                result.signal.startsWith("PUT")&&exit>entry->losses++
             }
         }
-        val n = wins + losses
-        return Backtest(n, wins, losses, if (n == 0) 0.0 else wins * 100.0 / n,
-            "Simulação direcional candle seguinte; não representa payout nem lucro real.")
+        val total=wins+losses
+        return Backtest(total,wins,losses,if(total==0)0.0 else wins*100.0/total,
+            "Walk-forward: entrada no fechamento do sinal e saída após $horizon candle(s); empates omitidos; sem payout ou lucro real.",horizon)
     }
 
-    /**
-     * Online logistic model trained only from manually labeled historical signals.
-     * Requires at least 30 labeled examples and both outcomes; otherwise returns null.
-     */
     fun trainAdaptiveModel(context: Context): String {
-        val p = context.getSharedPreferences("signal_history", Context.MODE_PRIVATE)
-        val rows = JSONArray(p.getString("rows", "[]"))
-        val samples = mutableListOf<Pair<DoubleArray, Double>>()
-        var latestLabelTime = 0L
-        for (i in 0 until rows.length()) {
-            val o = rows.optJSONObject(i) ?: continue
-            val outcome = o.optString("outcome")
-            if (outcome != "ACERTO" && outcome != "ERRO") continue
-            latestLabelTime = maxOf(latestLabelTime, o.optLong("labeledAt"))
-            val signal = o.optString("signal")
-            val features = doubleArrayOf(
-                if (signal.startsWith("CALL")) 1.0 else if (signal.startsWith("PUT")) -1.0 else 0.0,
-                ((o.optDouble("rsi", 50.0) - 50.0) / 50.0).coerceIn(-1.0, 1.0),
-                if (o.optString("trend") == "Alta") 1.0 else if (o.optString("trend") == "Baixa") -1.0 else 0.0
-            )
-            samples.add(features to if (outcome == "ACERTO") 1.0 else 0.0)
+        val rows=try{JSONArray(context.getSharedPreferences("signal_history",Context.MODE_PRIVATE).getString("rows","[]"))}catch(_:Exception){JSONArray()}
+        val samples=mutableListOf<Pair<DoubleArray,Double>>()
+        var latestLabel=0L
+        for(i in 0 until rows.length()){
+            val o=rows.optJSONObject(i)?:continue
+            val outcome=o.optString("outcome");val signal=o.optString("signal")
+            if(outcome!="ACERTO"&&outcome!="ERRO")continue
+            if(!signal.startsWith("CALL")&&!signal.startsWith("PUT"))continue
+            latestLabel=maxOf(latestLabel,o.optLong("labeledAt"))
+            val x=doubleArrayOf(if(signal.startsWith("CALL"))1.0 else -1.0,
+                ((o.optDouble("rsi",50.0)-50.0)/50.0).coerceIn(-1.0,1.0),
+                when(o.optString("trend")){"Alta"->1.0;"Baixa"->-1.0;else->0.0})
+            samples.add(x to if(outcome=="ACERTO")1.0 else 0.0)
         }
-        val fingerprint = "${samples.size}:${latestLabelTime}"
-        if (samples.size < 40 || samples.none { it.second == 1.0 } || samples.none { it.second == 0.0 })
-            return "Modelo experimental aguardando 40 sinais rotulados, com acertos e erros."
-        val modelPrefs = context.getSharedPreferences("adaptive_model", Context.MODE_PRIVATE)
-        if (modelPrefs.getString("fingerprint", "") == fingerprint)
-            return "Modelo experimental treinado com ${samples.size} rótulos; validação separada: ${modelPrefs.getFloat("validationAccuracy", 0f)}%."
-        val split = (samples.size * 0.8).toInt().coerceIn(1, samples.size - 1)
-        val training = samples.take(split)
-        val validation = samples.drop(split)
-        val weights = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
-        val rate = 0.03
-        repeat(350) {
-            for ((x, y) in training) {
-                val z = (weights[0] + weights[1] * x[0] + weights[2] * x[1] + weights[3] * x[2]).coerceIn(-20.0, 20.0)
-                val prediction = 1.0 / (1.0 + exp(-z))
-                val error = y - prediction
-                weights[0] += rate * error
-                for (k in 0..2) weights[k + 1] += rate * error * x[k]
-            }
+        val prefs=context.getSharedPreferences("adaptive_model",Context.MODE_PRIVATE)
+        val fingerprint="${samples.size}:$latestLabel"
+        if(samples.size<40||samples.none{it.second==1.0}||samples.none{it.second==0.0})
+            return "IA experimental aguardando 40 resultados rotulados, com acertos e erros."
+        if(prefs.getString("fingerprint","")==fingerprint)return modelStatus(context)
+        val split=(samples.size*.8).toInt().coerceIn(1,samples.size-1)
+        val train=samples.take(split);val valid=samples.drop(split)
+        if(train.none{it.second==1.0}||train.none{it.second==0.0}||valid.none{it.second==1.0}||valid.none{it.second==0.0}){
+            prefs.edit().putInt("samples",samples.size).putFloat("validationAccuracy",0f)
+                .putBoolean("validated",false).putString("fingerprint",fingerprint).apply()
+            return "IA aguardando amostra de validação com acertos e erros."
         }
-        val correct = validation.count { (x, y) ->
-            val z = (weights[0] + weights[1] * x[0] + weights[2] * x[1] + weights[3] * x[2]).coerceIn(-20.0, 20.0)
-            ((1.0 / (1.0 + exp(-z))) >= 0.5) == (y >= 0.5)
+        val w=doubleArrayOf(0.0,0.0,0.0,0.0)
+        repeat(500){for((x,y) in train){
+            val z=(w[0]+w[1]*x[0]+w[2]*x[1]+w[3]*x[2]).coerceIn(-20.0,20.0)
+            val error=y-1.0/(1.0+exp(-z));w[0]+=.02*error
+            for(k in 0..2)w[k+1]+=.02*error*x[k]
+        }}
+        val correct=valid.count{(x,y)->
+            val z=(w[0]+w[1]*x[0]+w[2]*x[1]+w[3]*x[2]).coerceIn(-20.0,20.0)
+            (1.0/(1.0+exp(-z))>=.5)==(y>=.5)
         }
-        val accuracy = correct * 100.0 / validation.size
-        modelPrefs.edit()
-            .putFloat("bias", weights[0].toFloat())
-            .putFloat("directionWeight", weights[1].toFloat())
-            .putFloat("rsiWeight", weights[2].toFloat())
-            .putFloat("trendWeight", weights[3].toFloat())
-            .putFloat("validationAccuracy", accuracy.toFloat())
-            .putInt("samples", samples.size)
-            .putString("fingerprint", fingerprint)
-            .apply()
-        return "Modelo experimental: ${training.size} treino • ${validation.size} validação • ${String.format("%.1f", accuracy)}% acerto na amostra separada. Não gera nem confirma sinais."
+        val accuracy=correct*100.0/valid.size
+        prefs.edit().putFloat("bias",w[0].toFloat()).putFloat("directionWeight",w[1].toFloat())
+            .putFloat("rsiWeight",w[2].toFloat()).putFloat("trendWeight",w[3].toFloat())
+            .putFloat("validationAccuracy",accuracy.toFloat()).putInt("samples",samples.size)
+            .putBoolean("validated",accuracy>=55.0).putString("fingerprint",fingerprint).apply()
+        return modelStatus(context)
+    }
+
+    fun adaptiveProbability(context: Context, signal: String, rsi: Double, trend: String): Double? {
+        trainAdaptiveModel(context)
+        val p=context.getSharedPreferences("adaptive_model",Context.MODE_PRIVATE)
+        if(!p.getBoolean("validated",false)||p.getInt("samples",0)<40)return null
+        val direction=if(signal.startsWith("CALL"))1.0 else if(signal.startsWith("PUT"))-1.0 else 0.0
+        val r=((rsi-50.0)/50.0).coerceIn(-1.0,1.0)
+        val t=when(trend){"Alta"->1.0;"Baixa"->-1.0;else->0.0}
+        val z=(p.getFloat("bias",0f)+p.getFloat("directionWeight",0f)*direction+
+            p.getFloat("rsiWeight",0f)*r+p.getFloat("trendWeight",0f)*t).toDouble().coerceIn(-20.0,20.0)
+        return 1.0/(1.0+exp(-z))
+    }
+
+    fun applyAdaptiveFilter(context: Context, result: TechnicalAnalysisEngine.Result): TechnicalAnalysisEngine.Result {
+        if(!result.signal.startsWith("CALL")&&!result.signal.startsWith("PUT"))return result
+        val probability=adaptiveProbability(context,result.signal,result.rsi,result.trend)?:return result
+        return if(probability<.52)result.copy(signal="AGUARDANDO",confirmation="IA não confirmou o sinal",
+            detail=result.detail+" • IA experimental: ${String.format("%.1f",probability*100)}%; aguardando.")
+        else result.copy(confirmation=result.confirmation+" • IA validada",
+            detail=result.detail+" • Probabilidade experimental validada: ${String.format("%.1f",probability*100)}%.")
     }
 
     fun modelStatus(context: Context): String {
-        val p = context.getSharedPreferences("adaptive_model", Context.MODE_PRIVATE)
-        val n = p.getInt("samples", 0)
-        return if (n < 40) "Modelo experimental ainda não treinado (${n}/40 rótulos)." else
-            "Modelo experimental: ${n} rótulos • validação separada: ${String.format("%.1f", p.getFloat("validationAccuracy", 0f))}% • não participa dos sinais."
+        val p=context.getSharedPreferences("adaptive_model",Context.MODE_PRIVATE)
+        val n=p.getInt("samples",0);val accuracy=p.getFloat("validationAccuracy",0f)
+        return when{
+            n<40->"IA experimental não treinada: $n/40 resultados rotulados."
+            !p.getBoolean("validated",false)->"IA sem validação suficiente: ${String.format("%.1f",accuracy)}% (mínimo 55%)."
+            else->"IA experimental ativa: $n rótulos • validação separada ${String.format("%.1f",accuracy)}%."
+        }
+    }
+
+    fun labelLatest(context: Context, win: Boolean): Boolean {
+        val p=context.getSharedPreferences("signal_history",Context.MODE_PRIVATE)
+        val rows=try{JSONArray(p.getString("rows","[]"))}catch(_:Exception){JSONArray()}
+        val now=System.currentTimeMillis()
+        for(i in rows.length()-1 downTo 0){
+            val row=rows.optJSONObject(i)?:continue
+            if(row.optString("outcome")!="PENDENTE")continue
+            val signal=row.optString("signal")
+            if(!signal.startsWith("CALL")&&!signal.startsWith("PUT"))continue
+            if(now<row.optLong("expiresAt",Long.MAX_VALUE))return false
+            row.put("outcome",if(win)"ACERTO" else "ERRO");row.put("labeledAt",now)
+            p.edit().putString("rows",rows.toString()).apply()
+            trainAdaptiveModel(context)
+            return true
+        }
+        return false
     }
 
     fun enrich(context: Context, candles: List<TechnicalAnalysisEngine.Candle>, result: TechnicalAnalysisEngine.Result): String {
@@ -254,7 +285,7 @@ object MarketResearchEngine {
         val advancedLevels = AdvancedMarketAnalysis.levels(candles)
         val advancedFib = AdvancedMarketAnalysis.fibonacci(candles)
         val advancedBreakout = AdvancedMarketAnalysis.breakout(candles)
-        val probability = AdvancedMarketAnalysis.trainAndPredict(context, result.signal, result.rsi, result.trend)
+        val probability = adaptiveProbability(context, result.signal, result.rsi, result.trend)
         val advancedText = if (advancedLevels == null) "Níveis avançados: aguardando histórico" else
             "Zonas por pivôs: suporte %.1f (%d toques) • resistência %.1f (%d toques)".format(
                 advancedLevels.support, advancedLevels.supportTouches, advancedLevels.resistance, advancedLevels.resistanceTouches)
@@ -266,9 +297,9 @@ object MarketResearchEngine {
             "IA experimental: probabilidade estimada %.1f%% • não é garantia".format(probability * 100.0)
         val p = context.getSharedPreferences("chart_calibration", Context.MODE_PRIVATE)
         val tf = p.getString("timeframe", "1m") ?: "1m"
-        val bt = AdvancedMarketAnalysis.backtest(candles.takeLast(240), 1)
+        val bt = backtest(candles.takeLast(240), 1)
         val btText = if (bt.trades == 0) "Backtest: aguardando histórico e sinais" else
-            "Backtest visual após 1 candle: ${bt.trades} sinais • ${String.format("%.1f", bt.rate)}% acerto; sem payout"
+            "Backtest visual após ${bt.expiry} candle(s): ${bt.trades} sinais • ${String.format("%.1f", bt.winRate)}% acerto; sem payout"
         return result.detail + "\n" + levelText + "\n" + fibText + "\n" + advancedText + "\n" +
             fibAdvancedText + "\n" + breakoutAdvancedText + " • Período: " + tf + "\n" +
             btText + "\n" + probabilityText + "\n" + model
