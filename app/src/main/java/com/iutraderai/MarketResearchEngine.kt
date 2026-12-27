@@ -250,11 +250,26 @@ object MarketResearchEngine {
         val breakout = when { lastClose > swingHigh -> "Possível rompimento da máxima anterior"; lastClose < swingLow -> "Possível rompimento da mínima anterior"; else -> "Sem rompimento confirmado" }
         val fibText = "Fibonacci visual 38,2% %.1f • 61,8% %.1f • %s".format(fib382, fib618, breakout)
         val model = trainAdaptiveModel(context)
+        val advancedLevels = AdvancedMarketAnalysis.levels(candles)
+        val advancedFib = AdvancedMarketAnalysis.fibonacci(candles)
+        val advancedBreakout = AdvancedMarketAnalysis.breakout(candles)
+        val probability = AdvancedMarketAnalysis.trainAndPredict(context, result.signal, result.rsi, result.trend)
+        val advancedText = if (advancedLevels == null) "Níveis avançados: aguardando histórico" else
+            "Zonas por pivôs: suporte %.1f (%d toques) • resistência %.1f (%d toques)".format(
+                advancedLevels.support, advancedLevels.supportTouches, advancedLevels.resistance, advancedLevels.resistanceTouches)
+        val fibAdvancedText = if (advancedFib == null) "Fibonacci: aguardando histórico" else
+            "Fibonacci %s: 38,2%% %.1f • 50%% %.1f • 61,8%% %.1f".format(
+                advancedFib.direction, advancedFib.r382, advancedFib.r500, advancedFib.r618)
+        val breakoutAdvancedText = "Rompimento: " + advancedBreakout.description
+        val probabilityText = if (probability == null) "IA adaptativa: precisa de 40 sinais rotulados (acertos e erros)" else
+            "IA experimental: probabilidade estimada %.1f%% • não é garantia".format(probability * 100.0)
         val p = context.getSharedPreferences("chart_calibration", Context.MODE_PRIVATE)
         val tf = p.getString("timeframe", "1m") ?: "1m"
-        val bt = if (candles.size >= TechnicalAnalysisEngine.MIN_CANDLES + 1) backtest(candles.takeLast(240)) else null
-        val btText = if (bt == null) "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles" else
-            "Backtest direcional: ${bt.trades} sinais • ${String.format("%.1f", bt.winRate)}% acerto (amostra visual)"
-        return result.detail + "\n" + levelText + "\n" + fibText + " • Período: " + tf + "\n" + btText + "\n" + model
+        val bt = AdvancedMarketAnalysis.backtest(candles.takeLast(240), 1)
+        val btText = if (bt.trades == 0) "Backtest: aguardando histórico e sinais" else
+            "Backtest visual após 1 candle: ${bt.trades} sinais • ${String.format("%.1f", bt.rate)}% acerto; sem payout"
+        return result.detail + "\n" + levelText + "\n" + fibText + "\n" + advancedText + "\n" +
+            fibAdvancedText + "\n" + breakoutAdvancedText + " • Período: " + tf + "\n" +
+            btText + "\n" + probabilityText + "\n" + model
     }
 }
