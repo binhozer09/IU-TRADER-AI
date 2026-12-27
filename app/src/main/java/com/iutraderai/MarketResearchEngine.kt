@@ -238,12 +238,22 @@ object MarketResearchEngine {
         val levelText = if (l == null) "Suporte/resistência: dados insuficientes" else
             "Suporte %.1f • Resistência %.1f • %s".format(l.support, l.resistance,
                 when { l.nearSupport -> "próximo do suporte"; l.nearResistance -> "próximo da resistência"; else -> "entre níveis" })
+        val recent = candles.takeLast(31)
+        val prior = recent.dropLast(1)
+        val swingHigh = prior.maxOfOrNull { it.high } ?: 0.0
+        val swingLow = prior.minOfOrNull { it.low } ?: 0.0
+        val swingRange = (swingHigh - swingLow).coerceAtLeast(1e-9)
+        val fib382 = swingHigh - swingRange * 0.382
+        val fib618 = swingHigh - swingRange * 0.618
+        val lastClose = recent.lastOrNull()?.close ?: 0.0
+        val breakout = when { lastClose > swingHigh -> "Possível rompimento da máxima anterior"; lastClose < swingLow -> "Possível rompimento da mínima anterior"; else -> "Sem rompimento confirmado" }
+        val fibText = "Fibonacci visual 38,2% %.1f • 61,8% %.1f • %s".format(fib382, fib618, breakout)
         val model = trainAdaptiveModel(context)
         val p = context.getSharedPreferences("chart_calibration", Context.MODE_PRIVATE)
         val tf = p.getString("timeframe", "1m") ?: "1m"
         val bt = if (candles.size >= TechnicalAnalysisEngine.MIN_CANDLES + 1) backtest(candles.takeLast(240)) else null
         val btText = if (bt == null) "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles" else
             "Backtest direcional: ${bt.trades} sinais • ${String.format("%.1f", bt.winRate)}% acerto (amostra visual)"
-        return result.detail + "\\n" + levelText + " • Período: " + tf + "\\n" + btText + "\\n" + model
+        return result.detail + "\\n" + levelText + "\\n" + fibText + " • Período: " + tf + "\\n" + btText + "\\n" + model
     }
 }
