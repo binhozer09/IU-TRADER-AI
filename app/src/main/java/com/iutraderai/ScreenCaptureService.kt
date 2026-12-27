@@ -93,9 +93,9 @@ class ScreenCaptureService : Service() {
                     val detail = info?.detail
                         ?: "A imagem chegou, mas o analisador não conseguiu processar este quadro. Verifique a área calibrada e tente novamente."
                     // Protocolo estruturado: a interface não precisa interpretar texto multilinha.
-                    val status = "CAPTURA ATIVA • $frameCount quadros\\n" +
-                        (info?.width ?: image.width) + " × " + (info?.height ?: image.height) + "\\n" +
-                        signal + "\\n" + trend + " • " + confirmation + "\\n" + detail
+                    val status = "CAPTURA ATIVA • $frameCount quadros\n" +
+                        (info?.width ?: image.width) + " × " + (info?.height ?: image.height) + "\n" +
+                        signal + "\n" + trend + " • " + confirmation + "\n" + detail
                     update.putExtra(EXTRA_FRAME_STATUS, status)
                     update.putExtra(EXTRA_SIGNAL, signal)
                     update.putExtra(EXTRA_TREND, trend)
