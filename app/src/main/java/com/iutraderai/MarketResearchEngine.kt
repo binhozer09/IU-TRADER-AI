@@ -118,13 +118,15 @@ object MarketResearchEngine {
 
     fun levels(candles: List<TechnicalAnalysisEngine.Candle>): Levels? {
         if (candles.size < 8) return null
-        val window = candles.takeLast(30)
-        val support = window.minOf { it.low }
-        val resistance = window.maxOf { it.high }
-        val last = window.last().close
+        val window = candles.takeLast(31)
+        val current = window.last().close
+        val completed = window.dropLast(1)
+        val pivotLows = completed.indices.filter { i -> i in 1 until completed.lastIndex && completed[i].low <= completed[i - 1].low && completed[i].low <= completed[i + 1].low }.map { completed[it].low }
+        val pivotHighs = completed.indices.filter { i -> i in 1 until completed.lastIndex && completed[i].high >= completed[i - 1].high && completed[i].high >= completed[i + 1].high }.map { completed[it].high }
+        val support = pivotLows.filter { it <= current }.maxOrNull() ?: completed.minOf { it.low }
+        val resistance = pivotHighs.filter { it >= current }.minOrNull() ?: completed.maxOf { it.high }
         val span = (resistance - support).coerceAtLeast(1e-9)
-        return Levels(support, resistance, abs(last - support) / span <= 0.12,
-            abs(resistance - last) / span <= 0.12)
+        return Levels(support, resistance, abs(current - support) / span <= 0.12, abs(resistance - current) / span <= 0.12)
     }
 
     fun applyLevelFilter(
