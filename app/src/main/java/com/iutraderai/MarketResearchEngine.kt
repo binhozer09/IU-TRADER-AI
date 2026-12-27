@@ -53,10 +53,10 @@ object MarketResearchEngine {
      * outcome is the direction of the next candle. No payout/expiry claim is made.
      */
     fun backtest(candles: List<TechnicalAnalysisEngine.Candle>): Backtest {
-        if (candles.size < 30) return Backtest(0, 0, 0, 0.0, "Dados insuficientes: envie ao menos 30 candles.")
+        if (candles.size < 35) return Backtest(0, 0, 0, 0.0, "Dados insuficientes: envie ao menos 35 candles.")
         var wins = 0
         var losses = 0
-        for (i in 26 until candles.lastIndex) {
+        for (i in 33 until candles.lastIndex) {
             val sample = candles.subList(0, i + 1)
             val result = TechnicalAnalysisEngine.analyze(sample)
             val next = candles[i + 1]
@@ -127,8 +127,8 @@ object MarketResearchEngine {
         val model = trainAdaptiveModel(context)
         val p = context.getSharedPreferences("chart_calibration", Context.MODE_PRIVATE)
         val tf = p.getString("timeframe", "1m") ?: "1m"
-        val bt = if (candles.size >= 30) backtest(candles.takeLast(120)) else null
-        val btText = if (bt == null) "Backtest: aguardando 30 candles" else
+        val bt = if (candles.size >= 35) backtest(candles.takeLast(120)) else null
+        val btText = if (bt == null) "Backtest: aguardando 35 candles" else
             "Backtest direcional: ${bt.trades} sinais • ${String.format("%.1f", bt.winRate)}% acerto (amostra visual)"
         return result.detail + "\\n" + levelText + " • Período: " + tf + "\\n" + btText + "\\n" + model
     }
