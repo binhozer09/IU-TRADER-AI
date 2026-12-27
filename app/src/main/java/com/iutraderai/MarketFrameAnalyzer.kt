@@ -50,8 +50,8 @@ object MarketFrameAnalyzer {
                 candles.add(TechnicalAnalysisEngine.Candle(open,hi.toDouble(),lo.toDouble(),close,bullish,body,wick,wick))
             }
         }
-        if(candles.size<26)return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
-            "Aguardando 26 candles visuais; reconhecidos: ${candles.size}. Ajuste zoom e posição.")
+        if(candles.size<34)return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
+            "Aguardando 34 candles visuais para validar MACD; reconhecidos: ${candles.size}. Ajuste a área do gráfico.")
         val result=TechnicalAnalysisEngine.analyze(candles)
         TechnicalAnalysisEngine.saveSignal(context,result)
         val enriched = MarketResearchEngine.enrich(context, candles, result)
