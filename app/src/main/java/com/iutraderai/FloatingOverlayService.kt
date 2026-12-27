@@ -14,6 +14,13 @@ import android.widget.TextView
 class FloatingOverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var panel: View? = null
+    private var expanded = true
+    private var paused = false
+    private lateinit var content: LinearLayout
+    private lateinit var details: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var title: TextView
+    private lateinit var params: WindowManager.LayoutParams
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (panel == null) showPanel()
@@ -22,39 +29,38 @@ class FloatingOverlayService : Service() {
 
     private fun showPanel() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val content = LinearLayout(this).apply {
+        content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 14, 18, 14)
-            setBackgroundColor(0xEE101827.toInt())
+            setPadding(16, 12, 16, 12)
+            setBackgroundColor(0xF0141D2B.toInt())
         }
-        content.addView(TextView(this).apply {
-            text = "IU TRADER AI  •  PRÉVIA"
-            textSize = 14f
-            setTextColor(0xFF7DD3FC.toInt())
-        })
-        val status = TextView(this).apply {
-            text = "SINAL: AGUARDANDO\nTendência: ainda não analisada\nConfirmação: pendente"
+        title = TextView(this).apply {
+            text = "IU TRADER AI     •     ARRASTE AQUI"
+            textSize = 13f
+            setTextColor(0xFF67E8F9.toInt())
+            setPadding(4, 4, 4, 10)
+        }
+        content.addView(title)
+        details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        status = TextView(this).apply {
+            text = "SINAL: AGUARDANDO\nCaptura: não iniciada\nLeitura do gráfico: em desenvolvimento"
             textSize = 13f
             setTextColor(0xFFFFFFFF.toInt())
-            setPadding(0, 12, 0, 12)
+            setPadding(4, 8, 4, 12)
         }
-        content.addView(status)
-        val controls = LinearLayout(this)
-        controls.addView(TextView(this).apply {
-            text = " PAUSAR "
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(8, 8, 8, 8)
-            setOnClickListener { status.text = "SINAL: AGUARDANDO\nAnálise pausada." }
+        details.addView(status)
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(control("PAUSAR") {
+            paused = !paused
+            status.text = if (paused) "ANÁLISE PAUSADA\nNenhum sinal será apresentado."
+            else "SINAL: AGUARDANDO\nCaptura ativa quando autorizada.\nLeitura do gráfico em desenvolvimento."
         })
-        controls.addView(TextView(this).apply {
-            text = " FECHAR "
-            setTextColor(0xFFFFB4AB.toInt())
-            setPadding(8, 8, 8, 8)
-            setOnClickListener { stopSelf() }
-        })
-        content.addView(controls)
+        controls.addView(control("MINIMIZAR") { setExpanded(false) })
+        controls.addView(control("FECHAR") { stopSelf() })
+        details.addView(controls)
+        content.addView(details)
 
-        val params = WindowManager.LayoutParams(
+        params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -62,30 +68,49 @@ class FloatingOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 16; y = 180 }
 
-        content.setOnTouchListener(object : View.OnTouchListener {
-            private var startX = 0
-            private var startY = 0
-            private var touchX = 0f
-            private var touchY = 0f
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = params.x; startY = params.y
-                        touchX = event.rawX; touchY = event.rawY
-                        return true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        params.x = startX - (event.rawX - touchX).toInt()
-                        params.y = startY + (event.rawY - touchY).toInt()
-                        windowManager.updateViewLayout(content, params)
-                        return true
-                    }
-                }
-                return false
-            }
-        })
+        title.setOnTouchListener(dragListener())
         panel = content
         windowManager.addView(content, params)
+    }
+
+    private fun control(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 11f
+        setTextColor(0xFFFFFFFF.toInt())
+        setPadding(10, 12, 10, 12)
+        setOnClickListener { action() }
+    }
+
+    private fun setExpanded(value: Boolean) {
+        expanded = value
+        if (expanded) {
+            details.visibility = View.VISIBLE
+            title.text = "IU TRADER AI     •     ARRASTE AQUI"
+        } else {
+            details.visibility = View.GONE
+            title.text = "IU AI  •  ABRIR"
+        }
+        title.setOnClickListener { if (!expanded) setExpanded(true) }
+        panel?.let { windowManager.updateViewLayout(it, params) }
+    }
+
+    private fun dragListener() = View.OnTouchListener { view, event ->
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                view.tag = intArrayOf(params.x, params.y, event.rawX.toInt(), event.rawY.toInt())
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val p = view.tag as? IntArray
+                if (p != null) {
+                    params.x = p[0] - (event.rawX.toInt() - p[2])
+                    params.y = p[1] + (event.rawY.toInt() - p[3])
+                    panel?.let { windowManager.updateViewLayout(it, params) }
+                }
+                true
+            }
+            else -> false
+        }
     }
 
     override fun onDestroy() {
