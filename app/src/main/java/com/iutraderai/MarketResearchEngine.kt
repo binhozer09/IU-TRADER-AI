@@ -257,7 +257,8 @@ object MarketResearchEngine {
             if(row.optString("outcome")!="PENDENTE")continue
             val signal=row.optString("signal")
             if(!signal.startsWith("CALL")&&!signal.startsWith("PUT"))continue
-            val expiryAt=row.optLong("expiresAt",row.optLong("time")+timeframeDurationMs(row.optString("timeframe","1m")))\n            if(now<expiryAt)return false
+            val expiryAt=row.optLong("expiresAt",row.optLong("time")+timeframeDurationMs(row.optString("timeframe","1m")))
+            if(now<expiryAt)return false
             row.put("outcome",if(win)"ACERTO" else "ERRO");row.put("labeledAt",now)
             p.edit().putString("rows",rows.toString()).apply()
             trainAdaptiveModel(context)
