@@ -7,6 +7,21 @@ import kotlin.math.abs
 
 /** Candles visuais estimados em coordenadas normalizadas; nunca são cotações oficiais. */
 object MarketFrameAnalyzer {
+    // Reconhece paletas comuns de candles (verde/vermelho, azul/ciano e laranja).
+    // Retorna 1 para alta, -1 para baixa e 0 para pixels sem cor de candle.
+    private fun candleColor(r: Int, g: Int, b: Int): Int {
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        if (max - min < 28 || max < 65) return 0
+        return when {
+            g - r >= 20 && g >= b * 0.88 -> 1
+            b - r >= 24 && b >= g * 0.92 -> 1
+            r - g >= 20 && r >= b * 0.92 -> -1
+            r - b >= 28 && g - b >= 18 -> -1
+            else -> 0
+        }
+    }
+
     data class FrameInfo(val width:Int,val height:Int,val sampledPixels:Int,val averageLuma:Int,
         val signal:String,val trend:String,val confirmation:String,val detail:String)
 
@@ -39,9 +54,8 @@ object MarketFrameAnalyzer {
                     val g=buffer.get(idx+1).toInt() and 255
                     val b=buffer.get(idx+2).toInt() and 255
                     lum+=(.2126*r+.7152*g+.0722*b).toInt(); samples++
-                    val up=g-r>=30 && g>=r*1.12 && g>=b*1.04
-                    val down=r-g>=30 && r>=g*1.12 && r>=b*1.04
-                    if(up||down){val col=x-x0;if(up)green[col]++;if(down)red[col]++
+                    val color = candleColor(r, g, b)
+                    if(color != 0){val col=x-x0;if(color > 0)green[col]++;else red[col]++
                         top[col]=minOf(top[col],y);bottom[col]=maxOf(bottom[col],y)}
                 }
                 x++
@@ -51,6 +65,8 @@ object MarketFrameAnalyzer {
         if(samples==0)return null
         val threshold=max(2,(rh/stepY)/110)
         val active=BooleanArray(rw){green[it]+red[it]>=threshold}
+        // Fecha falhas de 1 pixel causadas por antialiasing para não dividir um candle em partes.
+        for(i in 1 until rw-1) if(!active[i] && active[i-1] && active[i+1]) active[i]=true
         val candles=mutableListOf<TechnicalAnalysisEngine.Candle>()
         var col=0
         val maxWidth=max(12,rw/18)
@@ -71,8 +87,7 @@ object MarketFrameAnalyzer {
                         val r=buffer.get(idx).toInt() and 255
                         val g=buffer.get(idx+1).toInt() and 255
                         val b=buffer.get(idx+2).toInt() and 255
-                        if((g-r>=30&&g>=r*1.12&&g>=b*1.04)||(r-g>=30&&r>=g*1.12&&r>=b*1.04))
-                            rows[cy-y0]++
+                        if(candleColor(r,g,b) != 0) rows[cy-y0]++
                     }
                     cy+=stepY
                 }
