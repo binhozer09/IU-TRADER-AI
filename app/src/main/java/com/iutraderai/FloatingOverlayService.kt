@@ -100,7 +100,13 @@ class FloatingOverlayService : Service() {
         expanded = value
         details.visibility = if (expanded) View.VISIBLE else View.GONE
         title.text = if (expanded) "IU TRADER AI     •     ARRASTE AQUI" else "IU AI  •  TOQUE PARA ABRIR"
-        title.setOnClickListener { if (!expanded) setExpanded(true) }
+        if (expanded) {
+            title.setOnTouchListener(dragListener())
+            title.setOnClickListener(null)
+        } else {
+            title.setOnTouchListener(null)
+            title.setOnClickListener { setExpanded(true) }
+        }
         panel?.let { windowManager.updateViewLayout(it, params) }
     }
 
