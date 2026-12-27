@@ -69,42 +69,39 @@ object MarketResearchEngine {
     fun updateRollingCandles(context: Context, visible: List<TechnicalAnalysisEngine.Candle>): List<TechnicalAnalysisEngine.Candle> {
         if (visible.isEmpty()) return loadRollingCandles(context)
         val prefs = context.getSharedPreferences("visual_candle_history", Context.MODE_PRIVATE)
-        val cal = calibration(context)
-        val now = System.currentTimeMillis()
-        val interval = timeframeMillis(cal.timeframe)
+        val interval = timeframeMillis(calibration(context).timeframe)
+        val bucket = System.currentTimeMillis() / interval
         val stored = try { JSONArray(prefs.getString("candles", "[]")) } catch (_: Exception) { JSONArray() }
         val history = mutableListOf<TechnicalAnalysisEngine.Candle>()
         for (i in 0 until stored.length()) stored.optJSONObject(i)?.let { history.add(parseCandle(it)) }
 
-        val last = visible.last()
-        val fingerprint = listOf(last.open, last.high, last.low, last.close, if (last.bullish) 1.0 else 0.0)
-            .joinToString("|") { "%.1f".format(java.util.Locale.US, it) }
-        val previousFingerprint = prefs.getString("pending_fingerprint", null)
-        val lastSampleAt = prefs.getLong("last_sample_at", 0L)
+        val current = visible.last()
+        val pendingJson = prefs.getString("pending_candle", null)
+        val lastBucket = prefs.getLong("last_bucket", -1L)
 
-        if (history.isEmpty()) {
-            // Initial snapshot seeds the available chart history once.
-            history.addAll(visible.takeLast(200))
-            prefs.edit().putLong("last_sample_at", now).putString("pending_fingerprint", fingerprint)
-                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString()).apply()
-        } else if (fingerprint != previousFingerprint && now - lastSampleAt >= interval) {
-            // Save the previously observed rightmost candle as the completed interval estimate.
-            val pending = prefs.getString("pending_candle", null)
-            if (pending != null) {
-                try { history.add(parseCandle(JSONObject(pending))) } catch (_: Exception) { }
-            } else {
-                history.add(last)
+        if (lastBucket < 0L || history.isEmpty()) {
+            // Seed only completed visible candles; keep the rightmost candle as the live sample.
+            history.clear()
+            history.addAll(visible.dropLast(1).takeLast(200))
+            prefs.edit()
+                .putLong("last_bucket", bucket)
+                .putString("pending_candle", candleJson(current).toString())
+                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString())
+                .apply()
+        } else if (bucket > lastBucket) {
+            // Close the previous interval exactly once, then begin the next interval.
+            if (pendingJson != null) {
+                try { history.add(parseCandle(JSONObject(pendingJson))) } catch (_: Exception) { }
             }
             while (history.size > 500) history.removeAt(0)
-            prefs.edit().putLong("last_sample_at", now).putString("pending_fingerprint", fingerprint)
-                .putString("pending_candle", candleJson(last).toString())
-                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString()).apply()
-        } else if (previousFingerprint == null) {
-            prefs.edit().putString("pending_fingerprint", fingerprint)
-                .putString("pending_candle", candleJson(last).toString()).apply()
-        } else if (fingerprint != previousFingerprint) {
-            prefs.edit().putString("pending_fingerprint", fingerprint)
-                .putString("pending_candle", candleJson(last).toString()).apply()
+            prefs.edit()
+                .putLong("last_bucket", bucket)
+                .putString("pending_candle", candleJson(current).toString())
+                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString())
+                .apply()
+        } else {
+            // Update the in-progress candle without adding duplicate historical rows.
+            prefs.edit().putString("pending_candle", candleJson(current).toString()).apply()
         }
         return history
     }
