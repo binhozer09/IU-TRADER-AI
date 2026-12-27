@@ -17,7 +17,11 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        val cloudUrl = (project.findProperty("IU_TRADER_API_URL") as String?) ?: ""
+        buildConfigField("String", "CLOUD_API_URL", "\"$cloudUrl\"")
     }
+
+    buildFeatures { buildConfig = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
