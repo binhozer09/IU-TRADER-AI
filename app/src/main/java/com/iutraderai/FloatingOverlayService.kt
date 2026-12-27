@@ -175,6 +175,7 @@ class FloatingOverlayService : Service() {
             else -> "Em avaliação"
         }
         confirmationValue.text = when {
+            analysisLine.contains("não conseguiu processar") -> "Falha na leitura do quadro"
             analysisLine.contains("dados insuficientes") || analysisLine.contains("histórico visual") ||
                 analysisLine.contains("poucos elementos") -> "Leitura insuficiente"
             analysisLine.contains("consolidação") -> "Consolidação"
