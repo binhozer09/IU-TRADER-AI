@@ -90,6 +90,14 @@ object TechnicalAnalysisEngine {
             patterns.add("Engolfo de alta possível")
         if (!last.bullish && prev.bullish && last.open >= prev.close && last.close <= prev.open)
             patterns.add("Engolfo de baixa possível")
+        if (last.high < prev.high && last.low > prev.low)
+            patterns.add("Candle interno possível")
+        if (last.bullish && !prev.bullish && last.close > (prev.open + prev.close) / 2.0 &&
+            last.open < prev.close)
+            patterns.add("Penetração de alta possível")
+        if (!last.bullish && prev.bullish && last.close < (prev.open + prev.close) / 2.0 &&
+            last.open > prev.close)
+            patterns.add("Nuvem negra possível")
 
         val bullishReversal = last.bullish && patterns.any {
             it.contains("Martelo") || it.contains("Engolfo de alta")
