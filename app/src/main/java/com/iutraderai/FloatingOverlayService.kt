@@ -188,12 +188,13 @@ class FloatingOverlayService : Service() {
     }
 
     private fun updateAnalysis(raw: String) {
-        val normalized = raw.lowercase()
+        val lines = raw.lines()
+        // Frame status format: header, dimensions, exact signal, trend/confirmation, details.
+        val signalLine = lines.getOrNull(2)?.trim().orEmpty().uppercase()
+        val analysisLine = lines.getOrNull(3)?.lowercase().orEmpty()
         val signal = when {
-            normalized.contains("call") -> "CALL • EXPERIMENTAL"
-            normalized.contains("put") -> "PUT • EXPERIMENTAL"
-            normalized.contains("aguardando") || normalized.contains("dados insuficientes") ->
-                "AGUARDANDO"
+            signalLine.startsWith("CALL") -> "CALL • EXPERIMENTAL"
+            signalLine.startsWith("PUT") -> "PUT • EXPERIMENTAL"
             else -> "AGUARDANDO"
         }
         signalValue.text = signal
@@ -204,21 +205,19 @@ class FloatingOverlayService : Service() {
         })
 
         trendValue.text = when {
-            normalized.contains("tendência alta") || normalized.contains("alta •") ||
-                normalized.contains("trend: alta") -> "Alta"
-            normalized.contains("tendência baixa") || normalized.contains("baixa •") ||
-                normalized.contains("trend: baixa") -> "Baixa"
-            normalized.contains("lateral") -> "Lateral"
-            normalized.contains("aguardando 34 candles") -> "Aguardando candles"
+            analysisLine.contains("alta") -> "Alta"
+            analysisLine.contains("baixa") -> "Baixa"
+            analysisLine.contains("lateral") -> "Lateral"
             else -> "Em avaliação"
         }
         confirmationValue.text = when {
-            normalized.contains("dados insuficientes") || normalized.contains("aguardando 34 candles") ->
-                "Leitura insuficiente"
-            normalized.contains("consolidação detectada") -> "Consolidação"
-            normalized.contains("indicadores alinhados") || signal.startsWith("CALL") ||
-                signal.startsWith("PUT") -> "Indicadores alinhados"
-            normalized.contains("confluência insuficiente") -> "Critérios não alinhados"
+            analysisLine.contains("dados insuficientes") || analysisLine.contains("histórico visual") ||
+                analysisLine.contains("poucos elementos") -> "Leitura insuficiente"
+            analysisLine.contains("consolidação") -> "Consolidação"
+            analysisLine.contains("bloqueado") -> "Bloqueio por nível"
+            analysisLine.contains("alinhados") -> "Indicadores alinhados"
+            analysisLine.contains("confluência insuficiente") || analysisLine.contains("critérios não alinhados") ->
+                "Critérios não alinhados"
             else -> "Analisando dados"
         }
     }
