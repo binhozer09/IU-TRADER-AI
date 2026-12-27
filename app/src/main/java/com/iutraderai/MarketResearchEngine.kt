@@ -37,6 +37,88 @@ object MarketResearchEngine {
             .putString("timeframe", timeframe).apply()
     }
 
+
+    private fun timeframeMillis(timeframe: String): Long = when (timeframe) {
+        "5s" -> 5_000L
+        "15s" -> 15_000L
+        "30s" -> 30_000L
+        "1m" -> 60_000L
+        "5m" -> 300_000L
+        "15m" -> 900_000L
+        "1h" -> 3_600_000L
+        "4h" -> 14_400_000L
+        else -> 60_000L
+    }
+
+    private fun candleJson(c: TechnicalAnalysisEngine.Candle) = JSONObject().apply {
+        put("open", c.open); put("high", c.high); put("low", c.low); put("close", c.close)
+        put("bullish", c.bullish); put("body", c.body)
+        put("upperWick", c.upperWick); put("lowerWick", c.lowerWick)
+    }
+
+    private fun parseCandle(o: JSONObject) = TechnicalAnalysisEngine.Candle(
+        o.optDouble("open"), o.optDouble("high"), o.optDouble("low"), o.optDouble("close"),
+        o.optBoolean("bullish"), o.optDouble("body"), o.optDouble("upperWick"), o.optDouble("lowerWick")
+    )
+
+    /**
+     * Stores a rolling visual-candle series. The current rightmost candle is sampled
+     * no more often than the selected timeframe. Values remain screen-coordinate estimates.
+     */
+    @Synchronized
+    fun updateRollingCandles(context: Context, visible: List<TechnicalAnalysisEngine.Candle>): List<TechnicalAnalysisEngine.Candle> {
+        if (visible.isEmpty()) return loadRollingCandles(context)
+        val prefs = context.getSharedPreferences("visual_candle_history", Context.MODE_PRIVATE)
+        val cal = calibration(context)
+        val now = System.currentTimeMillis()
+        val interval = timeframeMillis(cal.timeframe)
+        val stored = try { JSONArray(prefs.getString("candles", "[]")) } catch (_: Exception) { JSONArray() }
+        val history = mutableListOf<TechnicalAnalysisEngine.Candle>()
+        for (i in 0 until stored.length()) stored.optJSONObject(i)?.let { history.add(parseCandle(it)) }
+
+        val last = visible.last()
+        val fingerprint = listOf(last.open, last.high, last.low, last.close, if (last.bullish) 1.0 else 0.0)
+            .joinToString("|") { "%.1f".format(java.util.Locale.US, it) }
+        val previousFingerprint = prefs.getString("pending_fingerprint", null)
+        val lastSampleAt = prefs.getLong("last_sample_at", 0L)
+
+        if (history.isEmpty()) {
+            // Initial snapshot seeds the available chart history once.
+            history.addAll(visible.takeLast(200))
+            prefs.edit().putLong("last_sample_at", now).putString("pending_fingerprint", fingerprint)
+                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString()).apply()
+        } else if (fingerprint != previousFingerprint && now - lastSampleAt >= interval) {
+            // Save the previously observed rightmost candle as the completed interval estimate.
+            val pending = prefs.getString("pending_candle", null)
+            if (pending != null) {
+                try { history.add(parseCandle(JSONObject(pending))) } catch (_: Exception) { }
+            } else {
+                history.add(last)
+            }
+            while (history.size > 500) history.removeAt(0)
+            prefs.edit().putLong("last_sample_at", now).putString("pending_fingerprint", fingerprint)
+                .putString("pending_candle", candleJson(last).toString())
+                .putString("candles", JSONArray().apply { history.forEach { put(candleJson(it)) } }.toString()).apply()
+        } else if (previousFingerprint == null) {
+            prefs.edit().putString("pending_fingerprint", fingerprint)
+                .putString("pending_candle", candleJson(last).toString()).apply()
+        } else if (fingerprint != previousFingerprint) {
+            prefs.edit().putString("pending_fingerprint", fingerprint)
+                .putString("pending_candle", candleJson(last).toString()).apply()
+        }
+        return history
+    }
+
+    fun loadRollingCandles(context: Context): List<TechnicalAnalysisEngine.Candle> {
+        val a = try { JSONArray(context.getSharedPreferences("visual_candle_history", Context.MODE_PRIVATE)
+            .getString("candles", "[]")) } catch (_: Exception) { JSONArray() }
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> parseCandle(o) } }
+    }
+
+    fun resetRollingCandles(context: Context) {
+        context.getSharedPreferences("visual_candle_history", Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
     fun levels(candles: List<TechnicalAnalysisEngine.Candle>): Levels? {
         if (candles.size < 8) return null
         val window = candles.takeLast(30)
