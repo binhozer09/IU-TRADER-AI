@@ -112,7 +112,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5 })
         content.addView(labels)
         content.addView(TextView(this).apply {
-            text = "Marque o resultado somente depois de observar o fechamento do sinal. O modelo adaptativo exige pelo menos 30 sinais rotulados, incluindo acertos e erros. Isso não garante desempenho futuro."
+            text = "Marque o resultado somente depois de observar o fechamento do sinal. O modelo adaptativo exige pelo menos 40 sinais rotulados, incluindo acertos e erros. Isso não garante desempenho futuro."
             textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 12, 0, 18)
         })
         content.addView(TextView(this).apply {
@@ -175,10 +175,10 @@ class MainActivity : Activity() {
         val backtestText = backtest?.let {
             "Backtest visual direcional: ${it.trades} sinais • ${String.format("%.1f", it.winRate)}% acerto • ${it.note}"
         } ?: "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles visuais."
-        historyStatus.text = TechnicalAnalysisEngine.history(this) + "\\n" +
-            MarketResearchEngine.modelStatus(this) + "\\n" +
-            "Candles visuais concluídos: ${candles.size}" + "\\n" +
-            backtestText + "\\n" +
+        historyStatus.text = TechnicalAnalysisEngine.history(this) + "\n" +
+            MarketResearchEngine.modelStatus(this) + "\n" +
+            "Candles visuais concluídos: ${candles.size}" + "\n" +
+            backtestText + "\n" +
             "Período: " + MarketResearchEngine.calibration(this).timeframe
     }
 
