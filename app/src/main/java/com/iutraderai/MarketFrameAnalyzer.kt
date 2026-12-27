@@ -12,8 +12,9 @@ object MarketFrameAnalyzer {
         val buffer:ByteBuffer=plane.buffer;val ps=plane.pixelStride;val rs=plane.rowStride
         val w=image.width;val h=image.height
         if(ps<4||w<100||h<150)return null
-        val x0=(w*.12f).toInt();val x1=(w*.88f).toInt()
-        val y0=(h*.12f).toInt();val y1=(h*.70f).toInt()
+        val calibration = MarketResearchEngine.calibration(context)
+        val x0=(w*calibration.left).toInt();val x1=(w*calibration.right).toInt()
+        val y0=(h*calibration.top).toInt();val y1=(h*calibration.bottom).toInt()
         val sy=max(2,h/300);val green=IntArray(x1-x0);val red=IntArray(x1-x0)
         val top=IntArray(x1-x0){h};val bottom=IntArray(x1-x0){0}
         var lum=0L;var samples=0;var y=y0
@@ -53,8 +54,9 @@ object MarketFrameAnalyzer {
             "Aguardando 26 candles visuais; reconhecidos: ${candles.size}. Ajuste zoom e posição.")
         val result=TechnicalAnalysisEngine.analyze(candles)
         TechnicalAnalysisEngine.saveSignal(context,result)
+        val enriched = MarketResearchEngine.enrich(context, candles, result)
         return FrameInfo(w,h,samples,(lum/samples).toInt(),result.signal,
-            result.trend+" • "+result.confirmation+"\n"+result.detail+"\n"+"")
+            result.trend+" • "+result.confirmation+"\n"+enriched)
     }
     private val thisContextPlaceholder: android.content.Context
         get() = throw IllegalStateException("Contexto precisa ser fornecido pelo serviço")
