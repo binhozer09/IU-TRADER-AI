@@ -6,7 +6,7 @@ import kotlin.math.max
 
 object MarketFrameAnalyzer {
     data class FrameInfo(val width:Int,val height:Int,val sampledPixels:Int,val averageLuma:Int,
-        val signal:String,val detail:String)
+        val signal:String,val trend:String,val confirmation:String,val detail:String)
     fun inspect(image:Image, context:android.content.Context):FrameInfo? {
         val plane=image.planes.firstOrNull()?:return null
         val buffer:ByteBuffer=plane.buffer;val ps=plane.pixelStride;val rs=plane.rowStride
@@ -89,16 +89,16 @@ object MarketFrameAnalyzer {
                 candles.add(TechnicalAnalysisEngine.Candle(open,marketHigh,marketLow,close,bullish,body,upper,lower))
             }
         }
-        if (candles.size < 5) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
-            "Poucos elementos coloridos identificados (${candles.size}). Ajuste a área do gráfico e o zoom.")
+        if (candles.size < 5) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO","Em avaliação",
+            "Leitura insuficiente","Poucos elementos coloridos identificados (${candles.size}). Ajuste a área do gráfico e o zoom.")
         val rolling = MarketResearchEngine.updateRollingCandles(context, candles)
-        if (rolling.size < TechnicalAnalysisEngine.MIN_CANDLES) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
-            "Histórico visual: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES} candles estimados. Mantenha o gráfico visível; o aquecimento dos indicadores ainda não terminou.")
+        if (rolling.size < TechnicalAnalysisEngine.MIN_CANDLES) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO","Em avaliação",
+            "Aquecimento do histórico","Histórico visual: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES} candles estimados. Mantenha o gráfico visível; o aquecimento dos indicadores ainda não terminou.")
         val rawResult = TechnicalAnalysisEngine.analyze(rolling.takeLast(200))
         val result = MarketResearchEngine.applyLevelFilter(rolling, rawResult)
         TechnicalAnalysisEngine.saveSignal(context,result)
         val enriched = MarketResearchEngine.enrich(context, rolling, result)
         return FrameInfo(w,h,samples,(lum/samples).toInt(),result.signal,
-            result.trend+" • "+result.confirmation+"\n"+enriched)
+            result.trend,result.confirmation,enriched)
     }
 }
