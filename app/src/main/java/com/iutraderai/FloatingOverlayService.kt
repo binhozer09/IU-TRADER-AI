@@ -32,7 +32,7 @@ class FloatingOverlayService : Service() {
 
     private val frameReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            updateAnalysis(intent?.getStringExtra(ScreenCaptureService.EXTRA_FRAME_STATUS) ?: "")
+            updateAnalysis(intent)
         }
     }
 
@@ -151,14 +151,22 @@ class FloatingOverlayService : Service() {
         background = rounded(0xFF303B52.toInt(), 0xFF53617A.toInt(), 1, 32)
     }
 
-    private fun updateAnalysis(raw: String) {
+    private fun updateAnalysis(intent: Intent?) {
+        if (intent == null) return
+
+        // Prefere campos estruturados; o texto multilinha é apenas fallback.
+        val raw = intent.getStringExtra(ScreenCaptureService.EXTRA_FRAME_STATUS).orEmpty()
         val lines = raw.lines()
-        // Frame status format: header, dimensions, exact signal, trend/confirmation, details.
-        val signalLine = lines.getOrNull(2)?.trim().orEmpty().uppercase()
-        val analysisLine = lines.getOrNull(3)?.lowercase().orEmpty()
+        val signalLine = intent.getStringExtra(ScreenCaptureService.EXTRA_SIGNAL)
+            ?: lines.getOrNull(2).orEmpty()
+        val trendLine = intent.getStringExtra(ScreenCaptureService.EXTRA_TREND)
+            ?: lines.getOrNull(3)?.substringBefore(" • ").orEmpty()
+        val confirmationLine = intent.getStringExtra(ScreenCaptureService.EXTRA_CONFIRMATION)
+            ?: lines.getOrNull(3)?.substringAfter(" • ", "").orEmpty()
+
         val signal = when {
-            signalLine.startsWith("CALL") -> "CALL • EXPERIMENTAL"
-            signalLine.startsWith("PUT") -> "PUT • EXPERIMENTAL"
+            signalLine.startsWith("CALL", ignoreCase = true) -> "CALL • EXPERIMENTAL"
+            signalLine.startsWith("PUT", ignoreCase = true) -> "PUT • EXPERIMENTAL"
             else -> "AGUARDANDO"
         }
         signalValue.text = signal
@@ -169,20 +177,23 @@ class FloatingOverlayService : Service() {
         })
 
         trendValue.text = when {
-            analysisLine.contains("alta") -> "Alta"
-            analysisLine.contains("baixa") -> "Baixa"
-            analysisLine.contains("lateral") -> "Lateral"
+            trendLine.contains("alta", ignoreCase = true) -> "Alta"
+            trendLine.contains("baixa", ignoreCase = true) -> "Baixa"
+            trendLine.contains("lateral", ignoreCase = true) -> "Lateral"
             else -> "Em avaliação"
         }
+
         confirmationValue.text = when {
-            analysisLine.contains("não conseguiu processar") -> "Falha na leitura do quadro"
-            analysisLine.contains("dados insuficientes") || analysisLine.contains("histórico visual") ||
-                analysisLine.contains("poucos elementos") -> "Leitura insuficiente"
-            analysisLine.contains("consolidação") -> "Consolidação"
-            analysisLine.contains("bloqueado") -> "Bloqueio por nível"
-            analysisLine.contains("alinhados") -> "Indicadores alinhados"
-            analysisLine.contains("confluência insuficiente") || analysisLine.contains("critérios não alinhados") ->
-                "Critérios não alinhados"
+            confirmationLine.contains("falha", ignoreCase = true) ||
+                confirmationLine.contains("indisponível", ignoreCase = true) -> "Falha na leitura do quadro"
+            confirmationLine.contains("insuficiente", ignoreCase = true) ||
+                confirmationLine.contains("poucos elementos", ignoreCase = true) -> "Leitura insuficiente"
+            confirmationLine.contains("aquecimento", ignoreCase = true) -> "Aquecendo histórico"
+            confirmationLine.contains("consolidação", ignoreCase = true) -> "Consolidação"
+            confirmationLine.contains("bloqueio", ignoreCase = true) ||
+                confirmationLine.contains("bloqueado", ignoreCase = true) -> "Bloqueio por nível"
+            confirmationLine.contains("alinhados", ignoreCase = true) -> "Indicadores alinhados"
+            confirmationLine.isNotBlank() -> confirmationLine
             else -> "Analisando dados"
         }
     }
