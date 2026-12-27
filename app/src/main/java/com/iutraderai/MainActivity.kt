@@ -197,7 +197,9 @@ class MainActivity : Activity() {
             MarketResearchEngine.modelStatus(this) + "\n" +
             "Candles visuais concluídos: ${candles.size}" + "\n" +
             backtestText + "\n" +
-            "Período: " + MarketResearchEngine.calibration(this).timeframe
+            "Período: " + MarketResearchEngine.calibration(this).timeframe + "\\n" +
+            CloudAssistEngine.status(this) + "\\n" +
+            "Arquitetura híbrida: análise local prioritária; internet complementar."
     }
 
     private fun actionButton(label: String, action: () -> Unit) =
