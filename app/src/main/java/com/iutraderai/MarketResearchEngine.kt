@@ -147,10 +147,10 @@ object MarketResearchEngine {
      * outcome is the direction of the next candle. No payout/expiry claim is made.
      */
     fun backtest(candles: List<TechnicalAnalysisEngine.Candle>): Backtest {
-        if (candles.size < 35) return Backtest(0, 0, 0, 0.0, "Dados insuficientes: envie ao menos 35 candles.")
+        if (candles.size < TechnicalAnalysisEngine.MIN_CANDLES + 1) return Backtest(0, 0, 0, 0.0, "Dados insuficientes: envie ao menos ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles.")
         var wins = 0
         var losses = 0
-        for (i in 33 until candles.lastIndex) {
+        for (i in (TechnicalAnalysisEngine.MIN_CANDLES - 1) until candles.lastIndex) {
             val sample = candles.subList(0, i + 1)
             val result = TechnicalAnalysisEngine.analyze(sample)
             val next = candles[i + 1]
@@ -173,44 +173,62 @@ object MarketResearchEngine {
         val p = context.getSharedPreferences("signal_history", Context.MODE_PRIVATE)
         val rows = JSONArray(p.getString("rows", "[]"))
         val samples = mutableListOf<Pair<DoubleArray, Double>>()
+        var latestLabelTime = 0L
         for (i in 0 until rows.length()) {
             val o = rows.optJSONObject(i) ?: continue
             val outcome = o.optString("outcome")
             if (outcome != "ACERTO" && outcome != "ERRO") continue
+            latestLabelTime = maxOf(latestLabelTime, o.optLong("labeledAt"))
             val signal = o.optString("signal")
-            val x = doubleArrayOf(
+            val features = doubleArrayOf(
                 if (signal.startsWith("CALL")) 1.0 else if (signal.startsWith("PUT")) -1.0 else 0.0,
                 ((o.optDouble("rsi", 50.0) - 50.0) / 50.0).coerceIn(-1.0, 1.0),
                 if (o.optString("trend") == "Alta") 1.0 else if (o.optString("trend") == "Baixa") -1.0 else 0.0
             )
-            samples.add(x to if (outcome == "ACERTO") 1.0 else 0.0)
+            samples.add(features to if (outcome == "ACERTO") 1.0 else 0.0)
         }
-        if (samples.size < 30 || samples.none { it.second == 1.0 } || samples.none { it.second == 0.0 })
-            return "Modelo adaptativo aguardando 30 sinais rotulados e exemplos de acerto e erro."
-        val w = doubleArrayOf(0.0, 0.0, 0.0)
+        val fingerprint = "${samples.size}:${latestLabelTime}"
+        if (samples.size < 40 || samples.none { it.second == 1.0 } || samples.none { it.second == 0.0 })
+            return "Modelo experimental aguardando 40 sinais rotulados, com acertos e erros."
         val modelPrefs = context.getSharedPreferences("adaptive_model", Context.MODE_PRIVATE)
-        if (modelPrefs.getInt("samples", 0) == samples.size) return "Modelo adaptativo já treinado com ${samples.size} sinais rotulados."
-        val rate = 0.05
-        repeat(500) {
-            for ((x, y) in samples) {
-                val z = (w[0] + w[1] * x[1] + w[2] * x[2] + 0.2 * x[0]).coerceIn(-20.0, 20.0)
+        if (modelPrefs.getString("fingerprint", "") == fingerprint)
+            return "Modelo experimental treinado com ${samples.size} rótulos; validação separada: ${modelPrefs.getFloat("validationAccuracy", 0f)}%."
+        val split = (samples.size * 0.8).toInt().coerceIn(1, samples.size - 1)
+        val training = samples.take(split)
+        val validation = samples.drop(split)
+        val weights = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+        val rate = 0.03
+        repeat(350) {
+            for ((x, y) in training) {
+                val z = (weights[0] + weights[1] * x[0] + weights[2] * x[1] + weights[3] * x[2]).coerceIn(-20.0, 20.0)
                 val prediction = 1.0 / (1.0 + exp(-z))
                 val error = y - prediction
-                w[0] += rate * error
-                w[1] += rate * error * x[1]
-                w[2] += rate * error * x[2]
+                weights[0] += rate * error
+                for (k in 0..2) weights[k + 1] += rate * error * x[k]
             }
         }
-        context.getSharedPreferences("adaptive_model", Context.MODE_PRIVATE).edit()
-            .putFloat("bias", w[0].toFloat()).putFloat("rsiWeight", w[1].toFloat())
-            .putFloat("trendWeight", w[2].toFloat()).putInt("samples", samples.size).apply()
-        return "Modelo adaptativo treinado com ${samples.size} sinais rotulados; valide em dados separados."
+        val correct = validation.count { (x, y) ->
+            val z = (weights[0] + weights[1] * x[0] + weights[2] * x[1] + weights[3] * x[2]).coerceIn(-20.0, 20.0)
+            ((1.0 / (1.0 + exp(-z))) >= 0.5) == (y >= 0.5)
+        }
+        val accuracy = correct * 100.0 / validation.size
+        modelPrefs.edit()
+            .putFloat("bias", weights[0].toFloat())
+            .putFloat("directionWeight", weights[1].toFloat())
+            .putFloat("rsiWeight", weights[2].toFloat())
+            .putFloat("trendWeight", weights[3].toFloat())
+            .putFloat("validationAccuracy", accuracy.toFloat())
+            .putInt("samples", samples.size)
+            .putString("fingerprint", fingerprint)
+            .apply()
+        return "Modelo experimental: ${training.size} treino • ${validation.size} validação • ${String.format("%.1f", accuracy)}% acerto na amostra separada. Não gera nem confirma sinais."
     }
 
     fun modelStatus(context: Context): String {
         val p = context.getSharedPreferences("adaptive_model", Context.MODE_PRIVATE)
         val n = p.getInt("samples", 0)
-        return if (n < 30) "Modelo ainda não treinado (${n}/30 amostras rotuladas)." else "Modelo adaptativo: ${n} amostras; requer validação fora da amostra."
+        return if (n < 40) "Modelo experimental ainda não treinado (${n}/40 rótulos)." else
+            "Modelo experimental: ${n} rótulos • validação separada: ${String.format("%.1f", p.getFloat("validationAccuracy", 0f))}% • não participa dos sinais."
     }
 
     fun enrich(context: Context, candles: List<TechnicalAnalysisEngine.Candle>, result: TechnicalAnalysisEngine.Result): String {
@@ -221,8 +239,8 @@ object MarketResearchEngine {
         val model = trainAdaptiveModel(context)
         val p = context.getSharedPreferences("chart_calibration", Context.MODE_PRIVATE)
         val tf = p.getString("timeframe", "1m") ?: "1m"
-        val bt = if (candles.size >= 35) backtest(candles.takeLast(120)) else null
-        val btText = if (bt == null) "Backtest: aguardando 35 candles" else
+        val bt = if (candles.size >= TechnicalAnalysisEngine.MIN_CANDLES + 1) backtest(candles.takeLast(240)) else null
+        val btText = if (bt == null) "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles" else
             "Backtest direcional: ${bt.trades} sinais • ${String.format("%.1f", bt.winRate)}% acerto (amostra visual)"
         return result.detail + "\\n" + levelText + " • Período: " + tf + "\\n" + btText + "\\n" + model
     }
