@@ -1,9 +1,7 @@
 package com.iutraderai
 
 import android.content.Context
-import org.json.JSONArray
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.max
 
 /**
@@ -83,49 +81,5 @@ object AdvancedMarketAnalysis {
         return Backtest(n,wins,losses,if(n==0) 0.0 else wins*100.0/n,horizon)
     }
 
-    fun trainAndPredict(context: Context, signal: String, rsi: Double, trend: String): Double? {
-        val prefs=context.getSharedPreferences("signal_history",Context.MODE_PRIVATE)
-        val rows=JSONArray(prefs.getString("rows","[]"))
-        val samples=mutableListOf<Pair<DoubleArray,Double>>()
-        for(i in 0 until rows.length()) {
-            val o=rows.optJSONObject(i) ?: continue
-            val outcome=o.optString("outcome")
-            if(outcome!="ACERTO" && outcome!="ERRO") continue
-            val direction=if(o.optString("signal").startsWith("CALL")) 1.0 else -1.0
-            val features=doubleArrayOf(direction,((o.optDouble("rsi",50.0)-50.0)/50.0).coerceIn(-1.0,1.0),
-                if(o.optString("trend")=="Alta") 1.0 else if(o.optString("trend")=="Baixa") -1.0 else 0.0)
-            samples.add(features to if(outcome=="ACERTO") 1.0 else 0.0)
-        }
-        if(samples.size<40 || samples.none{it.second==1.0} || samples.none{it.second==0.0}) return null
-        val model=context.getSharedPreferences("adaptive_model_v2",Context.MODE_PRIVATE)
-        val fingerprint=samples.size.toString()+":"+rows.optJSONObject(rows.length()-1)?.optLong("labeledAt",0)
-        var w=doubleArrayOf(model.getFloat("b",0f).toDouble(),model.getFloat("w1",0f).toDouble(),
-            model.getFloat("w2",0f).toDouble(),model.getFloat("w3",0f).toDouble())
-        if(model.getString("fingerprint","")!=fingerprint) {
-            val split=(samples.size*.8).toInt().coerceIn(1,samples.size-1)
-            val train=samples.take(split)
-            repeat(500) {
-                for((x,y) in train) {
-                    val z=(w[0]+w[1]*x[0]+w[2]*x[1]+w[3]*x[2]).coerceIn(-20.0,20.0)
-                    val error=y-1.0/(1.0+exp(-z))
-                    w[0]+=.025*error
-                    for(k in 0..2) w[k+1]+=.025*error*x[k]
-                }
-            }
-            val valid=samples.drop(split)
-            val correct = valid.count { (x, y) ->
-                val score = 1.0 / (1.0 + exp(-(w[0] + w[1] * x[0] + w[2] * x[1] + w[3] * x[2]).coerceIn(-20.0, 20.0)))
-                (score >= 0.5) == (y >= 0.5)
-            }
-            model.edit().putFloat("b",w[0].toFloat()).putFloat("w1",w[1].toFloat())
-                .putFloat("w2",w[2].toFloat()).putFloat("w3",w[3].toFloat())
-                .putFloat("validation",correct*100f/valid.size).putInt("samples",samples.size)
-                .putString("fingerprint",fingerprint).apply()
-        }
-        val x0=if(signal.startsWith("CALL")) 1.0 else -1.0
-        val x1=((rsi-50.0)/50.0).coerceIn(-1.0,1.0)
-        val x2=if(trend=="Alta") 1.0 else if(trend=="Baixa") -1.0 else 0.0
-        val z=(w[0]+w[1]*x0+w[2]*x1+w[3]*x2).coerceIn(-20.0,20.0)
-        return 1.0/(1.0+exp(-z))
-    }
-}
+    fun trainAndPredict(context: Context, signal: String, rsi: Double, trend: String): Double? =
+        MarketResearchEngine.adaptiveProbability(context, signal, rsi, trend)}
