@@ -22,22 +22,17 @@ import android.widget.TextView
 class FloatingOverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var panel: View? = null
-    private var expanded = true
-    private var paused = false
     private lateinit var details: LinearLayout
     private lateinit var title: TextView
     private lateinit var trendValue: TextView
     private lateinit var signalValue: TextView
     private lateinit var confirmationValue: TextView
-    private lateinit var pauseButton: TextView
     private lateinit var params: WindowManager.LayoutParams
     private var receiverRegistered = false
 
     private val frameReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (!paused) updateAnalysis(
-                intent?.getStringExtra(ScreenCaptureService.EXTRA_FRAME_STATUS) ?: ""
-            )
+            updateAnalysis(intent?.getStringExtra(ScreenCaptureService.EXTRA_FRAME_STATUS) ?: "")
         }
     }
 
@@ -87,21 +82,6 @@ class FloatingOverlayService : Service() {
         heading.addView(text("●  ANALISANDO", 12f, 0xFF00E58B.toInt(), true))
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val pauseTop = text("Ⅱ", 24f, 0xFFFFFFFF.toInt(), true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(0xFF29364D.toInt(), 0xFF52617A.toInt(), 1, 50)
-        }
-        header.addView(pauseTop, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
-            marginEnd = dp(8)
-        })
-        pauseTop.setOnClickListener { togglePause() }
-
-        val close = text("×", 29f, 0xFFFFFFFF.toInt(), false).apply {
-            gravity = Gravity.CENTER
-            background = rounded(0xFF29364D.toInt(), 0xFF52617A.toInt(), 1, 50)
-        }
-        header.addView(close, LinearLayout.LayoutParams(dp(42), dp(42)))
-        close.setOnClickListener { stopSelf() }
         header.setOnTouchListener(dragListener())
         content.addView(header)
 
@@ -122,22 +102,6 @@ class FloatingOverlayService : Service() {
             topMargin = dp(12)
             bottomMargin = dp(12)
         })
-
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        pauseButton = actionButton("Ⅱ   PAUSAR IA")
-        buttons.addView(pauseButton, LinearLayout.LayoutParams(0, dp(50), 1f).apply {
-            marginEnd = dp(8)
-        })
-        pauseButton.setOnClickListener { togglePause() }
-        val minimize = actionButton("⌄   MINIMIZAR")
-        buttons.addView(minimize, LinearLayout.LayoutParams(0, dp(50), 1f).apply {
-            marginStart = dp(8)
-        })
-        minimize.setOnClickListener { setExpanded(false) }
-        details.addView(buttons)
 
         content.addView(details)
         val grip = text("━━", 14f, 0xFF8996AB.toInt(), true).apply {
@@ -220,25 +184,6 @@ class FloatingOverlayService : Service() {
                 "Critérios não alinhados"
             else -> "Analisando dados"
         }
-    }
-
-    private fun togglePause() {
-        paused = !paused
-        pauseButton.text = if (paused) "▶   RETOMAR IA" else "Ⅱ   PAUSAR IA"
-        if (paused) {
-            signalValue.text = "PAUSADO"
-            signalValue.setTextColor(0xFFFFD52A.toInt())
-            confirmationValue.text = "Análise interrompida"
-        } else {
-            signalValue.text = "AGUARDANDO"
-            confirmationValue.text = "Aguardando leitura"
-        }
-    }
-
-    private fun setExpanded(value: Boolean) {
-        expanded = value
-        details.visibility = if (expanded) View.VISIBLE else View.GONE
-        panel?.let { windowManager.updateViewLayout(it, params) }
     }
 
     private fun dragListener() = View.OnTouchListener { view, event ->
