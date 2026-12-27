@@ -22,6 +22,11 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "capture_result_data"
         const val ACTION_FRAME_STATUS = "com.iutraderai.FRAME_STATUS"
         const val EXTRA_FRAME_STATUS = "frame_status"
+        const val EXTRA_SIGNAL = "frame_signal"
+        const val EXTRA_TREND = "frame_trend"
+        const val EXTRA_CONFIRMATION = "frame_confirmation"
+        const val EXTRA_DETAIL = "frame_detail"
+        const val EXTRA_FRAME_COUNT = "frame_count"
         private const val CHANNEL_ID = "iu_trader_capture"
     }
 
@@ -82,17 +87,21 @@ class ScreenCaptureService : Service() {
                 if (now - lastBroadcastAt >= 900) {
                     lastBroadcastAt = now
                     val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
-                    val status = if (info != null) {
-                        "CAPTURA ATIVA • " + frameCount + " quadros\\n" +
-                            info.width + " × " + info.height + "\\n" +
-                            info.signal + "\\n" + info.detail
-                    } else {
-                        "CAPTURA ATIVA • " + frameCount + " quadros\\n" +
-                            image.width + " × " + image.height + "\\n" +
-                            "LEITURA INDISPONÍVEL\\n" +
-                            "A imagem chegou, mas o analisador não conseguiu processar este quadro. Verifique a área calibrada e tente novamente."
-                    }
+                    val signal = info?.signal ?: "AGUARDANDO"
+                    val trend = info?.trend ?: "Em avaliação"
+                    val confirmation = info?.confirmation ?: "Falha na leitura do quadro"
+                    val detail = info?.detail
+                        ?: "A imagem chegou, mas o analisador não conseguiu processar este quadro. Verifique a área calibrada e tente novamente."
+                    // Protocolo estruturado: a interface não precisa interpretar texto multilinha.
+                    val status = "CAPTURA ATIVA • $frameCount quadros\\n" +
+                        (info?.width ?: image.width) + " × " + (info?.height ?: image.height) + "\\n" +
+                        signal + "\\n" + trend + " • " + confirmation + "\\n" + detail
                     update.putExtra(EXTRA_FRAME_STATUS, status)
+                    update.putExtra(EXTRA_SIGNAL, signal)
+                    update.putExtra(EXTRA_TREND, trend)
+                    update.putExtra(EXTRA_CONFIRMATION, confirmation)
+                    update.putExtra(EXTRA_DETAIL, detail)
+                    update.putExtra(EXTRA_FRAME_COUNT, frameCount)
                     sendBroadcast(update)
                 }
             } finally {
