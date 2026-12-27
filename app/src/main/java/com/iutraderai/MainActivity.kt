@@ -96,6 +96,18 @@ class MainActivity : Activity() {
             textSize = 13f; setTextColor(0xFFD1D5DB.toInt()); setPadding(0, 4, 0, 10)
         }
         content.addView(historyStatus)
+        content.addView(actionButton("REGISTRAR ACERTO DO ÚLTIMO SINAL") {
+            val ok=MarketResearchEngine.labelLatest(this,true)
+            historyStatus.text=if(ok)"ACERTO registrado após o vencimento." else
+                "Nenhum sinal vencido disponível. Aguarde o período do sinal terminar."
+            refreshHistory()
+        },buttonParams())
+        content.addView(actionButton("REGISTRAR ERRO DO ÚLTIMO SINAL") {
+            val ok=MarketResearchEngine.labelLatest(this,false)
+            historyStatus.text=if(ok)"ERRO registrado após o vencimento." else
+                "Nenhum sinal vencido disponível. Aguarde o período do sinal terminar."
+            refreshHistory()
+        },buttonParams())
         content.addView(TextView(this).apply {
             text = "INICIAR JANELA FLUTUANTE abre somente a janela de análise. A captura de tela é independente e manual: toque em CAPTURAR TELA quando quiser iniciar ou autorizar a leitura do gráfico. O Android exige autorização a cada sessão. O app não executa operações."
             textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 12, 0, 18)
@@ -174,11 +186,13 @@ class MainActivity : Activity() {
     private fun refreshHistory() {
         if (!::historyStatus.isInitialized) return
         val candles = MarketResearchEngine.loadRollingCandles(this)
-        val backtest = if (candles.size >= TechnicalAnalysisEngine.MIN_CANDLES + 1)
-            MarketResearchEngine.backtest(candles.takeLast(240)) else null
-        val backtestText = backtest?.let {
-            "Backtest visual direcional: ${it.trades} sinais • ${String.format("%.1f", it.winRate)}% acerto • ${it.note}"
-        } ?: "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles visuais."
+        val backtestText = if(candles.size>=TechnicalAnalysisEngine.MIN_CANDLES+1) {
+            listOf(1,2,3,5).joinToString("\n"){expiry->
+                val bt=MarketResearchEngine.backtest(candles.takeLast(240),expiry)
+                if(bt.trades==0)"$expiry candle(s): sem sinais suficientes"
+                else "$expiry candle(s): ${bt.trades} sinais • ${String.format("%.1f",bt.winRate)}% acerto"
+            }+"\nSimulação visual; não inclui payout, spread ou lucro real."
+        } else "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES+1} candles visuais."
         historyStatus.text = TechnicalAnalysisEngine.history(this) + "\n" +
             MarketResearchEngine.modelStatus(this) + "\n" +
             "Candles visuais concluídos: ${candles.size}" + "\n" +
