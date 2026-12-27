@@ -7,6 +7,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 object TechnicalAnalysisEngine {
+    const val MIN_CANDLES = 60
     data class Candle(val open: Double, val high: Double, val low: Double, val close: Double,
         val bullish: Boolean, val body: Double, val upperWick: Double, val lowerWick: Double)
     data class Result(val signal: String, val trend: String, val confirmation: String,
@@ -51,8 +52,8 @@ object TechnicalAnalysisEngine {
     }
 
     fun analyze(c: List<Candle>): Result {
-        if (c.size < 34) return Result("AGUARDANDO", "Em avaliação", "Dados insuficientes",
-            "Necessários 34 candles visuais estimados para aquecer RSI, MACD e médias.",
+        if (c.size < MIN_CANDLES) return Result("AGUARDANDO", "Em avaliação", "Dados insuficientes",
+            "Necessários $MIN_CANDLES candles visuais estimados para aquecer RSI, MACD e sua linha de sinal com histórico mínimo.",
             50.0, 0.0, 0.0, 0.0, false, "Indefinida", emptyList(), 0)
 
         val closes = c.map { it.close }
@@ -144,8 +145,9 @@ object TechnicalAnalysisEngine {
         val a = try { JSONArray(p.getString("rows", "[]")) } catch (_: Exception) { JSONArray() }
         val now = System.currentTimeMillis()
         val last = a.optJSONObject(a.length() - 1)
-        if (last?.optString("signal") == r.signal && now - last.optLong("time") < 60000) return
         val tf = MarketResearchEngine.calibration(context).timeframe
+        val dedupeMs = when (tf) { "5s" -> 5_000L; "15s" -> 15_000L; "30s" -> 30_000L; "1m" -> 60_000L; "5m" -> 300_000L; "15m" -> 900_000L; "1h" -> 3_600_000L; "4h" -> 14_400_000L; else -> 60_000L }
+        if (last?.optString("signal") == r.signal && last.optString("timeframe") == tf && now - last.optLong("time") < dedupeMs) return
         a.put(JSONObject().apply {
             put("time", now); put("signal", r.signal); put("trend", r.trend); put("rsi", r.rsi)
             put("macd", r.macd); put("sma9", r.sma9); put("sma21", r.sma21)
