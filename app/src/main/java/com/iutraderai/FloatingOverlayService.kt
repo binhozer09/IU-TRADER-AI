@@ -32,7 +32,12 @@ class FloatingOverlayService : Service() {
 
     private val frameReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            updateAnalysis(intent)
+            if (intent?.action == CloudAssistEngine.ACTION_CLOUD_STATUS) {
+                val status = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_STATUS).orEmpty()
+                val note = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_NOTE).orEmpty()
+                confirmationValue.text = status
+                confirmationValue.contentDescription = note
+            } else updateAnalysis(intent)
         }
     }
 
@@ -123,7 +128,9 @@ class FloatingOverlayService : Service() {
         panel = content
         windowManager.addView(content, params)
 
-        val filter = IntentFilter(ScreenCaptureService.ACTION_FRAME_STATUS)
+        val filter = IntentFilter(ScreenCaptureService.ACTION_FRAME_STATUS).apply {
+            addAction(CloudAssistEngine.ACTION_CLOUD_STATUS)
+        }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(frameReceiver, filter)
         receiverRegistered = true
@@ -138,6 +145,8 @@ class FloatingOverlayService : Service() {
             }
             updateAnalysis(restored)
         }
+        confirmationValue.text = getSharedPreferences("cloud_assist", MODE_PRIVATE)
+            .getString("status", CloudAssistEngine.status(this)) ?: CloudAssistEngine.status(this)
     }
 
     private fun addInfoRow(parent: LinearLayout, icon: String, label: String, value: TextView, iconColor: Int) {
