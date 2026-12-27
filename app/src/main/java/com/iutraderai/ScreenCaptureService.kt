@@ -81,7 +81,13 @@ class ScreenCaptureService : Service() {
         imageReader?.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
-                val info = try { MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService) } catch (_: Exception) { null }
+                val info = try {
+                    MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService)
+                } catch (error: Exception) {
+                    MarketFrameAnalyzer.FrameInfo(image.width,image.height,0,0,"AGUARDANDO",
+                        "Em avaliação","Falha: ${error.javaClass.simpleName}",
+                        "Erro ao processar pixels: ${error.message ?: "sem detalhes"}. Refaça a calibragem e capture novamente.")
+                }
                 frameCount++
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastBroadcastAt >= 900) {
