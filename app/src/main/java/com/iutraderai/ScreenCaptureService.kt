@@ -81,7 +81,7 @@ class ScreenCaptureService : Service() {
         imageReader?.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
-                val info = MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService)
+                val info = try { MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService) } catch (_: Exception) { null }
                 frameCount++
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastBroadcastAt >= 900) {
@@ -102,6 +102,10 @@ class ScreenCaptureService : Service() {
                     update.putExtra(EXTRA_CONFIRMATION, confirmation)
                     update.putExtra(EXTRA_DETAIL, detail)
                     update.putExtra(EXTRA_FRAME_COUNT, frameCount)
+                    getSharedPreferences("latest_frame_status", MODE_PRIVATE).edit()
+                        .putString(EXTRA_FRAME_STATUS,status).putString(EXTRA_SIGNAL,signal)
+                        .putString(EXTRA_TREND,trend).putString(EXTRA_CONFIRMATION,confirmation)
+                        .putString(EXTRA_DETAIL,detail).putLong(EXTRA_FRAME_COUNT,frameCount).apply()
                     sendBroadcast(update)
                 }
             } finally {
