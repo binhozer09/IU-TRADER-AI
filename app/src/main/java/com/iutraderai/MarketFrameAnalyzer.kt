@@ -25,6 +25,22 @@ object MarketFrameAnalyzer {
     data class FrameInfo(val width:Int,val height:Int,val sampledPixels:Int,val averageLuma:Int,
         val signal:String,val trend:String,val confirmation:String,val detail:String)
 
+    // Tendência provisória usa apenas a inclinação dos candles visíveis; não libera CALL/PUT.
+    private fun previewTrend(candles: List<TechnicalAnalysisEngine.Candle>): String {
+        if(candles.size < 5) return "Em avaliação"
+        val closes = candles.takeLast(10).map { it.close }
+        val split = (closes.size / 2).coerceAtLeast(2)
+        val earlier = closes.take(split).average()
+        val later = closes.drop(split).average()
+        val scale = candles.takeLast(10).map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        val delta = later - earlier
+        return when {
+            delta > scale * 0.06 -> "Alta (prévia)"
+            delta < -scale * 0.06 -> "Baixa (prévia)"
+            else -> "Lateral (prévia)"
+        }
+    }
+
     fun inspect(image:Image, context:android.content.Context):FrameInfo? {
         val plane=image.planes.firstOrNull() ?: return null
         val buffer:ByteBuffer=plane.buffer
@@ -113,8 +129,9 @@ object MarketFrameAnalyzer {
             "Somente ${candles.size} candles identificados. Confira região, zoom e cores do gráfico.")
         val rolling=MarketResearchEngine.updateRollingCandles(context,candles)
         if(rolling.size<TechnicalAnalysisEngine.MIN_CANDLES)return FrameInfo(image.width,image.height,
-            samples,(lum/samples).toInt(),"AGUARDANDO","Em avaliação","Aquecimento do histórico",
-            "Histórico visual: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES} candles. Mantenha gráfico e zoom estáveis.")
+            samples,(lum/samples).toInt(),"AGUARDANDO",previewTrend(rolling),
+            "Aquecimento do histórico: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES}",
+            "Tendência provisória calculada com candles visíveis. Indicadores completos aguardam ${TechnicalAnalysisEngine.MIN_CANDLES} candles; sinal operacional permanece bloqueado.")
         val base=TechnicalAnalysisEngine.analyze(rolling.takeLast(200))
         val levels=MarketResearchEngine.applyLevelFilter(rolling,base)
         val final=MarketResearchEngine.applyAdaptiveFilter(context,levels)
