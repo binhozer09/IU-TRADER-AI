@@ -3,7 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-dependencies {\n    testImplementation("junit:junit:4.13.2")\n}\n\nandroid {
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+
+android {
     namespace = "com.iutraderai"
     compileSdk = 35
 
