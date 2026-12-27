@@ -130,6 +130,21 @@ object MarketResearchEngine {
             abs(resistance - last) / span <= 0.12)
     }
 
+    fun applyLevelFilter(
+        candles: List<TechnicalAnalysisEngine.Candle>,
+        result: TechnicalAnalysisEngine.Result
+    ): TechnicalAnalysisEngine.Result {
+        val zone = levels(candles) ?: return result
+        val blocked = (result.signal.startsWith("CALL") && zone.nearResistance) ||
+            (result.signal.startsWith("PUT") && zone.nearSupport)
+        if (!blocked) return result
+        val reason = if (result.signal.startsWith("CALL"))
+            "CALL bloqueado: preço visual próximo da resistência estimada."
+        else "PUT bloqueado: preço visual próximo do suporte estimado."
+        return result.copy(signal = "AGUARDANDO", confirmation = "Bloqueio por zona de preço",
+            detail = result.detail + " • " + reason)
+    }
+
     /**
      * Simple walk-forward simulation. Entry uses only information available at candle i;
      * outcome is the direction of the next candle. No payout/expiry claim is made.
