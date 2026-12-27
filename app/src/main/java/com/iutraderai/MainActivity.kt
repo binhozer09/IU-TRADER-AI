@@ -75,7 +75,7 @@ class MainActivity : Activity() {
         timeframe.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, timeframes)
         timeframe.setSelection(timeframes.indexOf(saved.timeframe).coerceAtLeast(0))
         content.addView(TextView(this).apply {
-            text = "Período selecionado"; textSize = 13f; setTextColor(0xFFE5E7EB.toInt()); setPadding(0, 10, 0, 4)
+            text = "Período selecionado (deve ser igual ao da plataforma)"; textSize = 13f; setTextColor(0xFFE5E7EB.toInt()); setPadding(0, 10, 0, 4)
         })
         content.addView(timeframe, buttonParams())
         content.addView(actionButton("SALVAR CALIBRAGEM") {
