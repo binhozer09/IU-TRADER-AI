@@ -42,12 +42,36 @@ object MarketFrameAnalyzer {
             val span=i-from
             if(span<=max(14,w/28)&&g+r>=threshold*2&&lo>hi){
                 val bullish=g>=r
-                val range=(lo-hi).toDouble().coerceAtLeast(1.0)
-                // Estimativa geométrica: a captura colorida não fornece OHLC oficial.
-                val body=range*.65;val wick=range*.175
-                val open=if(bullish)lo-wick else hi+wick
-                val close=if(bullish)hi+wick else lo-wick
-                candles.add(TechnicalAnalysisEngine.Candle(open,hi.toDouble(),lo.toDouble(),close,bullish,body,wick,wick))
+                // Reconta pixels por linha: o corpo tende a ocupar mais largura que os pavios.
+                val rowCounts=IntArray(y1-y0)
+                var cx=from
+                while(cx<i){
+                    var cy=y0
+                    while(cy<y1){
+                        val idx=cy*rs+(x0+cx)*ps
+                        if(idx+2<buffer.limit()){
+                            val pr=buffer.get(idx).toInt() and 255
+                            val pg=buffer.get(idx+1).toInt() and 255
+                            val pb=buffer.get(idx+2).toInt() and 255
+                            if((pg>105&&pg>pr*1.22&&pg>pb*1.08)||(pr>125&&pr>pg*1.22&&pr>pb*1.12)) rowCounts[cy-y0]++
+                        }
+                        cy+=sy
+                    }
+                    cx++
+                }
+                val bodyThreshold=max(1,(span*0.45).toInt())
+                var bodyTop=h;var bodyBottom=0
+                for(ry in rowCounts.indices) if(rowCounts[ry]>=bodyThreshold){
+                    val py=y0+ry
+                    bodyTop=minOf(bodyTop,py);bodyBottom=maxOf(bodyBottom,py)
+                }
+                if(bodyBottom<=bodyTop){bodyTop=hi;bodyBottom=lo}
+                val open=if(bullish)bodyBottom.toDouble() else bodyTop.toDouble()
+                val close=if(bullish)bodyTop.toDouble() else bodyBottom.toDouble()
+                val body=(bodyBottom-bodyTop).toDouble().coerceAtLeast(1.0)
+                val upper=(bodyTop-hi).toDouble().coerceAtLeast(0.0)
+                val lower=(lo-bodyBottom).toDouble().coerceAtLeast(0.0)
+                candles.add(TechnicalAnalysisEngine.Candle(open,hi.toDouble(),lo.toDouble(),close,bullish,body,upper,lower))
             }
         }
         if (candles.size < 5) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
