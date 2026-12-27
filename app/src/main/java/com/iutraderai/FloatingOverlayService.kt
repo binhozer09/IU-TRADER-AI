@@ -218,7 +218,7 @@ class FloatingOverlayService : Service() {
             MotionEvent.ACTION_MOVE -> {
                 val p = view.tag as? IntArray
                 if (p != null) {
-                    params.x = p[0] - (event.rawX.toInt() - p[2])
+                    params.x = p[0] + (event.rawX.toInt() - p[2])
                     params.y = p[1] + (event.rawY.toInt() - p[3])
                     panel?.let { windowManager.updateViewLayout(it, params) }
                 }
