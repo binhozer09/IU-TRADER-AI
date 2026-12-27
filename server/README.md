@@ -1,19 +1,15 @@
-# IU TRADER AI — Cloud Assist
+# IU TRADER AI — Cloud Quant Engine
 
-API complementar e stateless para a arquitetura híbrida. O app Android continua fazendo a análise primária local; esta API apenas verifica coerência e devolve uma nota curta.
+Motor quantitativo complementar sem dependência de API paga ou chave externa.
 
 ## Endpoints
-- `GET /health`: estado do serviço e informa se a chave do provedor está configurada.
-- `POST /v1/analyze`: recebe no máximo 60 candles visuais e os indicadores resumidos; retorna `validated` e `note`.
+- GET /health
+- POST /v1/analyze
 
-## Railway
-Configure o Root Directory do serviço como `/server` (ou use o Dockerfile `server/Dockerfile` a partir da raiz).
-Variáveis:
-- `OPENAI_API_KEY`: segredo criado no painel Railway. Nunca colocar no GitHub nem no APK.
-- `OPENAI_MODEL`: opcional; padrão `gpt-4.1-mini`.
-- `RATE_LIMIT_PER_MINUTE`: opcional; padrão 30 por IP.
+Recebe 35–60 candles estimados visualmente e calcula EMA 12/26, MACD, RSI, estrutura de candle, suporte/resistência aproximados e consolidação. A validação só é positiva quando a direção calculada converge com o sinal local e há força mínima; nunca cria nem substitui CALL/PUT no app.
 
-O endpoint aceita somente HTTPS no app. Não envia screenshots, credenciais, saldo ou dados pessoais.
+## Deploy
+Projeto Vercel: root directory `server`. Nenhuma variável de API é necessária. O deploy usa FastAPI/Python.
 
-## Importante
-Os candles vêm de estimativa visual da tela, não de feed OHLC oficial. A resposta online não pode criar nem substituir CALL/PUT e não executa operações. Sem chave do provedor, a API ainda valida formato e coerência local, mas informa que a IA hospedada não foi ativada.
+## Limitações
+Os candles são estimativas da imagem da tela, não OHLC oficial. Suporte/resistência são aproximações do histórico enviado. O motor não é modelo treinado por machine learning nem tem aprendizado persistente dos resultados ACERTO/ERRO. Não promete lucro nem executa operações.
