@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -13,6 +14,8 @@ import android.widget.TextView
 
 class MainActivity : Activity() {
     private val captureRequest = 4102
+    private lateinit var permissionStatus: TextView
+    private var waitingForOverlayPermission = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,32 +32,58 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
-            text = "Análise visual assistida • IQ Option"
-            textSize = 14f
-            setTextColor(0xFF9CA3AF.toInt())
+            text = "ANÁLISE VISUAL ASSISTIDA  •  IQ OPTION"
+            textSize = 12f
+            setTextColor(0xFF67E8F9.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 28)
+            setPadding(0, 10, 0, 28)
         })
-        root.addView(actionButton("ATIVAR JANELA FLUTUANTE") {
+        permissionStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(0xFFD1D5DB.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 22)
+        }
+        root.addView(permissionStatus)
+        root.addView(actionButton("ABRIR JANELA FLUTUANTE") {
             if (!Settings.canDrawOverlays(this)) {
+                waitingForOverlayPermission = true
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } else startService(Intent(this, FloatingOverlayService::class.java))
+            } else {
+                startService(Intent(this, FloatingOverlayService::class.java))
+            }
         }, buttonParams())
-        root.addView(actionButton("AUTORIZAR CAPTURA DO GRÁFICO") {
+        root.addView(actionButton("INICIAR CAPTURA DA TELA") {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
         }, buttonParams())
-        root.addView(actionButton("PARAR CAPTURA E JANELA") {
+        root.addView(actionButton("PARAR TUDO") {
             stopService(Intent(this, ScreenCaptureService::class.java))
             stopService(Intent(this, FloatingOverlayService::class.java))
+            refreshPermissionStatus()
         }, buttonParams())
         root.addView(TextView(this).apply {
-            text = "A captura só começa após sua autorização. O aplicativo não clica na corretora nem envia ordens. A análise automática do gráfico ainda está em desenvolvimento."
-            textSize = 13f
-            setTextColor(0xFFD1D5DB.toInt())
+            text = "A captura depende da sua autorização do Android. O app não executa cliques nem operações. Enquanto a leitura do gráfico não for validada, o painel permanece em AGUARDANDO."
+            textSize = 12f
+            setTextColor(0xFF9CA3AF.toInt())
             setPadding(0, 24, 0, 0)
         })
         setContentView(root)
+        refreshPermissionStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (waitingForOverlayPermission) {
+            waitingForOverlayPermission = false
+            if (Settings.canDrawOverlays(this)) startService(Intent(this, FloatingOverlayService::class.java))
+        }
+        if (::permissionStatus.isInitialized) refreshPermissionStatus()
+    }
+
+    private fun refreshPermissionStatus() {
+        val overlay = if (Settings.canDrawOverlays(this)) "Janela flutuante: autorizada" else "Janela flutuante: precisa de autorização"
+        permissionStatus.text = overlay + "\nCaptura: solicitar ao iniciar cada sessão"
     }
 
     private fun actionButton(label: String, action: () -> Unit) =
@@ -72,8 +101,7 @@ class MainActivity : Activity() {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
             }
-            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent)
-            else startService(serviceIntent)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
         }
     }
 }
