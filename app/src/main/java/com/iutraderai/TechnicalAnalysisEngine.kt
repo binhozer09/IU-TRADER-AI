@@ -67,25 +67,48 @@ object TechnicalAnalysisEngine {
     }
 
     fun saveSignal(context: Context,r:Result) {
+        // Não polui o histórico com leituras neutras: somente sinais direcionais podem ser avaliados.
+        if (!r.signal.startsWith("CALL") && !r.signal.startsWith("PUT")) return
         val p=context.getSharedPreferences("signal_history",Context.MODE_PRIVATE)
         val a=try { JSONArray(p.getString("rows","[]")) } catch (_:Exception) { JSONArray() }
+        val now=System.currentTimeMillis()
         val last=a.optJSONObject(a.length()-1)
-        if(last?.optString("signal")==r.signal && System.currentTimeMillis()-last.optLong("time")<60000)return
-        a.put(JSONObject().apply { put("time",System.currentTimeMillis());put("signal",r.signal)
-            put("trend",r.trend);put("rsi",r.rsi);put("macd",r.macd);put("detail",r.detail);put("outcome","PENDENTE") })
+        if(last?.optString("signal")==r.signal && now-last.optLong("time")<60000)return
+        val tf=MarketResearchEngine.calibration(context).timeframe
+        a.put(JSONObject().apply {
+            put("time",now);put("signal",r.signal);put("trend",r.trend);put("rsi",r.rsi)
+            put("macd",r.macd);put("sma9",r.sma9);put("sma21",r.sma21)
+            put("score",r.score);put("timeframe",tf);put("detail",r.detail);put("outcome","PENDENTE")
+        })
         while(a.length()>500)a.remove(0)
         p.edit().putString("rows",a.toString()).apply()
     }
     fun labelLatest(context:Context,win:Boolean) {
-        val p=context.getSharedPreferences("signal_history",Context.MODE_PRIVATE);val a=JSONArray(p.getString("rows","[]"))
-        for(i in a.length()-1 downTo 0){val o=a.optJSONObject(i)?:continue
-            if(o.optString("outcome")=="PENDENTE"){o.put("outcome",if(win)"ACERTO" else "ERRO");break}}
+        val p=context.getSharedPreferences("signal_history",Context.MODE_PRIVATE)
+        val a=JSONArray(p.getString("rows","[]"))
+        for(i in a.length()-1 downTo 0) {
+            val o=a.optJSONObject(i) ?: continue
+            val signal=o.optString("signal")
+            if(o.optString("outcome")=="PENDENTE" && (signal.startsWith("CALL") || signal.startsWith("PUT"))) {
+                o.put("outcome",if(win)"ACERTO" else "ERRO")
+                o.put("labeledAt",System.currentTimeMillis())
+                break
+            }
+        }
         p.edit().putString("rows",a.toString()).apply()
     }
     fun history(context:Context):String {
         val a=JSONArray(context.getSharedPreferences("signal_history",Context.MODE_PRIVATE).getString("rows","[]"))
-        var w=0;var l=0
-        for(i in 0 until a.length()) when(a.optJSONObject(i)?.optString("outcome")){"ACERTO"->w++;"ERRO"->l++}
-        return "Histórico: ${a.length()} sinais • ${w} acertos • ${l} erros"
+        var w=0;var l=0;var pending=0
+        val recent=mutableListOf<String>()
+        for(i in 0 until a.length()) {
+            val o=a.optJSONObject(i) ?: continue
+            when(o.optString("outcome")) {"ACERTO"->w++; "ERRO"->l++; "PENDENTE"->pending++}
+            if(i>=a.length()-5) recent.add("${o.optString("signal")} • ${o.optString("outcome")} • ${o.optString("timeframe","?")}")
+        }
+        val total=w+l
+        val rate=if(total==0) "—" else "${String.format("%.1f",w*100.0/total)}%"
+        return "Histórico: ${a.length()} sinais direcionais • ${w} acertos • ${l} erros • ${pending} pendentes\nTaxa rotulada: ${rate}" +
+            if(recent.isEmpty()) "\nNenhum sinal direcional registrado." else "\nRecentes:\n"+recent.asReversed().joinToString("\n")
     }
 }
