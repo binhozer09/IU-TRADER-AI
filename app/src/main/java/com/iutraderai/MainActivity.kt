@@ -99,6 +99,10 @@ class MainActivity : Activity() {
         }
         content.addView(historyStatus)
         content.addView(actionButton("ATUALIZAR HISTÓRICO") { refreshHistory() }, buttonParams())
+        content.addView(actionButton("RESETAR CANDLES AO TROCAR DE ATIVO") {
+            MarketResearchEngine.resetRollingCandles(this)
+            historyStatus.text = "Histórico visual reiniciado. Aguarde a formação de novas velas."
+        }, buttonParams())
         val labels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         labels.addView(actionButton("MARCAR ÚLTIMO SINAL: ACERTO") {
             TechnicalAnalysisEngine.labelLatest(this@MainActivity, true); refreshHistory()
@@ -165,8 +169,16 @@ class MainActivity : Activity() {
 
     private fun refreshHistory() {
         if (!::historyStatus.isInitialized) return
-        historyStatus.text = TechnicalAnalysisEngine.history(this) + "\n" +
-            MarketResearchEngine.modelStatus(this) + "\n" +
+        val candles = MarketResearchEngine.loadRollingCandles(this)
+        val backtest = if (candles.size >= TechnicalAnalysisEngine.MIN_CANDLES + 1)
+            MarketResearchEngine.backtest(candles.takeLast(240)) else null
+        val backtestText = backtest?.let {
+            "Backtest visual direcional: ${it.trades} sinais • ${String.format("%.1f", it.winRate)}% acerto • ${it.note}"
+        } ?: "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles visuais."
+        historyStatus.text = TechnicalAnalysisEngine.history(this) + "\\n" +
+            MarketResearchEngine.modelStatus(this) + "\\n" +
+            "Candles visuais concluídos: ${candles.size}" + "\\n" +
+            backtestText + "\\n" +
             "Período: " + MarketResearchEngine.calibration(this).timeframe
     }
 
