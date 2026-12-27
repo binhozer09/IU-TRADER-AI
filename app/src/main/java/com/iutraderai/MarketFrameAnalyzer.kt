@@ -66,12 +66,15 @@ object MarketFrameAnalyzer {
                     bodyTop=minOf(bodyTop,py);bodyBottom=maxOf(bodyBottom,py)
                 }
                 if(bodyBottom<=bodyTop){bodyTop=hi;bodyBottom=lo}
-                val open=if(bullish)bodyBottom.toDouble() else bodyTop.toDouble()
-                val close=if(bullish)bodyTop.toDouble() else bodyBottom.toDouble()
+                // Converte eixo Y da tela (baixo para cima) em coordenada de preço crescente.
+                val open=if(bullish) (h-bodyBottom).toDouble() else (h-bodyTop).toDouble()
+                val close=if(bullish) (h-bodyTop).toDouble() else (h-bodyBottom).toDouble()
+                val marketHigh=(h-hi).toDouble()
+                val marketLow=(h-lo).toDouble()
                 val body=(bodyBottom-bodyTop).toDouble().coerceAtLeast(1.0)
                 val upper=(bodyTop-hi).toDouble().coerceAtLeast(0.0)
                 val lower=(lo-bodyBottom).toDouble().coerceAtLeast(0.0)
-                candles.add(TechnicalAnalysisEngine.Candle(open,hi.toDouble(),lo.toDouble(),close,bullish,body,upper,lower))
+                candles.add(TechnicalAnalysisEngine.Candle(open,marketHigh,marketLow,close,bullish,body,upper,lower))
             }
         }
         if (candles.size < 5) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
