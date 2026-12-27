@@ -37,6 +37,8 @@ class ScreenCaptureService : Service() {
     private var workerHandler: Handler? = null
     private var frameCount = 0L
     private var lastBroadcastAt = 0L
+    private var lastAnalysisAt = 0L
+    private val analysisIntervalMs = 850L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotificationChannel()
@@ -80,6 +82,12 @@ class ScreenCaptureService : Service() {
         )
         imageReader?.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+            val captureNow = android.os.SystemClock.elapsedRealtime()
+            if (captureNow - lastAnalysisAt < analysisIntervalMs) {
+                image.close()
+                return@setOnImageAvailableListener
+            }
+            lastAnalysisAt = captureNow
             try {
                 val info = try {
                     MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService)
@@ -90,7 +98,7 @@ class ScreenCaptureService : Service() {
                 }
                 frameCount++
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (now - lastBroadcastAt >= 900) {
+                if (now - lastBroadcastAt >= 700) {
                     lastBroadcastAt = now
                     val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
                     val signal = info?.signal ?: "AGUARDANDO"
