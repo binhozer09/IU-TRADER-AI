@@ -66,20 +66,10 @@ object AdvancedMarketAnalysis {
     }
 
     fun backtest(candles: List<TechnicalAnalysisEngine.Candle>, expiry: Int = 1): Backtest {
-        val horizon = expiry.coerceIn(1, 10)
-        if (candles.size < TechnicalAnalysisEngine.MIN_CANDLES + horizon)
-            return Backtest(0,0,0,0.0,horizon)
-        var wins=0; var losses=0
-        for (i in TechnicalAnalysisEngine.MIN_CANDLES-1 until candles.size-horizon) {
-            val result=TechnicalAnalysisEngine.analyze(candles.subList(0,i+1))
-            val entry=candles[i].close
-            val exit=candles[i+horizon].close
-            if (result.signal.startsWith("CALL")) { if(exit>entry) wins++ else losses++ }
-            if (result.signal.startsWith("PUT")) { if(exit<entry) wins++ else losses++ }
-        }
-        val n=wins+losses
-        return Backtest(n,wins,losses,if(n==0) 0.0 else wins*100.0/n,horizon)
+        val result = MarketResearchEngine.backtest(candles, expiry)
+        return Backtest(result.trades, result.wins, result.losses, result.winRate, result.expiry)
     }
 
     fun trainAndPredict(context: Context, signal: String, rsi: Double, trend: String): Double? =
-        MarketResearchEngine.adaptiveProbability(context, signal, rsi, trend)}
+        MarketResearchEngine.adaptiveProbability(context, signal, rsi, trend)
+}
