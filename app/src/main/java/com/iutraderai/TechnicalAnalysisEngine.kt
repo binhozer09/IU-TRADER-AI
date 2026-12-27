@@ -55,6 +55,13 @@ object TechnicalAnalysisEngine {
         if (c.size < MIN_CANDLES) return Result("AGUARDANDO", "Em avaliação", "Dados insuficientes",
             "Necessários $MIN_CANDLES candles visuais estimados para calcular RSI, MACD e linha de sinal.",
             50.0, 0.0, 0.0, 0.0, false, "Indefinida", emptyList(), 0)
+        if(c.any{v->
+                val values=listOf(v.open,v.high,v.low,v.close,v.body,v.upperWick,v.lowerWick)
+                values.any{!it.isFinite()}||v.high<maxOf(v.open,v.close)||v.low>minOf(v.open,v.close)||
+                    v.high<=v.low||v.body<0.0||v.upperWick<0.0||v.lowerWick<0.0
+            }) return Result("AGUARDANDO","Em avaliação","Candles inválidos",
+                "A leitura visual gerou OHLC inconsistente. Confira região, cores e zoom do gráfico.",
+                50.0,0.0,0.0,0.0,false,"Indefinida",emptyList(),0)
 
         val closes = c.map { it.close }
         val rsi = wilderRsi(closes)
@@ -157,7 +164,8 @@ object TechnicalAnalysisEngine {
         val dedupeMs = when (tf) { "5s" -> 5_000L; "15s" -> 15_000L; "30s" -> 30_000L; "1m" -> 60_000L; "5m" -> 300_000L; "15m" -> 900_000L; "1h" -> 3_600_000L; "4h" -> 14_400_000L; else -> 60_000L }
         if (last?.optString("signal") == r.signal && last.optString("timeframe") == tf && now - last.optLong("time") < dedupeMs) return
         a.put(JSONObject().apply {
-            put("time", now); put("signal", r.signal); put("trend", r.trend); put("rsi", r.rsi)
+            put("time", now); put("expiresAt", now + MarketResearchEngine.timeframeDurationMs(tf));
+            put("signal", r.signal); put("trend", r.trend); put("rsi", r.rsi)
             put("macd", r.macd); put("sma9", r.sma9); put("sma21", r.sma21)
             put("score", r.score); put("timeframe", tf); put("detail", r.detail); put("outcome", "PENDENTE")
         })
@@ -165,21 +173,7 @@ object TechnicalAnalysisEngine {
         p.edit().putString("rows", a.toString()).apply()
     }
 
-    fun labelLatest(context: Context, win: Boolean) {
-        val p = context.getSharedPreferences("signal_history", Context.MODE_PRIVATE)
-        val a = JSONArray(p.getString("rows", "[]"))
-        for (i in a.length() - 1 downTo 0) {
-            val o = a.optJSONObject(i) ?: continue
-            val signal = o.optString("signal")
-            if (o.optString("outcome") == "PENDENTE" &&
-                (signal.startsWith("CALL") || signal.startsWith("PUT"))) {
-                o.put("outcome", if (win) "ACERTO" else "ERRO")
-                o.put("labeledAt", System.currentTimeMillis())
-                break
-            }
-        }
-        p.edit().putString("rows", a.toString()).apply()
-    }
+    fun labelLatest(context: Context, win: Boolean): Boolean = MarketResearchEngine.labelLatest(context, win)
 
     fun history(context: Context): String {
         val a = JSONArray(context.getSharedPreferences("signal_history", Context.MODE_PRIVATE)
