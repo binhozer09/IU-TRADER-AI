@@ -15,7 +15,7 @@ object MarketFrameAnalyzer {
         val buffer:ByteBuffer=plane.buffer
         val ps=plane.pixelStride
         val rs=plane.rowStride
-        if(ps<4 || rs<=0) return null
+        if(ps<4 || rs<=0 || image.width<=0 || image.height<=0) return null
         val crop=image.cropRect
         val calibration=MarketResearchEngine.calibration(context)
         val x0=(crop.left+crop.width()*calibration.left).toInt().coerceIn(crop.left,crop.right-1)
@@ -32,7 +32,7 @@ object MarketFrameAnalyzer {
         while(y<y1){
             var x=x0
             while(x<x1){
-                val idx=y*rs+x*ps
+                val idx=baseOffset+y*rs+x*ps
                 if(idx>=0 && idx+2<buffer.limit()){
                     val r=buffer.get(idx).toInt() and 255
                     val g=buffer.get(idx+1).toInt() and 255
@@ -65,7 +65,7 @@ object MarketFrameAnalyzer {
             for(cx in from until col){
                 var cy=y0
                 while(cy<y1){
-                    val idx=cy*rs+(x0+cx)*ps
+                    val idx=baseOffset+cy*rs+(x0+cx)*ps
                     if(idx>=0&&idx+2<buffer.limit()){
                         val r=buffer.get(idx).toInt() and 255
                         val g=buffer.get(idx+1).toInt() and 255
