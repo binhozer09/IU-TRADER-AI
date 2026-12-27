@@ -25,8 +25,18 @@ object MarketFrameAnalyzer {
                     val b=buffer.get(idx+2).toInt() and 255
                     lum+=(.2126*r+.7152*g+.0722*b).toInt();samples++
                     val j=x-x0
-                    if(g>105&&g>r*1.22&&g>b*1.08){green[j]++;top[j]=minOf(top[j],y);bottom[j]=maxOf(bottom[j],y)}
-                    if(r>125&&r>g*1.22&&r>b*1.12){red[j]++;top[j]=minOf(top[j],y);bottom[j]=maxOf(bottom[j],y)}
+                    // Leitura de corpos em temas coloridos variados; pixels neutros do gráfico são ignorados.
+                    val hi = maxOf(r, g, b)
+                    val lo = minOf(r, g, b)
+                    val saturated = hi - lo >= 48 && hi >= 85
+                    val bullishPixel = saturated && g >= r * 1.08 && g >= b * 0.92
+                    val bearishPixel = saturated && r >= g * 1.08 && r >= b * 1.02
+                    if (bullishPixel) green[j]++
+                    if (bearishPixel || (saturated && !bullishPixel)) red[j]++
+                    if (bullishPixel || bearishPixel || (saturated && !bullishPixel)) {
+                        top[j] = minOf(top[j], y)
+                        bottom[j] = maxOf(bottom[j], y)
+                    }
                 };x++
             };y+=sy
         }
@@ -53,7 +63,9 @@ object MarketFrameAnalyzer {
                             val pr=buffer.get(idx).toInt() and 255
                             val pg=buffer.get(idx+1).toInt() and 255
                             val pb=buffer.get(idx+2).toInt() and 255
-                            if((pg>105&&pg>pr*1.22&&pg>pb*1.08)||(pr>125&&pr>pg*1.22&&pr>pb*1.12)) rowCounts[cy-y0]++
+                            val maxChannel = maxOf(pr, pg, pb)
+                            val minChannel = minOf(pr, pg, pb)
+                            if (maxChannel - minChannel >= 48 && maxChannel >= 85) rowCounts[cy-y0]++
                         }
                         cy+=sy
                     }
