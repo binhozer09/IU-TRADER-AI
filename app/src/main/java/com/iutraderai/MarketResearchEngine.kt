@@ -129,7 +129,7 @@ object MarketResearchEngine {
         val tf = p.getString("timeframe", "1m") ?: "1m"
         val bt = if (candles.size >= 30) backtest(candles.takeLast(120)) else null
         val btText = if (bt == null) "Backtest: aguardando 30 candles" else
-            "Backtest direcional: ${bt.trades} sinais • ${bt.winRate.format(1)}% acerto (amostra visual)"
+            "Backtest direcional: ${bt.trades} sinais • ${String.format("%.1f", bt.winRate)}% acerto (amostra visual)"
         return result.detail + "\\n" + levelText + " • Período: " + tf + "\\n" + btText + "\\n" + model
     }
 }
