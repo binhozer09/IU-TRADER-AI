@@ -37,6 +37,8 @@ object TechnicalAnalysisEngine {
         val macdSeries=e12.zip(e26).map { it.first-it.second }.filter { it.isFinite() }
         val macdSignal=ema(macdSeries,9).lastOrNull() ?: macdLine
         val sma9=closes.takeLast(9).average(); val sma21=closes.takeLast(21).average()
+        val ema9=ema(closes,9).lastOrNull() ?: sma9
+        val ema21=ema(closes,21).lastOrNull() ?: sma21
         val last=c.last(); val prev=c[c.lastIndex-1]; val recent=c.takeLast(10)
         val range=recent.maxOf { it.high }-recent.minOf { it.low }
         val consolidation=range>0 && abs(recent.last().close-recent.first().open)/range<0.28
@@ -58,10 +60,10 @@ object TechnicalAnalysisEngine {
             !consolidation && down==4 && rsi>25 && macdLine<macdSignal -> "PUT • EXPERIMENTAL"
             else -> "AGUARDANDO"
         }
-        val trend=when { sma9>sma21 -> "Alta"; sma9<sma21 -> "Baixa"; else -> "Lateral" }
+        val trend=when { ema9>ema21 && sma9>sma21 -> "Alta"; ema9<ema21 && sma9<sma21 -> "Baixa"; else -> "Lateral" }
         val confirm=when { consolidation -> "Consolidação detectada"; score==100 -> "Indicadores alinhados"; else -> "Confluência insuficiente" }
-        val detail="RSI %.1f • MACD %.5f • SMA9 %.5f • SMA21 %.5f • %s • %s • %s".format(
-            rsi,macdLine,sma9,sma21,if(consolidation)"Consolidação" else "Sem consolidação",
+        val detail="RSI %.1f • MACD %.5f • SMA9 %.5f • SMA21 %.5f • EMA9 %.5f • EMA21 %.5f • %s • %s • %s".format(
+            rsi,macdLine,sma9,sma21,ema9,ema21,if(consolidation)"Consolidação" else "Sem consolidação",
             patterns.joinToString().ifBlank { "Sem padrão claro" },reversal)
         return Result(signal,trend,confirm,detail,rsi,macdLine,sma9,sma21,consolidation,reversal,patterns,score)
     }
