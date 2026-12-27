@@ -13,6 +13,7 @@ object MarketFrameAnalyzer {
     fun inspect(image:Image, context:android.content.Context):FrameInfo? {
         val plane=image.planes.firstOrNull() ?: return null
         val buffer:ByteBuffer=plane.buffer
+        val baseOffset=buffer.position()
         val ps=plane.pixelStride
         val rs=plane.rowStride
         if(ps<4 || rs<=0 || image.width<=0 || image.height<=0) return null
