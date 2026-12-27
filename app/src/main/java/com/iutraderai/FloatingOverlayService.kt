@@ -209,11 +209,11 @@ class FloatingOverlayService : Service() {
             normalized.contains("tendência baixa") || normalized.contains("baixa •") ||
                 normalized.contains("trend: baixa") -> "Baixa"
             normalized.contains("lateral") -> "Lateral"
-            normalized.contains("aguardando 26 candles") -> "Aguardando candles"
+            normalized.contains("aguardando 34 candles") -> "Aguardando candles"
             else -> "Em avaliação"
         }
         confirmationValue.text = when {
-            normalized.contains("dados insuficientes") || normalized.contains("aguardando 26 candles") ->
+            normalized.contains("dados insuficientes") || normalized.contains("aguardando 34 candles") ->
                 "Leitura insuficiente"
             normalized.contains("consolidação detectada") -> "Consolidação"
             normalized.contains("indicadores alinhados") || signal.startsWith("CALL") ||
