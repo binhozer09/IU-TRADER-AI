@@ -33,7 +33,7 @@ class Candle(BaseModel):
 
 
 class AnalyzeRequest(BaseModel):
-    schema: Literal["iu-trader-features-v1"]
+    schema_version: Literal["iu-trader-features-v1"] = Field(alias="schema")
     source: Literal["visual_estimate"]
     timeframe: str = Field(min_length=1, max_length=24)
     localSignal: str = Field(max_length=32)
