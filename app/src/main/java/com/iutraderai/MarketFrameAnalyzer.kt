@@ -67,10 +67,10 @@ object MarketFrameAnalyzer {
                 }
                 if(bodyBottom<=bodyTop){bodyTop=hi;bodyBottom=lo}
                 // Converte eixo Y da tela (baixo para cima) em coordenada de preço crescente.
-                val open=if(bullish) (h-bodyBottom).toDouble() else (h-bodyTop).toDouble()
-                val close=if(bullish) (h-bodyTop).toDouble() else (h-bodyBottom).toDouble()
-                val marketHigh=(h-hi).toDouble()
-                val marketLow=(h-lo).toDouble()
+                val open=if(bullish) (y1-bodyBottom).toDouble() else (y1-bodyTop).toDouble()
+                val close=if(bullish) (y1-bodyTop).toDouble() else (y1-bodyBottom).toDouble()
+                val marketHigh=(y1-hi).toDouble()
+                val marketLow=(y1-lo).toDouble()
                 val body=(bodyBottom-bodyTop).toDouble().coerceAtLeast(1.0)
                 val upper=(bodyTop-hi).toDouble().coerceAtLeast(0.0)
                 val lower=(lo-bodyBottom).toDouble().coerceAtLeast(0.0)
@@ -80,8 +80,8 @@ object MarketFrameAnalyzer {
         if (candles.size < 5) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
             "Poucos elementos coloridos identificados (${candles.size}). Ajuste a área do gráfico e o zoom.")
         val rolling = MarketResearchEngine.updateRollingCandles(context, candles)
-        if (rolling.size < 34) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
-            "Histórico visual: ${rolling.size}/34 candles estimados. Mantenha o gráfico visível no período selecionado.")
+        if (rolling.size < TechnicalAnalysisEngine.MIN_CANDLES) return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
+            "Histórico visual: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES} candles estimados. Mantenha o gráfico visível; o aquecimento dos indicadores ainda não terminou.")
         val rawResult = TechnicalAnalysisEngine.analyze(rolling.takeLast(200))
         val result = MarketResearchEngine.applyLevelFilter(rolling, rawResult)
         TechnicalAnalysisEngine.saveSignal(context,result)
@@ -89,6 +89,4 @@ object MarketFrameAnalyzer {
         return FrameInfo(w,h,samples,(lum/samples).toInt(),result.signal,
             result.trend+" • "+result.confirmation+"\n"+enriched)
     }
-    private val thisContextPlaceholder: android.content.Context
-        get() = throw IllegalStateException("Contexto precisa ser fornecido pelo serviço")
 }
