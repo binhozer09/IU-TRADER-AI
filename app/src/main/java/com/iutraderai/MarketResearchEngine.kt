@@ -35,6 +35,7 @@ object MarketResearchEngine {
         context.getSharedPreferences("chart_calibration", Context.MODE_PRIVATE).edit()
             .putFloat("left", left).putFloat("top", top).putFloat("right", right).putFloat("bottom", bottom)
             .putString("timeframe", timeframe).apply()
+        resetRollingCandles(context)
     }
 
 
