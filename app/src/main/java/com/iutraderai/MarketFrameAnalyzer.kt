@@ -7,7 +7,7 @@ import kotlin.math.max
 object MarketFrameAnalyzer {
     data class FrameInfo(val width:Int,val height:Int,val sampledPixels:Int,val averageLuma:Int,
         val signal:String,val detail:String)
-    fun inspect(image:Image):FrameInfo? {
+    fun inspect(image:Image, context:android.content.Context):FrameInfo? {
         val plane=image.planes.firstOrNull()?:return null
         val buffer:ByteBuffer=plane.buffer;val ps=plane.pixelStride;val rs=plane.rowStride
         val w=image.width;val h=image.height
@@ -52,6 +52,7 @@ object MarketFrameAnalyzer {
         if(candles.size<26)return FrameInfo(w,h,samples,(lum/samples).toInt(),"AGUARDANDO",
             "Aguardando 26 candles visuais; reconhecidos: ${candles.size}. Ajuste zoom e posição.")
         val result=TechnicalAnalysisEngine.analyze(candles)
+        TechnicalAnalysisEngine.saveSignal(context,result)
         return FrameInfo(w,h,samples,(lum/samples).toInt(),result.signal,
             result.trend+" • "+result.confirmation+"\n"+result.detail+"\n"+"")
     }
