@@ -127,6 +127,17 @@ class FloatingOverlayService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(frameReceiver, filter)
         receiverRegistered = true
+        val saved=getSharedPreferences("latest_frame_status",MODE_PRIVATE)
+        if(saved.contains(ScreenCaptureService.EXTRA_FRAME_STATUS)){
+            val restored=Intent(ScreenCaptureService.ACTION_FRAME_STATUS).apply{
+                putExtra(ScreenCaptureService.EXTRA_FRAME_STATUS,saved.getString(ScreenCaptureService.EXTRA_FRAME_STATUS,""))
+                putExtra(ScreenCaptureService.EXTRA_SIGNAL,saved.getString(ScreenCaptureService.EXTRA_SIGNAL,"AGUARDANDO"))
+                putExtra(ScreenCaptureService.EXTRA_TREND,saved.getString(ScreenCaptureService.EXTRA_TREND,"Em avaliação"))
+                putExtra(ScreenCaptureService.EXTRA_CONFIRMATION,saved.getString(ScreenCaptureService.EXTRA_CONFIRMATION,"Pendente"))
+                putExtra(ScreenCaptureService.EXTRA_DETAIL,saved.getString(ScreenCaptureService.EXTRA_DETAIL,""))
+            }
+            updateAnalysis(restored)
+        }
     }
 
     private fun addInfoRow(parent: LinearLayout, icon: String, label: String, value: TextView, iconColor: Int) {
