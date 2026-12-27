@@ -27,7 +27,7 @@ object MarketFrameAnalyzer {
                     val j=x-x0
                     if(g>105&&g>r*1.22&&g>b*1.08){green[j]++;top[j]=minOf(top[j],y);bottom[j]=maxOf(bottom[j],y)}
                     if(r>125&&r>g*1.22&&r>b*1.12){red[j]++;top[j]=minOf(top[j],y);bottom[j]=maxOf(bottom[j],y)}
-                };x+=2
+                };x++
             };y+=sy
         }
         if(samples==0)return null
