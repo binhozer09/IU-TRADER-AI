@@ -77,18 +77,23 @@ class ScreenCaptureService : Service() {
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
                 val info = MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService)
-                if (info != null) {
-                    frameCount++
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastBroadcastAt >= 900) {
-                        lastBroadcastAt = now
-                        val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
-                        update.putExtra(EXTRA_FRAME_STATUS,
-                            "CAPTURA ATIVA • " + frameCount + " quadros\n" +
-                            info.width + " × " + info.height + "\n" +
-                            info.signal + "\n" + info.detail)
-                        sendBroadcast(update)
+                frameCount++
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastBroadcastAt >= 900) {
+                    lastBroadcastAt = now
+                    val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
+                    val status = if (info != null) {
+                        "CAPTURA ATIVA • " + frameCount + " quadros\\n" +
+                            info.width + " × " + info.height + "\\n" +
+                            info.signal + "\\n" + info.detail
+                    } else {
+                        "CAPTURA ATIVA • " + frameCount + " quadros\\n" +
+                            image.width + " × " + image.height + "\\n" +
+                            "LEITURA INDISPONÍVEL\\n" +
+                            "A imagem chegou, mas o analisador não conseguiu processar este quadro. Verifique a área calibrada e tente novamente."
                     }
+                    update.putExtra(EXTRA_FRAME_STATUS, status)
+                    sendBroadcast(update)
                 }
             } finally {
                 image.close()
