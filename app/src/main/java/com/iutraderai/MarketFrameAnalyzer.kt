@@ -103,7 +103,11 @@ object MarketFrameAnalyzer {
         val levels=MarketResearchEngine.applyLevelFilter(rolling,base)
         val final=MarketResearchEngine.applyAdaptiveFilter(context,levels)
         TechnicalAnalysisEngine.saveSignal(context,final)
+        // A nuvem recebe apenas indicadores resumidos em segundo plano; o sinal local não espera a rede.
+        CloudAssistEngine.request(context, rolling, final)
+        val cloudStatus = CloudAssistEngine.status(context)
+        val detail = MarketResearchEngine.enrich(context,rolling,final) + "\\n" + cloudStatus
         return FrameInfo(image.width,image.height,samples,(lum/samples).toInt(),
-            final.signal,final.trend,final.confirmation,MarketResearchEngine.enrich(context,rolling,final))
+            final.signal,final.trend,final.confirmation,detail)
     }
 }
