@@ -113,7 +113,10 @@ object AdvancedMarketAnalysis {
                 }
             }
             val valid=samples.drop(split)
-            val correct=valid.count{(x,y)->((1.0/(1.0+exp(-(w[0]+w[1]*x[0]+w[2]*x[1]+w[3]*x[2]).coerceIn(-20.0,20.0)))>=.5)==(y>=.5)}
+            val correct = valid.count { (x, y) ->
+                val score = 1.0 / (1.0 + exp(-(w[0] + w[1] * x[0] + w[2] * x[1] + w[3] * x[2]).coerceIn(-20.0, 20.0)))
+                (score >= 0.5) == (y >= 0.5)
+            }
             model.edit().putFloat("b",w[0].toFloat()).putFloat("w1",w[1].toFloat())
                 .putFloat("w2",w[2].toFloat()).putFloat("w3",w[3].toFloat())
                 .putFloat("validation",correct*100f/valid.size).putInt("samples",samples.size)
