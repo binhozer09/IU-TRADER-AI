@@ -94,6 +94,8 @@ object MarketResearchEngine {
         if (samples.size < 30 || samples.none { it.second == 1.0 } || samples.none { it.second == 0.0 })
             return "Modelo adaptativo aguardando 30 sinais rotulados e exemplos de acerto e erro."
         val w = doubleArrayOf(0.0, 0.0, 0.0)
+        val modelPrefs = context.getSharedPreferences("adaptive_model", Context.MODE_PRIVATE)
+        if (modelPrefs.getInt("samples", 0) == samples.size) return "Modelo adaptativo já treinado com ${samples.size} sinais rotulados."
         val rate = 0.05
         repeat(500) {
             for ((x, y) in samples) {
@@ -122,9 +124,12 @@ object MarketResearchEngine {
         val levelText = if (l == null) "Suporte/resistência: dados insuficientes" else
             "Suporte %.1f • Resistência %.1f • %s".format(l.support, l.resistance,
                 when { l.nearSupport -> "próximo do suporte"; l.nearResistance -> "próximo da resistência"; else -> "entre níveis" })
-        val model = modelStatus(context)
+        val model = trainAdaptiveModel(context)
         val p = context.getSharedPreferences("chart_calibration", Context.MODE_PRIVATE)
         val tf = p.getString("timeframe", "1m") ?: "1m"
-        return result.detail + "\\n" + levelText + " • Período: " + tf + "\\n" + model
+        val bt = if (candles.size >= 30) backtest(candles.takeLast(120)) else null
+        val btText = if (bt == null) "Backtest: aguardando 30 candles" else
+            "Backtest direcional: ${bt.trades} sinais • ${bt.winRate.format(1)}% acerto (amostra visual)"
+        return result.detail + "\\n" + levelText + " • Período: " + tf + "\\n" + btText + "\\n" + model
     }
 }
