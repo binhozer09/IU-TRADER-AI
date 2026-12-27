@@ -31,6 +31,7 @@ class ScreenCaptureService : Service() {
     private var worker: HandlerThread? = null
     private var workerHandler: Handler? = null
     private var frameCount = 0L
+    private var lastBroadcastAt = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotificationChannel()
@@ -78,10 +79,16 @@ class ScreenCaptureService : Service() {
                 val info = MarketFrameAnalyzer.inspect(image)
                 if (info != null) {
                     frameCount++
-                    val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
-                    update.putExtra(EXTRA_FRAME_STATUS,
-                        "CAPTURA ATIVA • $frameCount quadros recebidos\nTela: ${info.width} × ${info.height}\nSINAL: AGUARDANDO — leitura técnica em calibração")
-                    sendBroadcast(update)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastBroadcastAt >= 900) {
+                        lastBroadcastAt = now
+                        val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
+                        update.putExtra(EXTRA_FRAME_STATUS,
+                            "CAPTURA ATIVA • " + frameCount + " quadros\n" +
+                            info.width + " × " + info.height + "\n" +
+                            info.signal + "\n" + info.detail)
+                        sendBroadcast(update)
+                    }
                 }
             } finally {
                 image.close()
