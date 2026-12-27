@@ -7,7 +7,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 object TechnicalAnalysisEngine {
-    const val MIN_CANDLES = 60
+    const val MIN_CANDLES = 35
     data class Candle(val open: Double, val high: Double, val low: Double, val close: Double,
         val bullish: Boolean, val body: Double, val upperWick: Double, val lowerWick: Double)
     data class Result(val signal: String, val trend: String, val confirmation: String,
@@ -53,7 +53,7 @@ object TechnicalAnalysisEngine {
 
     fun analyze(c: List<Candle>): Result {
         if (c.size < MIN_CANDLES) return Result("AGUARDANDO", "Em avaliação", "Dados insuficientes",
-            "Necessários $MIN_CANDLES candles visuais estimados para aquecer RSI, MACD e sua linha de sinal com histórico mínimo.",
+            "Necessários $MIN_CANDLES candles visuais estimados para calcular RSI, MACD e linha de sinal.",
             50.0, 0.0, 0.0, 0.0, false, "Indefinida", emptyList(), 0)
 
         val closes = c.map { it.close }
