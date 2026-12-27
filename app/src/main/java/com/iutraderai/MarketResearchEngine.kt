@@ -104,7 +104,8 @@ object MarketResearchEngine {
             // Update the in-progress candle without adding duplicate historical rows.
             prefs.edit().putString("pending_candle", candleJson(current).toString()).apply()
         }
-        return history
+        // Inclui a vela em formação na análise; antes ela ficava de fora até o próximo período.
+        return (history + current).takeLast(500)
     }
 
     fun loadRollingCandles(context: Context): List<TechnicalAnalysisEngine.Candle> {
