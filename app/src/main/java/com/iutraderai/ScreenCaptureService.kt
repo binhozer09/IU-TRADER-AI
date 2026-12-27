@@ -76,7 +76,7 @@ class ScreenCaptureService : Service() {
         imageReader?.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
-                val info = MarketFrameAnalyzer.inspect(image)
+                val info = MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService)
                 if (info != null) {
                     frameCount++
                     val now = android.os.SystemClock.elapsedRealtime()
