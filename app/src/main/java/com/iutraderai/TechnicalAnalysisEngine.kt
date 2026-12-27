@@ -25,13 +25,13 @@ object TechnicalAnalysisEngine {
     }
 
     fun analyze(c: List<Candle>): Result {
-        if (c.size < 26) return Result("AGUARDANDO","Em avaliação","Dados insuficientes",
-            "Necessários 26 candles identificados.",50.0,0.0,0.0,0.0,false,"Indefinida", emptyList(),0)
+        if (c.size < 34) return Result("AGUARDANDO","Em avaliação","Dados insuficientes",
+            "Necessários 34 candles para validar RSI, MACD e médias.",50.0,0.0,0.0,0.0,false,"Indefinida", emptyList(),0)
         val closes = c.map { it.close }
         val changes = closes.zipWithNext { a,b -> b-a }.takeLast(14)
         val gain = changes.filter { it>0 }.sum()/14.0
         val loss = -changes.filter { it<0 }.sum()/14.0
-        val rsi = if (loss==0.0) 100.0 else 100.0-100.0/(1+gain/loss)
+        val rsi = when { gain==0.0 && loss==0.0 -> 50.0; loss==0.0 -> 100.0; else -> 100.0-100.0/(1+gain/loss) }
         val e12=ema(closes,12); val e26=ema(closes,26)
         val macdLine=e12.last()-e26.last()
         val macdSeries=e12.zip(e26).map { it.first-it.second }.filter { it.isFinite() }
