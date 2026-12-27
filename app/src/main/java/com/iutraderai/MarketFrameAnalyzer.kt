@@ -87,8 +87,8 @@ object MarketFrameAnalyzer {
             val close=if(bullish)priceAt(bodyTop)else priceAt(bodyBottom)
             val high=priceAt(hi);val low=priceAt(lo)
             val body=abs(close-open)
-            val upper=(priceAt(bodyTop)-high).coerceAtLeast(0.0)
-            val lower=(low-priceAt(bodyBottom)).coerceAtLeast(0.0)
+            val upper=(high-priceAt(bodyTop)).coerceAtLeast(0.0)
+            val lower=(priceAt(bodyBottom)-low).coerceAtLeast(0.0)
             if(high>=maxOf(open,close)&&low<=minOf(open,close)&&body>0.0)
                 candles.add(TechnicalAnalysisEngine.Candle(open,high,low,close,bullish,body,upper,lower))
         }
