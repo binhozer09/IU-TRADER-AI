@@ -133,7 +133,8 @@ def analyze_features(data: AnalyzeRequest) -> dict:
     if (direction == "CALL" and rsi >= 75) or (direction == "PUT" and rsi <= 25):
         confidence = min(confidence, 40)
 
-    local = data.localSignal.strip().upper()
+    raw_local = data.localSignal.strip().upper()
+    local = "CALL" if raw_local.startswith("CALL") else "PUT" if raw_local.startswith("PUT") else "AGUARDANDO"
     agrees = direction == local and direction in {"CALL", "PUT"}
     enough = confidence >= 55 and margin >= 2.0 and not consolidation
     validated = agrees and enough
