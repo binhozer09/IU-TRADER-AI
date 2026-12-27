@@ -97,7 +97,7 @@ class MainActivity : Activity() {
         }
         content.addView(historyStatus)
         content.addView(TextView(this).apply {
-            text = "Ao iniciar a janela flutuante, o IU TRADER AI solicita a autorização de captura do Android e, após a autorização, inicia a leitura e a análise automaticamente. O Android exige essa autorização a cada sessão. O app não executa operações."
+            text = "INICIAR JANELA FLUTUANTE abre somente a janela de análise. A captura de tela é independente e manual: toque em CAPTURAR TELA quando quiser iniciar ou autorizar a leitura do gráfico. O Android exige autorização a cada sessão. O app não executa operações."
             textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 12, 0, 18)
         })
         setContentView(root)
@@ -113,8 +113,7 @@ class MainActivity : Activity() {
             return
         }
         startService(Intent(this, FloatingOverlayService::class.java))
-        permissionStatus.text = "Janela flutuante iniciada. Aguardando autorização da captura de tela..."
-        requestScreenCapture()
+        permissionStatus.text = "Janela flutuante iniciada. Para analisar o gráfico, toque separadamente em CAPTURAR TELA."
     }
 
     private fun requestScreenCapture() {
@@ -169,7 +168,7 @@ class MainActivity : Activity() {
 
     private fun refreshPermissionStatus() {
         val overlay = if (Settings.canDrawOverlays(this)) "Janela flutuante: autorizada" else "Janela flutuante: precisa de autorização"
-        permissionStatus.text = overlay + "\nCaptura: autorização solicitada ao iniciar a sessão"
+        permissionStatus.text = overlay + "\nCaptura: iniciada somente pelo botão CAPTURAR TELA"
     }
 
     private fun refreshHistory() {
@@ -205,9 +204,9 @@ class MainActivity : Activity() {
                     putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
                 }
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
-                permissionStatus.text = "Captura ativa. Leitura, indicadores e análise iniciados automaticamente."
+                permissionStatus.text = "Captura iniciada manualmente. Leitura e análise em andamento."
             } else {
-                permissionStatus.text = "Captura não autorizada. Autorize a captura para iniciar a análise."
+                permissionStatus.text = "Captura cancelada. A janela flutuante continua independente."
             }
         }
     }
