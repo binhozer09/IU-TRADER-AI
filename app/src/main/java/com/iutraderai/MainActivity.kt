@@ -21,9 +21,10 @@ class MainActivity : Activity() {
     private lateinit var permissionStatus: TextView
     private lateinit var historyStatus: TextView
     private var waitingForOverlayPermission = false
+    private var pendingFullSession = false
+    private var capturePermissionPending = false
     private val timeframes = listOf("5s", "15s", "30s", "1m", "5m", "15m", "1h", "4h")
     private val calibrationBars = mutableMapOf<String, SeekBar>()
-    private val calibrationLabels = mutableMapOf<String, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,23 +48,20 @@ class MainActivity : Activity() {
             textSize = 13f; setTextColor(0xFFD1D5DB.toInt()); gravity = Gravity.CENTER; setPadding(0, 0, 0, 18)
         }
         content.addView(permissionStatus)
-        content.addView(actionButton("ABRIR JANELA FLUTUANTE") {
-            if (!Settings.canDrawOverlays(this)) {
-                waitingForOverlayPermission = true
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            } else startService(Intent(this, FloatingOverlayService::class.java))
-        }, buttonParams())
-        content.addView(actionButton("INICIAR CAPTURA DA TELA") {
-            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
-        }, buttonParams())
+
+        content.addView(actionButton("INICIAR JANELA FLUTUANTE") { startFullSession() }, buttonParams())
+        content.addView(actionButton("CAPTURAR TELA") { requestScreenCapture() }, buttonParams())
         content.addView(actionButton("PARAR TUDO") {
+            pendingFullSession = false
+            waitingForOverlayPermission = false
+            capturePermissionPending = false
             stopService(Intent(this, ScreenCaptureService::class.java))
             stopService(Intent(this, FloatingOverlayService::class.java))
-            refreshPermissionStatus()
+            permissionStatus.text = "Tudo parado. Toque em Iniciar janela flutuante para começar novamente."
+            refreshHistory()
         }, buttonParams())
 
-        section(content, "CALIBRAÇÃO DO GRÁFICO")
+        section(content, "CALIBRAGEM DO GRÁFICO")
         content.addView(TextView(this).apply {
             text = "Ajuste a área que contém somente os candles. Os valores são percentuais da tela capturada."
             textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 0, 0, 8)
@@ -80,48 +78,50 @@ class MainActivity : Activity() {
             text = "Período selecionado"; textSize = 13f; setTextColor(0xFFE5E7EB.toInt()); setPadding(0, 10, 0, 4)
         })
         content.addView(timeframe, buttonParams())
-        content.addView(actionButton("SALVAR CALIBRAÇÃO") {
+        content.addView(actionButton("SALVAR CALIBRAGEM") {
             val left = (calibrationBars["left"]!!.progress / 100f).coerceAtMost(0.44f)
             val top = (calibrationBars["top"]!!.progress / 100f).coerceAtMost(0.44f)
             val right = (calibrationBars["right"]!!.progress / 100f).coerceAtLeast(0.56f)
             val bottom = (calibrationBars["bottom"]!!.progress / 100f).coerceAtLeast(0.56f)
             if (right <= left || bottom <= top) {
-                historyStatus.text = "Calibração inválida: ajuste as margens."
+                historyStatus.text = "Calibragem inválida: ajuste as margens."
             } else {
                 MarketResearchEngine.saveCalibration(this, left, top, right, bottom, timeframe.selectedItem.toString())
-                historyStatus.text = "Calibração salva. Reinicie a captura para aplicar."
+                historyStatus.text = "Calibragem salva. Reinicie a captura para aplicar."
             }
         }, buttonParams())
 
-        section(content, "HISTÓRICO E APRENDIZADO")
+        section(content, "STATUS DA ANÁLISE")
         historyStatus = TextView(this).apply {
             textSize = 13f; setTextColor(0xFFD1D5DB.toInt()); setPadding(0, 4, 0, 10)
         }
         content.addView(historyStatus)
-        content.addView(actionButton("ATUALIZAR HISTÓRICO") { refreshHistory() }, buttonParams())
-        content.addView(actionButton("RESETAR CANDLES AO TROCAR DE ATIVO") {
-            MarketResearchEngine.resetRollingCandles(this)
-            historyStatus.text = "Histórico visual reiniciado. Aguarde a formação de novas velas."
-        }, buttonParams())
-        val labels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        labels.addView(actionButton("MARCAR ÚLTIMO SINAL: ACERTO") {
-            TechnicalAnalysisEngine.labelLatest(this@MainActivity, true); refreshHistory()
-        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 5 })
-        labels.addView(actionButton("MARCAR: ERRO") {
-            TechnicalAnalysisEngine.labelLatest(this@MainActivity, false); refreshHistory()
-        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5 })
-        content.addView(labels)
         content.addView(TextView(this).apply {
-            text = "Marque o resultado somente depois de observar o fechamento do sinal. O modelo adaptativo exige pelo menos 40 sinais rotulados, incluindo acertos e erros. Isso não garante desempenho futuro."
+            text = "Ao iniciar a janela flutuante, o IU TRADER AI solicita a autorização de captura do Android e, após a autorização, inicia a leitura e a análise automaticamente. O Android exige essa autorização a cada sessão. O app não executa operações."
             textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 12, 0, 18)
-        })
-        content.addView(TextView(this).apply {
-            text = "A captura depende da autorização do Android. O app não executa cliques nem operações. A leitura atual é visual e estimada; sinais experimentais não são garantia de resultado."
-            textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 8, 0, 0)
         })
         setContentView(root)
         refreshPermissionStatus()
         refreshHistory()
+    }
+
+    private fun startFullSession() {
+        if (!Settings.canDrawOverlays(this)) {
+            pendingFullSession = true
+            waitingForOverlayPermission = true
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        startService(Intent(this, FloatingOverlayService::class.java))
+        permissionStatus.text = "Janela flutuante iniciada. Aguardando autorização da captura de tela..."
+        requestScreenCapture()
+    }
+
+    private fun requestScreenCapture() {
+        if (capturePermissionPending) return
+        capturePermissionPending = true
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
     }
 
     private fun section(parent: LinearLayout, title: String) {
@@ -146,7 +146,6 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
         }
-        calibrationLabels[key] = caption
         calibrationBars[key] = bar
         parent.addView(caption)
         parent.addView(bar)
@@ -156,15 +155,21 @@ class MainActivity : Activity() {
         super.onResume()
         if (waitingForOverlayPermission) {
             waitingForOverlayPermission = false
-            if (Settings.canDrawOverlays(this)) startService(Intent(this, FloatingOverlayService::class.java))
+            if (Settings.canDrawOverlays(this) && pendingFullSession) {
+                pendingFullSession = false
+                startFullSession()
+            } else if (!Settings.canDrawOverlays(this)) {
+                pendingFullSession = false
+                permissionStatus.text = "Permissão da janela flutuante não concedida."
+            }
         }
-        if (::permissionStatus.isInitialized) refreshPermissionStatus()
+        if (::permissionStatus.isInitialized && !waitingForOverlayPermission) refreshPermissionStatus()
         if (::historyStatus.isInitialized) refreshHistory()
     }
 
     private fun refreshPermissionStatus() {
         val overlay = if (Settings.canDrawOverlays(this)) "Janela flutuante: autorizada" else "Janela flutuante: precisa de autorização"
-        permissionStatus.text = overlay + "\nCaptura: solicitar ao iniciar cada sessão"
+        permissionStatus.text = overlay + "\nCaptura: autorização solicitada ao iniciar a sessão"
     }
 
     private fun refreshHistory() {
@@ -192,12 +197,18 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated API retained for compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == captureRequest && resultCode == RESULT_OK && data != null) {
-            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
-                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
-                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+        if (requestCode == captureRequest) {
+            capturePermissionPending = false
+            if (resultCode == RESULT_OK && data != null) {
+                val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+                }
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                permissionStatus.text = "Captura ativa. Leitura, indicadores e análise iniciados automaticamente."
+            } else {
+                permissionStatus.text = "Captura não autorizada. Autorize a captura para iniciar a análise."
             }
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
         }
     }
 }
