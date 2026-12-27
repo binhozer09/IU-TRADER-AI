@@ -255,6 +255,6 @@ object MarketResearchEngine {
         val bt = if (candles.size >= TechnicalAnalysisEngine.MIN_CANDLES + 1) backtest(candles.takeLast(240)) else null
         val btText = if (bt == null) "Backtest: aguardando ${TechnicalAnalysisEngine.MIN_CANDLES + 1} candles" else
             "Backtest direcional: ${bt.trades} sinais • ${String.format("%.1f", bt.winRate)}% acerto (amostra visual)"
-        return result.detail + "\\n" + levelText + "\\n" + fibText + " • Período: " + tf + "\\n" + btText + "\\n" + model
+        return result.detail + "\n" + levelText + "\n" + fibText + " • Período: " + tf + "\n" + btText + "\n" + model
     }
 }
