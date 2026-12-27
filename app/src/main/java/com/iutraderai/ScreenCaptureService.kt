@@ -12,18 +12,25 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 
 class ScreenCaptureService : Service() {
     companion object {
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
+        const val ACTION_FRAME_STATUS = "com.iutraderai.FRAME_STATUS"
+        const val EXTRA_FRAME_STATUS = "frame_status"
         private const val CHANNEL_ID = "iu_trader_capture"
     }
 
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
+    private var worker: HandlerThread? = null
+    private var workerHandler: Handler? = null
+    private var frameCount = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotificationChannel()
@@ -37,10 +44,12 @@ class ScreenCaptureService : Service() {
         } else startForeground(7, notification)
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
-        val data = if (Build.VERSION.SDK_INT >= 33)
+        val data = if (Build.VERSION.SDK_INT >= 33) {
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-        else @Suppress("DEPRECATION") (intent?.getParcelableExtra(EXTRA_RESULT_DATA) as? Intent)
-
+        } else {
+            @Suppress("DEPRECATION")
+            (intent?.getParcelableExtra(EXTRA_RESULT_DATA) as? Intent)
+        }
         if (resultCode != 0 && data != null && projection == null) startCapture(resultCode, data)
         return START_NOT_STICKY
     }
@@ -48,21 +57,41 @@ class ScreenCaptureService : Service() {
     private fun startCapture(resultCode: Int, data: Intent) {
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
+        worker = HandlerThread("IUTraderFrameReader").also { it.start() }
+        workerHandler = Handler(worker!!.looper)
+
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 display?.release()
                 display = null
+                stopSelf()
             }
-        }, null)
+        }, workerHandler)
+
         val metrics = resources.displayMetrics
         imageReader = ImageReader.newInstance(
-            metrics.widthPixels, metrics.heightPixels, android.graphics.PixelFormat.RGBA_8888, 2
+            metrics.widthPixels, metrics.heightPixels, android.graphics.PixelFormat.RGBA_8888, 3
         )
+        imageReader?.setOnImageAvailableListener({ reader ->
+            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+            try {
+                val info = MarketFrameAnalyzer.inspect(image)
+                if (info != null) {
+                    frameCount++
+                    val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
+                    update.putExtra(EXTRA_FRAME_STATUS,
+                        "CAPTURA ATIVA • $frameCount quadros recebidos\nTela: ${info.width} × ${info.height}\nSINAL: AGUARDANDO — leitura técnica em calibração")
+                    sendBroadcast(update)
+                }
+            } finally {
+                image.close()
+            }
+        }, workerHandler)
+
         display = projection?.createVirtualDisplay(
             "IUTraderScreen", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, null
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, workerHandler
         )
-        // Captura autorizada configurada. A interpretação dos quadros será implementada na próxima etapa.
     }
 
     private fun createNotificationChannel() {
@@ -73,9 +102,11 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        imageReader?.setOnImageAvailableListener(null, null)
         display?.release()
         imageReader?.close()
         projection?.stop()
+        worker?.quitSafely()
         super.onDestroy()
     }
 
