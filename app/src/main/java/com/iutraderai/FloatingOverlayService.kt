@@ -1,8 +1,12 @@
 package com.iutraderai
 
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
@@ -16,11 +20,18 @@ class FloatingOverlayService : Service() {
     private var panel: View? = null
     private var expanded = true
     private var paused = false
-    private lateinit var content: LinearLayout
     private lateinit var details: LinearLayout
     private lateinit var status: TextView
     private lateinit var title: TextView
     private lateinit var params: WindowManager.LayoutParams
+    private var receiverRegistered = false
+
+    private val frameReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!paused) status.text = intent?.getStringExtra(ScreenCaptureService.EXTRA_FRAME_STATUS)
+                ?: "SINAL: AGUARDANDO"
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (panel == null) showPanel()
@@ -29,7 +40,7 @@ class FloatingOverlayService : Service() {
 
     private fun showPanel() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        content = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16, 12, 16, 12)
             setBackgroundColor(0xF0141D2B.toInt())
@@ -43,7 +54,7 @@ class FloatingOverlayService : Service() {
         content.addView(title)
         details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(this).apply {
-            text = "SINAL: AGUARDANDO\nCaptura: não iniciada\nLeitura do gráfico: em desenvolvimento"
+            text = "SINAL: AGUARDANDO\nCaptura: não iniciada\nLeitura técnica em calibração"
             textSize = 13f
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(4, 8, 4, 12)
@@ -53,7 +64,7 @@ class FloatingOverlayService : Service() {
         controls.addView(control("PAUSAR") {
             paused = !paused
             status.text = if (paused) "ANÁLISE PAUSADA\nNenhum sinal será apresentado."
-            else "SINAL: AGUARDANDO\nCaptura ativa quando autorizada.\nLeitura do gráfico em desenvolvimento."
+            else "SINAL: AGUARDANDO\nAguardando próximo quadro da captura."
         })
         controls.addView(control("MINIMIZAR") { setExpanded(false) })
         controls.addView(control("FECHAR") { stopSelf() })
@@ -71,6 +82,10 @@ class FloatingOverlayService : Service() {
         title.setOnTouchListener(dragListener())
         panel = content
         windowManager.addView(content, params)
+        val filter = IntentFilter(ScreenCaptureService.ACTION_FRAME_STATUS)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(frameReceiver, filter)
+        receiverRegistered = true
     }
 
     private fun control(label: String, action: () -> Unit) = TextView(this).apply {
@@ -83,13 +98,8 @@ class FloatingOverlayService : Service() {
 
     private fun setExpanded(value: Boolean) {
         expanded = value
-        if (expanded) {
-            details.visibility = View.VISIBLE
-            title.text = "IU TRADER AI     •     ARRASTE AQUI"
-        } else {
-            details.visibility = View.GONE
-            title.text = "IU AI  •  ABRIR"
-        }
+        details.visibility = if (expanded) View.VISIBLE else View.GONE
+        title.text = if (expanded) "IU TRADER AI     •     ARRASTE AQUI" else "IU AI  •  TOQUE PARA ABRIR"
         title.setOnClickListener { if (!expanded) setExpanded(true) }
         panel?.let { windowManager.updateViewLayout(it, params) }
     }
@@ -114,6 +124,7 @@ class FloatingOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        if (receiverRegistered) unregisterReceiver(frameReceiver)
         panel?.let { if (::windowManager.isInitialized) windowManager.removeView(it) }
         panel = null
         super.onDestroy()
