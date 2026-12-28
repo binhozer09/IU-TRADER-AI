@@ -373,6 +373,32 @@ class OverlayWindow(
         }
     }
 
+    /** Atualiza a posição da linha existente sem reiniciar seus 30 segundos. */
+    fun updateBotMarker(
+        anchorPrice: Double,
+        chartRegion: RectPx?,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        val marker = botMarkerView ?: return
+        if (marker.parent == null || chartRegion == null || !anchorPrice.isFinite() ||
+            chartRegion.height < 2 || captureWidth < 1 || captureHeight < 1) return
+        val dm = context.resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        val sx = screenW.toFloat() / captureWidth.toFloat()
+        val sy = screenH.toFloat() / captureHeight.toFloat()
+        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
+        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
+        val y = ((chartRegion.bottom - 1 - anchorPrice.coerceIn(0.0, 1.0) *
+            (chartRegion.height - 1)) * sy).toInt().coerceIn(0, screenH - 1)
+        val density = dm.density
+        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
+        marker.invalidate()
+        val half = (3f * density).toInt().coerceAtLeast(2)
+        botMarkerBounds = RectPx(left, y - half, right, y + half)
+    }
+
     private class BotMarkerView(context: Context) : View(context) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFB65CFF.toInt()
@@ -419,7 +445,7 @@ class OverlayWindow(
             text.contains("falha", ignoreCase = true) || text.contains("erro", ignoreCase = true) ->
                 "PROBLEMA NA CAPTURA\nVerifique a captura e tente novamente."
             text.contains("cobrindo o gráfico", ignoreCase = true) ->
-                "CAPTURA PARCIAL\nMova a janela para liberar o gráfico."
+                "ANÁLISE PARCIAL\nMantendo a última leitura válida."
             else -> "ANALISANDO O GRÁFICO\nProcurando uma nova oportunidade."
         }
         setAnalysisProgress(compact)
