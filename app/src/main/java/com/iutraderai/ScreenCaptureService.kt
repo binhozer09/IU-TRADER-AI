@@ -43,6 +43,20 @@ class ScreenCaptureService : Service() {
     private var lastPreviewAt = 0L
     private var autoCalibrationRequested = false
     private var lastFrameReceivedAt = 0L
+    private var lastStallReportedAt = 0L
+    private val captureWatchdog = object : Runnable {
+        override fun run() {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val gap = if (lastFrameReceivedAt == 0L) now else now - lastFrameReceivedAt
+            if (gap >= 8_000L && now - lastStallReportedAt >= 30_000L) {
+                lastStallReportedAt = now
+                DiagnosticEngine.record(this@ScreenCaptureService, "capture_frame_timeout", "error",
+                    frameCount = frameCount, elapsedMs = gap, errorType = "NO_FRAME_CALLBACK",
+                    errorCode = "CAPTURE_STALLED", forceFlush = true)
+            }
+            workerHandler?.postDelayed(this, 5_000L)
+        }
+    }
     // Reanalisa cada novo quadro em aproximadamente 2,5 atualizações por segundo.
     private val analysisIntervalMs = 400L
     private val previewIntervalMs = 900L
@@ -76,6 +90,8 @@ class ScreenCaptureService : Service() {
         DiagnosticEngine.record(this, "capture_started", timeframe = MarketResearchEngine.calibration(this).timeframe, forceFlush = true)
         worker = HandlerThread("IUTraderFrameReader").also { it.start() }
         workerHandler = Handler(worker!!.looper)
+        lastFrameReceivedAt = android.os.SystemClock.elapsedRealtime()
+        workerHandler?.postDelayed(captureWatchdog, 5_000L)
 
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
@@ -116,9 +132,9 @@ class ScreenCaptureService : Service() {
                 }
                 frameCount++
                 val diagnosticDetail = info?.detail.orEmpty()
-                val candleCount = Regex("Leitura visual: (\\\\d+) candles").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                val activeCount = Regex("(\\\\d+) colunas coloridas").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                val region = Regex("área (\\\\d+)×(\\\\d+)").find(diagnosticDetail)
+                val candleCount = Regex("Leitura visual: (\\d+) candles").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val activeCount = Regex("(\\d+) colunas coloridas").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val region = Regex("área (\\d+)×(\\d+)").find(diagnosticDetail)
                 val analysisFailed = analyzerException != null || info == null || info.confirmation.contains("falha", true) || info.confirmation.contains("inválid", true)
                 if (frameCount % 10L == 0L || analysisFailed || calibrationMessage != null) {
                     DiagnosticEngine.record(this@ScreenCaptureService,
@@ -173,6 +189,8 @@ class ScreenCaptureService : Service() {
             "IUTraderScreen", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, workerHandler
         )
+        if (display == null) DiagnosticEngine.record(this, "virtual_display_failed", "error",
+            errorType = "VIRTUAL_DISPLAY_NULL", errorCode = "CREATE_VIRTUAL_DISPLAY_FAILED", forceFlush = true)
     }
 
     private fun createPreviewJpeg(image: android.media.Image): ByteArray? {
@@ -211,6 +229,7 @@ class ScreenCaptureService : Service() {
         DiagnosticEngine.flush(this)
         getSharedPreferences("capture_runtime", MODE_PRIVATE).edit().putBoolean("running", false).apply()
         sendBroadcast(Intent(ACTION_CAPTURE_STOPPED).setPackage(packageName))
+        workerHandler?.removeCallbacks(captureWatchdog)
         imageReader?.setOnImageAvailableListener(null, null)
         display?.release()
         imageReader?.close()
