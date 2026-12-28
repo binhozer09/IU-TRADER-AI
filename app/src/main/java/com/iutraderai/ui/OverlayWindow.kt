@@ -325,13 +325,14 @@ class OverlayWindow(
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt().coerceAtLeast(1)
         val y = chartRegion.bottom - 1 - (anchorPrice.coerceIn(0.0, 1.0) * (chartRegion.height - 1)).toInt()
-        val markerWidth = dp(42)
-        val markerHeight = dp(5)
+        // Linha horizontal roxa atravessando a área útil do gráfico.
+        val markerWidth = (chartRegion.width - dp(16)).coerceAtLeast(dp(24))
+        val markerHeight = dp(3)
         val marker = botMarkerView ?: View(context).apply {
             background = GradientDrawable().apply {
-                setColor(0xFFFF3030.toInt())
+                setColor(0xFFB65CFF.toInt())
                 cornerRadius = markerHeight.toFloat()
-                setStroke(dp(1), 0xFFFF7777.toInt())
+                setStroke(dp(1), 0xFFE0B5FF.toInt())
             }
         }.also { botMarkerView = it }
         val markerParams = WindowManager.LayoutParams(
@@ -344,7 +345,7 @@ class OverlayWindow(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (chartRegion.right - markerWidth - dp(8)).coerceAtLeast(chartRegion.left)
+            x = chartRegion.left + dp(8)
             this.y = (y - markerHeight / 2).coerceAtLeast(chartRegion.top)
         }
         try {
