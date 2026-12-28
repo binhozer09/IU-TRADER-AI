@@ -9,24 +9,72 @@ import kotlin.math.abs
 object AnalysisEngine {
 
     const val MIN_CANDLES_FULL = 5
+    /** Abaixo disto a leitura é provisória, com confiança baixa. */
+    const val MIN_CANDLES_CONFIDENT = 8
 
-    fun analyze(candles: List<Candle>, nowMs: Long = System.currentTimeMillis()): Reading {
+    fun analyze(allCandles: List<Candle>, nowMs: Long = System.currentTimeMillis(),
+                smarter: SmarterAnalyzer? = null): Reading {
+        // 1.7: descarta duplicado/fantasma e separa o candle em formação;
+        // a leitura principal usa só os fechados.
+        val (deduped, duplicatesRemoved) = CandleDedup.dedupe(allCandles)
+        val (candles, forming) = ClosedCandles.split(deduped)
+        val levelTouches = LevelTouchCounter.count(candles)
+        val extras = DescriptiveExtrasAnalyzer.analyze(candles)
+        val detail = (listOfNotNull(forming?.describe(), levelTouches.describe()) +
+            extras.notes()).joinToString("; ")
+        val detailSuffix = if (detail.isEmpty()) "" else " Detalhe: $detail."
+        val refineLog = listOfNotNull(forming?.logLine(), levelTouches.logLine(),
+            extras.logLine(),
+            "duplicadosDescartados=$duplicatesRemoved").joinToString(" ")
+        if (candles.isEmpty()) {
+            return Reading(nowMs, 0, Trend.INSUFICIENTE, true, null,
+                "LEITURA INSUFICIENTE: 0 candle(s) detectado(s); " +
+                "são necessários pelo menos 3 para tendência provisória e $MIN_CANDLES_FULL para indicadores.",
+                forming = forming, levelTouches = levelTouches,
+                duplicatesRemoved = duplicatesRemoved, extras = extras)
+        }
         if (candles.size < 3) {
-            return Reading(nowMs, candles.size, Trend.INSUFICIENTE, true, null,
-                "LEITURA INSUFICIENTE: ${candles.size} candle(s) detectado(s); " +
-                "são necessários pelo menos 3 para tendência provisória e $MIN_CANDLES_FULL para indicadores.")
+            // 1-2 candles reais visíveis (janela cobrindo o gráfico,
+            // timeframe curto): leitura provisória lateral com confiança
+            // baixa, em vez de AGUARDANDO/0. Nenhum candle é inventado.
+            val alta = candles.count { it.direction == CandleDirection.ALTA }
+            val baixa = candles.count { it.direction == CandleDirection.BAIXA }
+            return Reading(nowMs, candles.size, Trend.LATERAL, true, null,
+                "Tendência provisória (lateral, força fraca) com ${candles.size} candle(s) visível(is); " +
+                "confiança baixa, aguardando mais candles na tela.",
+                TrendStrength.FRACA, ConfluenceVotes(alta, baixa, candles.size - alta - baixa),
+                0.0, if (candles.size == 1) 0.18 else 0.26,
+                forming = forming, levelTouches = levelTouches,
+                duplicatesRemoved = duplicatesRemoved, extras = extras)
         }
         val closes = candles.map { it.close }
-        val trend = trendOf(candles)
-        val provisional = candles.size < MIN_CANDLES_FULL
-        val score = Descriptive.score(candles)
-        val strength = Descriptive.strength(score, trend)
-        val votes = Descriptive.votes(candles)
-        if (provisional) {
+        // Motor expert por dentro (ponderação por regime, estrutura,
+        // momento, filtro de ruído); a pontuação da 1.3 continua
+        // participando, nada foi removido.
+        val expert = Expert.assess(candles)
+        // Nivel acima do expert: duas escalas (janela inteira x recentes),
+        // memoria temporal dos fatores e confianca calibrada pelo
+        // historico, quando o servico passa o analisador da sessao.
+        val recent = TwoScale.recentOf(candles)
+        val smart = smarter?.combine(expert, recent)
+            ?: TwoScale.combineStateless(expert, recent)
+        val score = (0.75 * smart.score + 0.25 * Descriptive.score(candles)).coerceIn(-1.0, 1.0)
+        val trend = trendOf(candles, score, expert)
+        // 3-7 candles: leitura provisória com confiança baixa (teto),
+        // mesmo já dando para calcular indicadores a partir de 5.
+        val provisional = candles.size < MIN_CANDLES_CONFIDENT
+        val adjustedConfidence = (smart.confidence * extras.confidenceFactor(trend))
+            .coerceIn(0.05, 0.96)
+        val confidence = if (provisional) minOf(adjustedConfidence, 0.44) else adjustedConfidence
+        val strength = strengthOf(score, trend, expert)
+        val votes = Descriptive.votes(candles, expert)
+        if (candles.size < MIN_CANDLES_FULL) {
             return Reading(nowMs, candles.size, trend, true, null,
                 "Tendência provisória (${trend.name.lowercase()}, força ${strength.name.lowercase()}) com ${candles.size} candles; " +
-                "${votes.describe()}; indicadores aguardam pelo menos $MIN_CANDLES_FULL candles válidos.",
-                strength, votes, score)
+                "${votes.describe()}; confiança baixa; indicadores aguardam pelo menos $MIN_CANDLES_FULL candles válidos.$detailSuffix",
+                strength, votes, score, confidence, expert.regime,
+                expert.logLine() + " " + smart.logLine() + " " + refineLog,
+                forming, levelTouches, duplicatesRemoved, extras)
         }
         val macd = Indicators.macd(closes)
         val ind = IndicatorSet(
@@ -44,33 +92,61 @@ object AnalysisEngine {
             confluence = confluence(candles, closes)
         )
         val summary = buildString {
-            append("Tendência ${trend.name.lowercase()} (força ${strength.name.lowercase()}) com ${candles.size} candles.")
+            if (provisional) append("Tendência provisória (${trend.name.lowercase()}, força ${strength.name.lowercase()}) com ${candles.size} candles; confiança baixa.")
+            else append("Tendência ${trend.name.lowercase()} (força ${strength.name.lowercase()}) com ${candles.size} candles.")
             append(" ${votes.describe().replaceFirstChar { it.uppercase() }}.")
             ind.rsi?.let { append(" RSI ${"%.1f".format(it)}.") }
             ind.breakout?.let { append(" $it.") }
             if (ind.consolidation) append(" Faixa estreita: consolidação.")
             if (ind.confluence.isNotEmpty()) append(" Confluência descritiva: ${ind.confluence.joinToString("; ")}.")
+            append(detailSuffix)
         }
-        return Reading(nowMs, candles.size, trend, false, ind, summary, strength, votes, score)
+        return Reading(nowMs, candles.size, trend, provisional, ind, summary, strength, votes, score, confidence, expert.regime,
+            expert.logLine() + " " + smart.logLine() + " " + refineLog,
+            forming, levelTouches, duplicatesRemoved, extras)
     }
 
     fun trendOf(candles: List<Candle>): Trend {
         if (candles.size < 3) return Trend.INSUFICIENTE
-        val closes = candles.map { it.close }
-        val slope = linearSlope(closes.takeLast(minOf(12, closes.size)))
-        val up = candles.takeLast(8).count { it.direction == CandleDirection.ALTA }
-        val down = candles.takeLast(8).count { it.direction == CandleDirection.BAIXA }
-        val emaF = Indicators.ema(closes, 5)
-        val emaS = Indicators.ema(closes, 10)
-        var score = 0.0
-        score += slope * 40
-        score += (up - down) * 0.35
-        if (emaF != null && emaS != null) score += if (emaF > emaS) 0.6 else -0.6
+        val expert = Expert.assess(candles)
+        val score = (0.75 * expert.score + 0.25 * Descriptive.score(candles)).coerceIn(-1.0, 1.0)
+        return trendOf(candles, score, expert)
+    }
+
+    /**
+     * Limiar adaptativo: em lateral exige pontuação bem maior para sair
+     * do Lateral; em tendência forte, sequência consistente já sustenta
+     * Alta/Baixa. Confiança baixa também segura a leitura no Lateral.
+     */
+    fun trendOf(candles: List<Candle>, score: Double, expert: ExpertAssessment): Trend {
+        if (candles.size < 3) return Trend.INSUFICIENTE
+        var threshold = when (expert.regime) {
+            MarketRegime.TENDENCIA_FORTE -> 0.16
+            MarketRegime.TENDENCIA -> 0.20
+            MarketRegime.CALMO -> 0.22
+            MarketRegime.VOLATIL -> 0.30
+            MarketRegime.LATERAL -> 0.34
+        }
+        if (expert.confidence < 0.35) threshold += 0.08
         return when {
-            score > 0.8 -> Trend.ALTA
-            score < -0.8 -> Trend.BAIXA
+            score > threshold -> Trend.ALTA
+            score < -threshold -> Trend.BAIXA
             else -> Trend.LATERAL
         }
+    }
+
+    /** Força da 1.3, calibrada por regime/confiança do motor expert. */
+    fun strengthOf(score: Double, trend: Trend, expert: ExpertAssessment): TrendStrength {
+        var strength = Descriptive.strength(score, trend)
+        if (expert.regime == MarketRegime.LATERAL && strength == TrendStrength.FORTE)
+            strength = TrendStrength.MODERADA
+        if (expert.confidence < 0.40 && strength == TrendStrength.FORTE)
+            strength = TrendStrength.MODERADA
+        if (expert.regime == MarketRegime.TENDENCIA_FORTE &&
+            expert.confidence >= 0.65 && abs(score) >= 0.45 &&
+            (trend == Trend.ALTA || trend == Trend.BAIXA))
+            strength = TrendStrength.FORTE
+        return strength
     }
 
     private fun confluence(candles: List<Candle>, closes: List<Double>): List<String> {

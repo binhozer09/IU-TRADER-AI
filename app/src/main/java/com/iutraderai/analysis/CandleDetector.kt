@@ -6,17 +6,26 @@ import kotlin.math.min
 /**
  * Detecção de candles a partir dos pixels capturados.
  *
- * Correções em relação ao comportamento relatado (951 colunas coloridas
- * virando só 3 candles):
+ * Correções acumuladas:
  * 1. A região analisada é calibrada automaticamente para a área densa de
  *    candles, e qualquer retângulo excluído (a própria janela flutuante)
- *    é ignorado pixel a pixel — a janela nunca entra na análise.
+ *    é ignorado pixel a pixel — a janela nunca entra na análise. Se a
+ *    janela cobre metade do gráfico, as faixas visíveis restantes são
+ *    fundidas e a leitura usa os candles fora dela.
  * 2. Candles adjacentes são separados por VALES de densidade: entre dois
  *    corpos há colunas de pavio/fundo com contagem muito menor. Agrupar
  *    apenas colunas contíguas com algum pixel colorido funde a fileira
  *    inteira em poucos grupos gigantes; aqui o corte é feito nos vales.
- * 3. Colunas de UI (botões grandes verdes/vermelhos da plataforma) são
- *    rejeitadas por altura/largura incompatíveis com candle.
+ * 3. Blocos sólidos de UI (botões grandes verdes/vermelhos da plataforma,
+ *    barra vertical de %) são mascarados ANTES da calibragem: sem isso,
+ *    em timeframe curto (10s/15s), os candles largos e espaçados têm
+ *    vãos > 24px, a faixa do gráfico fragmenta e a faixa sólida dos
+ *    botões CALL/PUT vence a calibragem — resultado relatado no print
+ *    de 2026-12-28: 911 colunas coloridas, 6 segmentos rejeitados,
+ *    0 candles válidos com candles grandes visíveis na tela.
+ * 4. Critérios de largura/altura/total aceitam candle largo de
+ *    timeframe curto e doji curto; se mesmo assim vierem < 3 candles,
+ *    uma segunda passada relaxada tenta de novo antes de desistir.
  */
 object CandleDetector {
 
@@ -45,11 +54,13 @@ object CandleDetector {
         require(width > 0 && height > 0) { "dimensões inválidas: ${width}x$height" }
         require(pixels.size >= width * height) { "buffer menor que width*height" }
 
-        // Contagem por coluna de pixels verdes/vermelhos (fora das exclusões).
+        // Contagem por coluna/linha de pixels verdes/vermelhos (fora das exclusões).
         val greenCol = IntArray(width)
         val redCol = IntArray(width)
         val greenRow = IntArray(height)
         val redRow = IntArray(height)
+        val colTop = IntArray(width) { Int.MAX_VALUE }
+        val colBottom = IntArray(width) { -1 }
         var analyzed = 0L
         for (y in 0 until height) {
             val rowOff = y * width
@@ -59,6 +70,9 @@ object CandleDetector {
                 val p = pixels[rowOff + x]
                 if (isGreen(p)) { greenCol[x]++; greenRow[y]++ }
                 else if (isRed(p)) { redCol[x]++; redRow[y]++ }
+                else continue
+                if (y < colTop[x]) colTop[x] = y
+                if (y > colBottom[x]) colBottom[x] = y
             }
         }
         val totalCol = IntArray(width) { greenCol[it] + redCol[it] }
@@ -68,109 +82,312 @@ object CandleDetector {
                 listOf("colunas coloridas insuficientes: $coloredColumns"))
         }
 
-        val region = calibrateRegion(totalCol, greenRow, redRow, width, height)
-            ?: return DetectionResult(emptyList(), null, coloredColumns, analyzed, 0,
-                listOf("calibragem automática não encontrou região de gráfico"))
+        // Máscara de UI sólida: botões CALL/PUT e barra vertical de %.
+        val masked = uiMask(totalCol, width, height, colTop, colBottom)
+        val maskedCount = masked.count { it }
 
+        val (region, rowMasked) = calibrate(pixels, totalCol, masked, width, height, exclude)
+            ?: return DetectionResult(emptyList(), null, coloredColumns, analyzed, 0,
+                listOf("calibragem automática não encontrou região de gráfico",
+                    "colunas de UI mascaradas=$maskedCount"))
+
+        val first = extract(pixels, width, region, masked, rowMasked, exclude, relaxed = false)
+        if (first.candles.size >= 3) {
+            return DetectionResult(first.candles, region, coloredColumns, analyzed,
+                first.rejected, first.reasons + "colunas de UI mascaradas=$maskedCount")
+        }
+        // Poucos/nenhum candle: segunda passada relaxada (vale mais baixo,
+        // total/altura mínimos menores) antes de mostrar leitura vazia.
+        val second = extract(pixels, width, region, masked, rowMasked, exclude, relaxed = true)
+        val best = if (second.candles.size > first.candles.size) second else first
+        return DetectionResult(best.candles, region, coloredColumns, analyzed,
+            best.rejected,
+            best.reasons + listOf(
+                "colunas de UI mascaradas=$maskedCount",
+                "passada relaxada: ${first.candles.size} -> ${second.candles.size} candles"))
+    }
+
+    private class Extracted(val candles: List<Candle>, val rejected: Int, val reasons: List<String>)
+
+    private fun extract(pixels: IntArray, width: Int, region: RectPx,
+                        masked: BooleanArray, rowMasked: BooleanArray, exclude: List<RectPx>,
+                        relaxed: Boolean): Extracted {
         // Densidade por coluna restrita à região calibrada.
         val density = IntArray(width)
         for (x in region.left until region.right) {
+            if (masked[x]) continue
             var c = 0
             for (y in region.top until region.bottom) {
-                if (exclude.any { it.contains(x, y) }) continue
+                if (rowMasked[y] || exclude.any { it.contains(x, y) }) continue
                 val p = pixels[y * width + x]
                 if (isGreen(p) || isRed(p)) c++
             }
             density[x] = c
         }
-
-        // Colunas de UI (barra vertical verde/vermelha da plataforma,
-        // quase a altura toda) nao sao candle e fundem grupos vizinhos.
+        // Colunas quase da altura toda da região não são candle.
         for (x in region.left until region.right) {
-            if (density[x] > region.height * 0.92) density[x] = 0
+            if (density[x] > region.height * 0.97) density[x] = 0
         }
-        // Grupo largo demais (janela cobrindo parte do grafico, texto da
-        // propria janela vazando) e subdividido nos vales mais fundos em
-        // vez de rejeitado inteiro -> leitura nao zera por um grupo so.
-        val groups = splitByValleys(density, region)
-            .flatMap { (l, r) -> splitWide(density, l, r, max(24, region.width / 4)) }
+        val rawGroups = splitByValleys(density, region, relaxed)
+        // Grupo largo demais em relação aos vizinhos (candles fundidos) é
+        // subdividido nos vales; candle largo legítimo de timeframe curto
+        // tem vizinhos igualmente largos, então a mediana protege ele.
+        val widths = rawGroups.map { it.second - it.first }.sorted()
+        val medianW = if (widths.isEmpty()) 0 else widths[widths.size / 2]
+        val maxGroupW = max(72, medianW * 3).coerceAtMost(220)
+        val groups = rawGroups.flatMap { (l, r) -> splitWide(density, l, r, maxGroupW) }
         val candles = mutableListOf<Candle>()
         var rejected = 0
         val reasons = mutableListOf<String>()
         for ((gl, gr) in groups) {
-            val candle = buildCandle(pixels, width, region, gl, gr, exclude)
+            val candle = buildCandle(pixels, width, region, gl, gr, masked, rowMasked, exclude, relaxed)
             if (candle == null) {
                 rejected++
                 reasons += "grupo x=$gl..$gr rejeitado (largura/altura/cor incompatível)"
             } else candles += candle
         }
-        return DetectionResult(candles.sortedBy { it.centerX }, region, coloredColumns,
-            analyzed, rejected, reasons)
+        return Extracted(candles.sortedBy { it.centerX }, rejected, reasons)
     }
 
     /**
-     * Calibragem automática: maior faixa horizontal contínua com colunas
-     * coloridas densas, cortando faixas de UI no topo/base (linhas cuja
-     * largura colorida é quase a tela inteira = barra/botão, não candle).
+     * Colunas de UI sólida para mascarar:
+     * - platô largo, denso e UNIFORME (botões CALL/PUT: centenas de px
+     *   de largura com densidade quase constante) — candles largos
+     *   encostados têm densidade variando de um para outro, e candle
+     *   sozinho tem dezenas de px, não centenas;
+     * - coluna colorida atravessando quase a altura toda (barra de %).
+     * Candle grande de queda/subida forte, mesmo sólido e ocupando
+     * metade da altura na parte inferior/superior, NÃO é mascarado:
+     * ele não atravessa a tela toda nem forma platô uniforme largo.
+     */
+    fun uiMask(totalCol: IntArray, width: Int, height: Int,
+               colTop: IntArray? = null, colBottom: IntArray? = null): BooleanArray {
+        val masked = BooleanArray(width)
+        if (colTop != null && colBottom != null) {
+            for (x in 0 until width) {
+                val span = if (colBottom[x] >= 0) colBottom[x] - colTop[x] + 1 else 0
+                if (totalCol[x] > height * 0.50 && span > height * 0.72) masked[x] = true
+            }
+        }
+        val plateauDensity = height * 0.16
+        val plateauMinWidth = max(64, (width * 0.035).toInt())
+        var runStart = -1
+        for (x in 0..width) {
+            val dense = x < width && totalCol[x] >= plateauDensity
+            if (dense && runStart < 0) runStart = x
+            if (!dense && runStart >= 0) {
+                if (x - runStart > plateauMinWidth) {
+                    // Núcleo do platô: apara bordas arredondadas/texto e
+                    // exige densidade uniforme, como botão sólido.
+                    val densities = (runStart until x).map { totalCol[it] }.sorted()
+                    val median = densities[densities.size / 2]
+                    var coreL = runStart; var coreR = x
+                    while (coreL < coreR && totalCol[coreL] < median * 0.80) coreL++
+                    while (coreR > coreL && totalCol[coreR - 1] < median * 0.80) coreR--
+                    val coreMin = (coreL until coreR).minOfOrNull { totalCol[it] } ?: 0
+                    val coreMax = (coreL until coreR).maxOfOrNull { totalCol[it] } ?: 0
+                    if (coreR - coreL > plateauMinWidth && coreMax > 0 &&
+                        coreMin >= coreMax * 0.78) {
+                        for (i in runStart until x) masked[i] = true
+                    }
+                }
+                runStart = -1
+            }
+        }
+        // Dilata 4px: borda/antialiasing do bloco de UI não vira candle.
+        val dilated = masked.copyOf()
+        for (x in 0 until width) if (masked[x]) {
+            for (d in -4..4) if (x + d in 0 until width) dilated[x + d] = true
+        }
+        return dilated
+    }
+
+    /** Faixas horizontais candidatas: colunas coloridas não mascaradas. */
+    private fun candidateBands(totalCol: IntArray, masked: BooleanArray,
+                               width: Int, height: Int): List<Pair<Int, Int>> {
+        // Vão tolerado entre candles: timeframe curto espaça os candles
+        // (vãos de dezenas de px); 24px fragmentava a faixa do gráfico.
+        val gapTol = (width / 20).coerceIn(48, 140)
+        val bands = mutableListOf<Pair<Int, Int>>()
+        var curL = -1; var gap = 0; var last = -1
+        fun close() {
+            if (curL >= 0 && last - curL >= 24) bands += curL to (last + 1)
+            curL = -1; gap = 0
+        }
+        for (x in 0 until width) {
+            if (!masked[x] && totalCol[x] >= MIN_COLUMN_PIXELS) {
+                if (curL < 0) curL = x
+                last = x; gap = 0
+            } else if (curL >= 0) {
+                gap++
+                if (gap > gapTol) close()
+            }
+        }
+        close()
+        // Pontuação: colunas com cara de candle (densidade moderada).
+        fun score(band: Pair<Int, Int>): Int {
+            var s = 0
+            for (x in band.first until band.second) {
+                if (!masked[x] && totalCol[x] >= MIN_COLUMN_PIXELS) s++
+            }
+            return s
+        }
+        return bands.sortedByDescending { score(it) }
+    }
+
+    /**
+     * Calibragem automática completa: funde as faixas visíveis com cara
+     * de gráfico (a janela flutuante pode partir o gráfico em duas; as
+     * duas metades visíveis contam), depois acha a faixa vertical dos
+     * candles dentro dela, cortando abas/botões de topo e base.
+     */
+    private fun calibrate(pixels: IntArray, totalCol: IntArray, masked: BooleanArray,
+                          width: Int, height: Int,
+                          exclude: List<RectPx>): Pair<RectPx, BooleanArray>? {
+        val bands = candidateBands(totalCol, masked, width, height)
+        if (bands.isEmpty()) return null
+        fun score(band: Pair<Int, Int>): Int {
+            var s = 0
+            for (x in band.first until band.second) {
+                if (!masked[x] && totalCol[x] >= MIN_COLUMN_PIXELS) s++
+            }
+            return s
+        }
+        val best = score(bands.first())
+        if (best < 6) return null
+        val chosen = bands.filter { score(it) >= max(12, (best * 0.25).toInt()) }
+        val left = chosen.minOf { it.first }
+        val right = chosen.maxOf { it.second }
+        if (right - left < 40) return null
+
+        // Linhas dentro da faixa escolhida, fora de máscara/exclusão.
+        val rowCount = IntArray(height)
+        for (y in 0 until height) {
+            var c = 0
+            val rowOff = y * width
+            for (x in left until right) {
+                if (masked[x] || exclude.any { it.contains(x, y) }) continue
+                val p = pixels[rowOff + x]
+                if (isGreen(p) || isRed(p)) c++
+            }
+            rowCount[y] = c
+        }
+        // Linha de UI: colorida em quase toda a largura da faixa.
+        val spanW = right - left
+        val minRow = max(8, (spanW * 0.02).toInt())
+        val eff = IntArray(height) {
+            if (rowCount[it] > spanW * 0.75 || rowCount[it] < minRow) 0 else rowCount[it]
+        }
+        // Faixa vertical com mais pixels coloridos, tolerando vãos.
+        val gapTol = max(70, height / 7)
+        var bestTop = -1; var bestBottom = -1; var bestScore = -1L
+        var curTop = -1; var curLast = -1; var curScore = 0L; var gap = 0
+        fun closeBand() {
+            if (curTop >= 0 && curScore > bestScore) {
+                bestScore = curScore; bestTop = curTop; bestBottom = curLast
+            }
+            curTop = -1; curScore = 0; gap = 0
+        }
+        for (y in 0 until height) {
+            if (eff[y] > 0) {
+                if (curTop < 0) curTop = y
+                curLast = y; curScore += eff[y]; gap = 0
+            } else if (curTop >= 0) {
+                gap++
+                if (gap > gapTol) closeBand()
+            }
+        }
+        closeBand()
+        if (bestTop < 0 || bestBottom - bestTop < 30) return null
+        // Folga vertical: o candle mais alto não pode ocupar a região
+        // inteira, senão ele mesmo seria rejeitado como barra de UI.
+        val pad = max(24, (bestBottom - bestTop) / 10)
+        val top = max(0, bestTop - pad)
+        val bottom = min(height, bestBottom + 1 + pad)
+        // Linhas de UI (barra do topo/base) mascaradas: a folga da região
+        // pode invadir a barra, mas os pixels dela não entram na leitura
+        // (senão a densidade da barra funde todos os candles num grupo).
+        val rowMasked = BooleanArray(height) { rowCount[it] > spanW * 0.75 }
+        var t = top; var b = bottom
+        while (t < bestTop && rowMasked[t]) t++
+        while (b > bestBottom + 1 && rowMasked[b - 1]) b--
+        return RectPx(left, t, right, b) to rowMasked
+    }
+
+    /**
+     * Calibragem automática (compatibilidade): maior faixa horizontal
+     * com cara de gráfico, já sem os blocos sólidos de UI.
      */
     fun calibrateRegion(totalCol: IntArray, greenRow: IntArray, redRow: IntArray,
                         width: Int, height: Int): RectPx? {
-        // Linhas de UI: >55% da largura colorida numa única linha.
+        val masked = uiMask(totalCol, width, height)
+        val bands = candidateBands(totalCol, masked, width, height)
+        if (bands.isEmpty()) return null
+        val (left, right) = bands.first()
         val uiRow = BooleanArray(height) { (greenRow[it] + redRow[it]) > width * 0.55 }
         var top = 0
         while (top < height && (uiRow[top] || greenRow[top] + redRow[top] == 0)) top++
         var bottom = height - 1
         while (bottom > top && (uiRow[bottom] || greenRow[bottom] + redRow[bottom] == 0)) bottom--
-        if (bottom - top < 40) return null
-
-        // Faixa horizontal: colunas com densidade mínima, tolerando vãos
-        // pequenos entre candles (até 24 px), escolhendo a maior faixa.
-        var bestL = -1; var bestR = -1; var curL = -1; var gap = 0; var last = -1
-        for (x in 0 until width) {
-            if (totalCol[x] >= MIN_COLUMN_PIXELS) {
-                if (curL < 0) curL = x
-                last = x; gap = 0
-            } else if (curL >= 0) {
-                gap++
-                if (gap > 24) {
-                    if (last - curL > bestR - bestL) { bestL = curL; bestR = last }
-                    curL = -1; gap = 0
-                }
-            }
-        }
-        if (curL >= 0 && last - curL > bestR - bestL) { bestL = curL; bestR = last }
-        if (bestL < 0 || bestR - bestL < 40) return null
-        return RectPx(bestL, top, bestR + 1, bottom + 1)
+        if (bottom - top < 40 || right - left < 40) return null
+        return RectPx(left, top, right, bottom + 1)
     }
 
     /**
-     * Separa grupos de colunas cortando nos vales: uma coluna é "vale" se
-     * sua densidade é < 35% da mediana das colunas densas vizinhas ou zero.
-     * É isto que impede candles vizinhos de fundirem num grupo só.
+     * Separa grupos de colunas: primeiro segmentos contíguos de colunas
+     * coloridas (vão de fundo entre candles separa), depois corte nos
+     * VALES só dentro de segmento largo demais (candles fundidos).
+     * Cortar por vale em tudo fazia o doji curto sumir entre candles
+     * altos: o corpo dele tem densidade menor que o limite do vale.
      */
-    fun splitByValleys(density: IntArray, region: RectPx): List<Pair<Int, Int>> {
-        val cols = (region.left until region.right).filter { density[it] >= MIN_COLUMN_PIXELS }
-        if (cols.isEmpty()) return emptyList()
-        val sorted = cols.map { density[it] }.sorted()
-        val median = sorted[sorted.size / 2].coerceAtLeast(1)
-        val valleyLimit = max(MIN_COLUMN_PIXELS, (median * 0.35).toInt())
-
-        val groups = mutableListOf<Pair<Int, Int>>()
+    fun splitByValleys(density: IntArray, region: RectPx, relaxed: Boolean = false): List<Pair<Int, Int>> {
+        val segments = mutableListOf<Pair<Int, Int>>()
         var start = -1
         var prev = -1
         for (x in region.left until region.right) {
-            val dense = density[x] > valleyLimit
-            if (dense) {
+            if (density[x] >= MIN_COLUMN_PIXELS) {
                 if (start < 0) start = x
                 prev = x
             } else if (start >= 0) {
-                // Fecha só se o vale tiver pelo menos 1 coluna ou for fim de faixa densa.
-                groups += start to (prev + 1)
+                segments += start to (prev + 1)
                 start = -1
             }
         }
-        if (start >= 0) groups += start to (prev + 1)
-        // Remove grupos de 1px (ruído/pavio solto) fundindo no vizinho mais próximo quando colado.
+        if (start >= 0) segments += start to (prev + 1)
+        val usable = segments.filter { it.second - it.first >= 2 }
+        if (usable.isEmpty()) return emptyList()
+
+        val cols = (region.left until region.right).filter { density[it] >= MIN_COLUMN_PIXELS }
+        val sorted = cols.map { density[it] }.sorted()
+        val median = sorted[sorted.size / 2].coerceAtLeast(1)
+        val factor = if (relaxed) 0.12 else 0.22
+        val valleyLimit = min(max(MIN_COLUMN_PIXELS, (median * factor).toInt()),
+            if (relaxed) 14 else 28)
+        val widths = usable.map { it.second - it.first }.sorted()
+        val medianW = widths[widths.size / 2]
+        val wideLimit = max(72, (medianW * 2.5).toInt())
+
+        val groups = mutableListOf<Pair<Int, Int>>()
+        for ((l, r) in usable) {
+            if (r - l <= wideLimit) { groups += l to r; continue }
+            // Segmento largo: corta nos vales (colunas de pavio/fundo
+            // entre corpos), mantendo peças de pelo menos 2px.
+            var pieceStart = l
+            var x = l
+            while (x < r) {
+                if (density[x] <= valleyLimit) {
+                    var valleyEnd = x
+                    while (valleyEnd < r && density[valleyEnd] <= valleyLimit) valleyEnd++
+                    if (x - pieceStart >= 2 && valleyEnd < r) {
+                        groups += pieceStart to x
+                        pieceStart = valleyEnd
+                    }
+                    x = valleyEnd
+                } else x++
+            }
+            if (r - pieceStart >= 2) groups += pieceStart to r
+            else if (groups.isEmpty() || groups.last().second != r) groups += l to r
+        }
         return groups.filter { it.second - it.first >= 2 }
     }
 
@@ -186,15 +403,23 @@ object CandleDetector {
     }
 
     private fun buildCandle(pixels: IntArray, width: Int, region: RectPx,
-                            gl: Int, gr: Int, exclude: List<RectPx>): Candle? {
+                            gl: Int, gr: Int, masked: BooleanArray,
+                            rowMasked: BooleanArray,
+                            exclude: List<RectPx>, relaxed: Boolean): Candle? {
         val gw = gr - gl
-        if (gw < 2 || gw > region.width / 4) return null
+        // Grupo com centro atrás da janela flutuante é resto de borda/
+        // texto da própria janela ou candle coberto: não conta.
+        if (exclude.any { (gl + gr) / 2 in it.left until it.right }) return null
+        // Candle largo de timeframe curto / região visível estreita (janela
+        // cobrindo metade): o teto antigo (largura da região/4) rejeitava.
+        if (gw < 2 || gw > max(120, region.width / 2)) return null
         var green = 0; var red = 0
         var wickTop = Int.MAX_VALUE; var wickBottom = -1
         val rowFill = IntArray(region.height)
         for (x in gl until gr) {
+            if (masked[x]) continue
             for (y in region.top until region.bottom) {
-                if (exclude.any { it.contains(x, y) }) continue
+                if (rowMasked[y] || exclude.any { it.contains(x, y) }) continue
                 val p = pixels[y * width + x]
                 val g = isGreen(p); val r = if (!g) isRed(p) else false
                 if (g || r) {
@@ -206,13 +431,24 @@ object CandleDetector {
             }
         }
         val total = green + red
-        if (total < gw * 4) return null
+        // Doji largo e curto tem poucos pixels por coluna de largura.
+        val minTotal = if (relaxed) gw * 1.2 else gw * 2.0
+        if (total < max(10.0, minTotal)) return null
         val h = wickBottom - wickTop + 1
-        if (h < 6 || h > region.height * 0.92) return null // barra de UI / ruído
-        // Corpo: linhas preenchidas em >=55% da largura do grupo.
+        if (h < if (relaxed) 3 else 4) return null
+        // Bloco sólido ocupando a região toda = UI, não candle. Candle
+        // alto legítimo tem pavio fino: preenchimento bem abaixo de 100%.
+        val fill = total.toDouble() / (gw.toDouble() * h)
+        if (h >= region.height * 0.97) return null
+        // Candle grande e sólido de queda/subida forte também tem
+        // preenchimento ~100%: só rejeita sólido se for largo demais
+        // para ser candle (pedaço de botão que escapou da máscara).
+        if (fill > 0.92 && h > region.height * 0.60 && gw > 110) return null
+        // Corpo: linhas preenchidas em boa parte da largura do grupo.
         var bodyTop = -1; var bodyBottom = -1
+        val bodyFillMin = max(2, (gw * if (relaxed) 0.30 else 0.40).toInt())
         for (i in rowFill.indices) {
-            if (rowFill[i] >= max(2, (gw * 0.55).toInt())) {
+            if (rowFill[i] >= bodyFillMin) {
                 if (bodyTop < 0) bodyTop = region.top + i
                 bodyBottom = region.top + i
             }

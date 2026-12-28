@@ -39,7 +39,15 @@ object Descriptive {
         else -> TrendStrength.FRACA
     }
 
-    fun votes(candles: List<Candle>): ConfluenceVotes {
+    fun votes(candles: List<Candle>): ConfluenceVotes = votes(candles, null)
+
+    /**
+     * Votos da 1.3 (EMA, SMA, RSI, MACD, rompimento, consolidação,
+     * suporte/resistência) mais estrutura e momento do motor expert,
+     * quando ele é passado. Continua sendo só a contagem descritiva
+     * exibida na linha Confirmação existente.
+     */
+    fun votes(candles: List<Candle>, expert: ExpertAssessment?): ConfluenceVotes {
         var alta = 0; var baixa = 0; var lateral = 0
         fun vote(v: Int) { when { v > 0 -> alta++; v < 0 -> baixa++; else -> lateral++ } }
         val closes = candles.map { it.close }
@@ -64,6 +72,11 @@ object Descriptive {
                 vote(when { pos > 0.65 -> 1; pos < 0.35 -> -1; else -> 0 })
             }
         }
+        if (expert != null) {
+            vote(when { expert.structure > 0.18 -> 1; expert.structure < -0.18 -> -1; else -> 0 })
+            vote(when { expert.momentum > 0.18 -> 1; expert.momentum < -0.18 -> -1; else -> 0 })
+            if (expert.regime == MarketRegime.LATERAL) lateral++
+        }
         return ConfluenceVotes(alta, baixa, lateral)
     }
 }
@@ -77,7 +90,28 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
     private var pending: Trend? = null
     private var pendingCount = 0
     @Synchronized fun reset() { shown = Trend.INSUFICIENTE; pending = null; pendingCount = 0 }
-    @Synchronized fun next(raw: Trend, score: Double): Trend {
+
+    /**
+     * Versão adaptativa: em lateral/volátil ou com confiança baixa exige
+     * mais quadros consistentes para trocar; com pontuação forte e
+     * confiança alta, dois quadros consistentes já trocam. Um quadro
+     * isolado contrário nunca troca sozinho.
+     */
+    @Synchronized fun next(raw: Trend, score: Double, regime: MarketRegime?,
+                           confidence: Double): Trend {
+        val needed = when {
+            regime == MarketRegime.LATERAL || regime == MarketRegime.VOLATIL -> confirmFrames + 2
+            confidence < 0.40 -> confirmFrames + 1
+            abs(score) >= 0.62 && confidence >= 0.68 -> 2
+            else -> confirmFrames
+        }
+        return nextInternal(raw, score, needed)
+    }
+
+    @Synchronized fun next(raw: Trend, score: Double): Trend =
+        nextInternal(raw, score, confirmFrames)
+
+    private fun nextInternal(raw: Trend, score: Double, confirm: Int): Trend {
         if (raw == Trend.INSUFICIENTE) return shown.takeIf { it != Trend.INSUFICIENTE } ?: raw
         // Dividido: pontuação fraca não sustenta Alta/Baixa.
         val effective = if ((raw == Trend.ALTA || raw == Trend.BAIXA) && abs(score) < 0.18) Trend.LATERAL else raw
@@ -86,107 +120,9 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
         }
         val opposite = (shown == Trend.ALTA && effective == Trend.BAIXA) ||
             (shown == Trend.BAIXA && effective == Trend.ALTA)
-        val needed = if (opposite) confirmFrames else 2
+        val needed = if (opposite) confirm else maxOf(2, confirm - 1)
         if (pending == effective) pendingCount++ else { pending = effective; pendingCount = 1 }
         if (pendingCount >= needed) { shown = effective; pending = null; pendingCount = 0 }
         return shown
-    }
-}
-
-
-/**
- * Motor de sinais por pontuação de confluência.
- *
- * Usa somente OHLC extraído dos candles visíveis. Não presume volume,
- * livro de ofertas ou dados externos que a captura não fornece.
- */
-data class TradeSignalDecision(
-    val signal: TradeSignal,
-    val reason: String,
-    val confidence: Int = 0
-)
-
-object TradeSignalEngine {
-    fun evaluate(candles: List<Candle>, trend: Trend): TradeSignal =
-        evaluateDetailed(candles, trend).signal
-
-    fun evaluateDetailed(candles: List<Candle>, trend: Trend): TradeSignalDecision {
-        fun wait(reason: String, confidence: Int = 0) =
-            TradeSignalDecision(TradeSignal.AGUARDAR, reason, confidence)
-
-        if (candles.size < 20) return wait("aguardando histórico maior (20 candles)")
-        if (trend != Trend.ALTA && trend != Trend.BAIXA)
-            return wait("mercado sem direção definida")
-
-        val closes = candles.map { it.close }
-        val last = candles.last()
-        val emaFast = Indicators.ema(closes, 5) ?: return wait("calculando EMA")
-        val emaSlow = Indicators.ema(closes, 10) ?: return wait("calculando EMA")
-        val smaFast = Indicators.sma(closes, 5) ?: return wait("calculando SMA")
-        val smaSlow = Indicators.sma(closes, 10) ?: return wait("calculando SMA")
-        if (Indicators.isConsolidation(candles)) return wait("mercado em consolidação")
-
-        val bullish = trend == Trend.ALTA
-        val votes = Descriptive.votes(candles)
-        val rsi = Indicators.rsi(closes, minOf(14, closes.size - 1).coerceAtLeast(2))
-        val macd = Indicators.macd(closes)
-        val recent = candles.takeLast(10)
-        val avgRange = recent.map { (it.high - it.low).coerceAtLeast(0.0) }.average()
-        val avgBody = recent.map { abs(it.close - it.open) }.average()
-        val lastRange = (last.high - last.low).coerceAtLeast(0.0000001)
-        val bodyRatio = abs(last.close - last.open) / lastRange
-        val candleAligned = if (bullish) last.close > last.open else last.close < last.open
-        val emaAligned = if (bullish) emaFast > emaSlow else emaFast < emaSlow
-        val smaAligned = if (bullish) smaFast > smaSlow else smaFast < smaSlow
-        val priceAligned = if (bullish) last.close > emaFast else last.close < emaFast
-        val rsiAligned = rsi == null || if (bullish) rsi >= 50.0 else rsi <= 50.0
-        val macdAligned = macd == null || if (bullish) macd.histogram > 0.0 else macd.histogram < 0.0
-        val voteCount = if (bullish) votes.alta else votes.baixa
-        val opposingVotes = if (bullish) votes.baixa else votes.alta
-
-        // Evita perseguir um candle excepcionalmente esticado em relação
-        // ao tamanho recente dos candles, sem bloquear tendências graduais.
-        val extension = if (avgRange > 0.0) abs(last.close - emaFast) / avgRange else 0.0
-        if (extension > 2.8) return wait("preço muito esticado; aguardando correção")
-
-        // Pontuação ponderada: tendência, estrutura, momentum e candle.
-        var points = 0
-        if ((if (bullish) trend == Trend.ALTA else trend == Trend.BAIXA) &&
-            Descriptive.strength(Descriptive.score(candles), trend) != TrendStrength.FRACA) points += 15
-        if (emaAligned) points += 15
-        if (smaAligned) points += 10
-        if (priceAligned) points += 10
-        if (rsiAligned && rsi != null) points += 10
-        if (macdAligned && macd != null) points += 10
-        if (voteCount >= 3 && voteCount > opposingVotes) points += 15
-        if (candleAligned && bodyRatio >= 0.45) points += 10
-        if (avgBody > 0.0 && abs(last.close - last.open) >= avgBody * 0.55) points += 5
-
-        val breakout = Indicators.breakout(candles)
-        val breakoutAligned = breakout?.let {
-            if (bullish) it.contains("acima") else it.contains("abaixo")
-        } ?: false
-        if (breakoutAligned) points += 5
-
-        val details = "pontuação $points/100"
-        if (!emaAligned || !smaAligned)
-            return wait("médias ainda não confirmam a direção ($details)", points)
-        if (!priceAligned)
-            return wait("preço ainda não confirmou a média rápida ($details)", points)
-        if (!candleAligned || bodyRatio < 0.30)
-            return wait("aguardando candle com corpo e direção confirmados ($details)", points)
-        if (!rsiAligned) return wait("RSI ainda contraria o movimento ($details)", points)
-        if (!macdAligned) return wait("MACD ainda contraria o movimento ($details)", points)
-        if (voteCount < 3 || voteCount <= opposingVotes)
-            return wait("confluência insuficiente; há sinais divergentes ($details)", points)
-        if (points < 70) return wait("qualidade da entrada abaixo do mínimo ($details)", points)
-
-        val label = if (bullish) "COMPRA" else "VENDA"
-        val setup = if (breakoutAligned) "rompimento confirmado" else "tendência e momentum alinhados"
-        return TradeSignalDecision(
-            if (bullish) TradeSignal.COMPRA else TradeSignal.VENDA,
-            "$label: $setup ($details)",
-            points
-        )
     }
 }

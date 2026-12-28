@@ -220,15 +220,6 @@ class AnalysisTest {
         assertEquals(Trend.BAIXA, st.next(Trend.BAIXA, -0.6))
     }
 
-    @Test fun sinaisConfirmamTendenciasFortesMesmoComRsiExtremo() {
-        val alta = candlesSerie((0 until 30).map { 0.25 + it * 0.018 })
-        val baixa = candlesSerie((0 until 30).map { 0.80 - it * 0.018 })
-        val compra = TradeSignalEngine.evaluateDetailed(alta, AnalysisEngine.trendOf(alta))
-        val venda = TradeSignalEngine.evaluateDetailed(baixa, AnalysisEngine.trendOf(baixa))
-        assertEquals("Compra: ${compra.reason}", TradeSignal.COMPRA, compra.signal)
-        assertEquals("Venda: ${venda.reason}", TradeSignal.VENDA, venda.signal)
-    }
-
     @Test fun leituraDivididaViraLateral() {
         val st = TrendStabilizer()
         assertEquals(Trend.LATERAL, st.next(Trend.ALTA, 0.05))

@@ -38,9 +38,6 @@ data class DetectionResult(
 
 enum class Trend { ALTA, BAIXA, LATERAL, INSUFICIENTE }
 
-/** Sinal técnico confirmado por confluência; não garante movimento futuro. */
-enum class TradeSignal { AGUARDAR, COMPRA, VENDA }
-
 data class IndicatorSet(
     val smaFast: Double?,
     val smaSlow: Double?,
@@ -76,8 +73,30 @@ data class Reading(
     val strength: TrendStrength = TrendStrength.INDEFINIDA,
     val confluenceVotes: ConfluenceVotes? = null,
     val score: Double = 0.0,
-    val signal: TradeSignal = TradeSignal.AGUARDAR
-)
+    /** Confiança da leitura 0..1 (qualidade/concordância; não é acerto futuro). */
+    val confidence: Double = 0.0,
+    /** Regime interno do gráfico; só vai para o log, não é campo na tela. */
+    val regime: MarketRegime? = null,
+    /** Fatores/pesos internos do motor expert, para o log de diagnóstico. */
+    val expertLog: String = "",
+    /** 1.7: candle em formação, fora da leitura principal (detalhe/log). */
+    val forming: FormingInfo? = null,
+    /** 1.7: toques/rejeições em suporte e resistência (descritivo). */
+    val levelTouches: LevelTouches? = null,
+    /** 1.7: candles duplicados/fantasma descartados neste quadro. */
+    val duplicatesRemoved: Int = 0,
+    /** 1.7: extras descritivos (pavio, corpo, RSI, faixa, sequência). */
+    val extras: DescriptiveExtras? = null
+) {
+    /** Linha de detalhe existente: em formação + toques nos níveis. */
+    fun detailLine(): String {
+        val parts = mutableListOf<String>()
+        forming?.let { parts += it.describe() }
+        levelTouches?.describe()?.let { parts += it }
+        extras?.notes()?.let { parts += it }
+        return parts.joinToString("; ")
+    }
+}
 
 data class BacktestResult(
     val samples: Int,

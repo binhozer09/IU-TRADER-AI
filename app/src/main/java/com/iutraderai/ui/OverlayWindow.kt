@@ -60,12 +60,13 @@ class OverlayWindow(
     private val trendText = TextView(context)
     private val readingText = TextView(context)
     private val confirmText = TextView(context)
-    private val signalText = TextView(context)
-    private val nextMoveText = TextView(context)
     private val statusText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
     private lateinit var btnMin: Button
+    private lateinit var btnCalibrate: Button
+    @Volatile private var calibrationHoldUntil = 0L
+    private var calibrationToken = 0
     private lateinit var titleText: TextView
     private var minimized = false
     @Volatile private var added = false
@@ -150,15 +151,6 @@ class OverlayWindow(
         trendText.apply { text = "Tendência: Em avaliação"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
-        signalText.apply { text = "SINAL: AGUARDANDO CONFIRMAÇÃO"; textSize = 17f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD); setPadding(0, dp(8), 0, dp(8)) }
-        nextMoveText.apply {
-            text = "PRÓXIMO MOVIMENTO: AGUARDAR\nQualidade: aguardando candles"
-            textSize = 15f
-            setTextColor(0xFFFFD54F.toInt())
-            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
-            setPadding(0, dp(10), 0, dp(10))
-            setBackgroundColor(0x332A3648)
-        }
 
         statusText.setTextColor(0xFFC7D3E8.toInt())
         statusText.textSize = 11.5f
@@ -171,7 +163,7 @@ class OverlayWindow(
             setBackgroundColor(0xFF00C2A8.toInt())
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
-        val btnCalibrate = Button(context).apply {
+        btnCalibrate = Button(context).apply {
             text = "CALIBRAR AUTOMATICAMENTE"; textSize = 14f
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
@@ -180,8 +172,11 @@ class OverlayWindow(
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
                 .apply { topMargin = dp(10) }
+            isClickable = true
             setOnClickListener {
                 LogStore.log("overlay", "botao CALIBRAR AUTOMATICAMENTE tocado")
+                performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                showCalibrating(auto = false)
                 onCalibrate()
             }
         }
@@ -189,7 +184,7 @@ class OverlayWindow(
         val rowTrend = row("\u2197", trendText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
-        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, signalText, nextMoveText, statusText, divider, btnCalibrate))
+        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, statusText, divider, btnCalibrate))
         // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
         // tempo real (pedido dele); so somem previa, detalhe e calibrar.
         expandOnlyViews.addAll(listOf(preview, statusText, divider, btnCalibrate))
@@ -341,7 +336,46 @@ class OverlayWindow(
     /** Limites atuais na tela (cache da thread principal). */
     fun boundsOnScreen(): RectPx = cachedBounds
 
-    fun setStatus(text: String) { statusText.text = text }
+    /**
+     * Feedback visivel imediato da calibragem (manual ou automatica):
+     * o proprio botao muda para CALIBRANDO... e a linha de status avisa,
+     * sem botao novo nem mudanca de layout. A mensagem fica segurada
+     * alguns segundos para o quadro seguinte nao apagar na hora.
+     */
+    fun showCalibrating(auto: Boolean) {
+        val token = ++calibrationToken
+        calibrationHoldUntil = System.currentTimeMillis() + 4_000
+        btnCalibrate.text = "CALIBRANDO\u2026"
+        btnCalibrate.isEnabled = false
+        statusText.text = if (auto)
+            "Mudança de gráfico detectada: calibrando automaticamente\u2026"
+        else "Calibrando automaticamente\u2026 detectando a região do gráfico."
+        // Se nenhum quadro chegar (tela estatica), restaura o botao.
+        root.postDelayed({
+            if (calibrationToken == token && !btnCalibrate.isEnabled) {
+                btnCalibrate.text = "CALIBRAR AUTOMATICAMENTE"
+                btnCalibrate.isEnabled = true
+            }
+        }, 4_500)
+    }
+
+    /** Resultado da recalibragem na linha de status existente. */
+    fun showCalibrationDone(candleCount: Int, regionText: String, auto: Boolean) {
+        val token = ++calibrationToken
+        calibrationHoldUntil = System.currentTimeMillis() + 4_000
+        btnCalibrate.text = "CALIBRADO \u2713"
+        btnCalibrate.isEnabled = true
+        statusText.text = (if (auto) "Recalibrado sozinho (mudança de gráfico): "
+            else "Calibrado: ") + "$candleCount candles, região $regionText."
+        root.postDelayed({
+            if (calibrationToken == token) btnCalibrate.text = "CALIBRAR AUTOMATICAMENTE"
+        }, 2_500)
+    }
+
+    fun setStatus(text: String) {
+        if (System.currentTimeMillis() < calibrationHoldUntil) return
+        statusText.text = text
+    }
 
     /**
      * Campos do print, atualizados a cada quadro analisado, em tempo real.
@@ -359,8 +393,8 @@ class OverlayWindow(
         areaH: Int,
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
-        signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR,
-        signalReason: String = "analisando confluência"
+        confidence: Double = -1.0,
+        detail: String = ""
     ) {
         val (trendLabel, color) = when (trend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
@@ -383,35 +417,28 @@ class OverlayWindow(
             readingText.text = "Leitura: ${trendLabel.uppercase()} EM TEMPO REAL"
             readingText.setTextColor(color)
         }
+        // Mesma linha de sempre: a confiança calibrada da leitura só
+        // refina a qualidade mostrada, sem campo novo na tela.
         val quality = when {
-            candleCount >= 5 -> "Leitura suficiente"
+            candleCount >= 5 && (confidence < 0 || confidence >= 0.45) -> "Leitura suficiente"
             candleCount >= 3 -> "Leitura provisória"
             else -> "Leitura insuficiente"
         }
+        val confidenceLabel = when {
+            confidence < 0 -> ""
+            confidence >= 0.68 -> " • confiança alta"
+            confidence >= 0.45 -> " • confiança média"
+            else -> " • confiança baixa"
+        }
         confirmText.text = "Confirmação: $quality ($candleCount candles)" +
-            (votes?.let { " • ${it.alta} alta / ${it.baixa} baixa / ${it.lateral} lateral" } ?: "")
-        when (signal) {
-            com.iutraderai.analysis.TradeSignal.COMPRA -> { signalText.text = "SINAL DE COMPRA — AGORA VOCÊ PODE COMPRAR"; signalText.setTextColor(0xFF4CAF50.toInt()) }
-            com.iutraderai.analysis.TradeSignal.VENDA -> { signalText.text = "SINAL DE VENDA — AGORA VOCÊ PODE VENDER"; signalText.setTextColor(0xFFF44336.toInt()) }
-            else -> { signalText.text = "SINAL: AGUARDANDO — $signalReason"; signalText.setTextColor(0xFFFFD54F.toInt()) }
+            (votes?.let { " • ${it.alta} alta / ${it.baixa} baixa / ${it.lateral} lateral" } ?: "") +
+            confidenceLabel
+        if (System.currentTimeMillis() >= calibrationHoldUntil) {
+            statusText.text = "Leitura visual: $candleCount candles válidos; " +
+                "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +
+                "em área ${areaW}x${areaH}." +
+                if (detail.isEmpty()) "" else " $detail."
         }
-        statusText.text = "Leitura visual: $candleCount candles válidos; " +
-            "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +
-            "em área ${areaW}x${areaH}."
-    }
-
-    /** Previsão independente do próximo movimento, sem executar ordens. */
-    fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
-        val (label, color) = when (prediction.direction) {
-            com.iutraderai.analysis.NextMove.SUBIR -> "SUBIR" to 0xFF4CAF50.toInt()
-            com.iutraderai.analysis.NextMove.DESCER -> "DESCER" to 0xFFF44336.toInt()
-            com.iutraderai.analysis.NextMove.AGUARDAR -> "AGUARDAR" to 0xFFFFD54F.toInt()
-        }
-        val reasons = prediction.reasons.joinToString(" • ")
-        nextMoveText.text = "PRÓXIMO MOVIMENTO: $label\n" +
-            "Qualidade dos sinais: ${prediction.quality}/100 (não é probabilidade)\n" +
-            prediction.detail + if (reasons.isNotBlank()) "\n$reasons" else ""
-        nextMoveText.setTextColor(color)
     }
 
     fun setPreview(bitmap: Bitmap) {

@@ -25,14 +25,20 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
+import com.iutraderai.analysis.CandleDedup
+import com.iutraderai.analysis.ClosedCandles
+import com.iutraderai.analysis.CandleSequenceTracker
+import com.iutraderai.analysis.ConsistencyTracker
+import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.FrameBuffer
-import com.iutraderai.analysis.NextMovePredictor
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.ReadingHistory
+import com.iutraderai.analysis.ReadingStability
+import com.iutraderai.analysis.SceneChangeDetector
+import com.iutraderai.analysis.SceneSignatures
+import com.iutraderai.analysis.SmarterAnalyzer
 import com.iutraderai.analysis.TrendStabilizer
-import com.iutraderai.analysis.TradeSignal
-import com.iutraderai.analysis.TradeSignalEngine
 import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
 import com.iutraderai.ui.OverlayWindow
@@ -91,11 +97,6 @@ class CaptureService : Service() {
     private var frameCount = 0L
     private var lastFrameAt = 0L
     private var lastProcessedAt = 0L
-    private var pendingTradeSignal = TradeSignal.AGUARDAR
-    private var pendingTradeSignalFrames = 0
-    private var confirmedTradeSignal = TradeSignal.AGUARDAR
-    private var lastLoggedTradeSignal = TradeSignal.AGUARDAR
-    private var signalReason = "iniciando análise"
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
     private var pendingResize: Runnable? = null
@@ -104,9 +105,20 @@ class CaptureService : Service() {
     // vez de zerar tendencia/leitura/confirmação na tela dele.
     @Volatile private var lastValidReading: Reading? = null
     private val stabilizer = TrendStabilizer()
+    private val readingStability = ReadingStability()
     @Volatile private var lastValidCandles = 0
     @Volatile private var lastValidAt = 0L
     @Volatile private var stallLogged = false
+    // Calibragem pendente (manual pelo botao ou automatica por mudanca
+    // de grafico/timeframe): forca o proximo quadro a recalibrar.
+    @Volatile private var pendingCalibration: String? = null
+    @Volatile private var pendingCalibrationAuto = false
+    private val sceneDetector = SceneChangeDetector()
+    private val smarter = SmarterAnalyzer()
+    // 1.7: consistência das leituras, fechamento de candle e força suave.
+    private val consistency = ConsistencyTracker()
+    private val sequenceTracker = CandleSequenceTracker()
+    private val strengthSmoother = StrengthSmoother()
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -212,13 +224,7 @@ class CaptureService : Service() {
             if (overlay == null) {
                 overlay = OverlayWindow(this,
                     onClose = { stopCapture("fechada no botão X da janela flutuante") },
-                    onCalibrate = {
-                        // Calibragem automatica roda a cada quadro; o botao
-                        // forca rever dimensoes/orientacao e reposicionar.
-                        LogStore.log("captura", "calibragem automatica solicitada pelo botao")
-                        scheduleResizeCheck("calibrar")
-                        mainHandler.post { overlay?.ensureVisible("calibrar") }
-                    })
+                    onCalibrate = { requestCalibration("manual (botao)", auto = false) })
             }
             mainHandler.post {
                 overlay?.show()
@@ -264,6 +270,27 @@ class CaptureService : Service() {
     override fun onTrimMemory(level: Int) {
         LogStore.log("captura", "onTrimMemory level=$level (capturaAtiva=$projectionAlive)")
         super.onTrimMemory(level)
+    }
+
+    /**
+     * Pede recalibragem de verdade: limpa leitura anterior/estabilidade,
+     * forca o proximo quadro (sem esperar o intervalo normal) a detectar
+     * a regiao do grafico do zero e mostra feedback na janela. Motivo
+     * (manual ou mudanca detectada) vai para o log.
+     */
+    private fun requestCalibration(reason: String, auto: Boolean) {
+        LogStore.log("calibragem", "solicitada: motivo=$reason automatica=$auto")
+        pendingCalibration = reason
+        pendingCalibrationAuto = auto
+        lastValidReading = null; lastValidCandles = 0; lastValidAt = 0
+        stabilizer.reset(); readingStability.reset(); smarter.reset()
+        consistency.reset(); sequenceTracker.reset(); strengthSmoother.reset()
+        lastProcessedAt = 0 // proximo quadro processa ja, sem throttle
+        scheduleResizeCheck("calibrar")
+        mainHandler.post {
+            overlay?.showCalibrating(auto)
+            overlay?.ensureVisible("calibrar")
+        }
     }
 
     private fun scheduleResizeCheck(reason: String) {
@@ -345,7 +372,12 @@ class CaptureService : Service() {
         try {
             frameCount++
             val now = System.currentTimeMillis()
-            if (now - lastProcessedAt < 450) return
+            // Tempo real (pedido dele, sem economia que atrase): quadro
+            // analisado a cada ~200ms (antes 450ms). O processamento roda
+            // na thread de captura e o acquireLatestImage descarta quadro
+            // velho, entao nao acumula atraso nem trava a janela; se um
+            // quadro demorar mais que isso, o seguinte entra logo depois.
+            if (pendingCalibration == null && now - lastProcessedAt < 200) return
             val interval = if (lastFrameAt == 0L) 0 else now - lastFrameAt
             lastFrameAt = now; lastProcessedAt = now
 
@@ -360,12 +392,55 @@ class CaptureService : Service() {
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
-            var reading = AnalysisEngine.analyze(det.candles, now)
+            // Calibragem: manual pendente ou mudanca brusca de cena
+            // (troca de grafico/timeframe) detectada entre quadros.
+            val signature = SceneSignatures.from(frame.pixels, w, h, exclude, det)
+            var calibrationDone: Pair<String, Boolean>? = null
+            val pending = pendingCalibration
+            if (pending != null) {
+                pendingCalibration = null
+                sceneDetector.markCalibrated(signature, now)
+                calibrationDone = pending to pendingCalibrationAuto
+                LogStore.log("calibragem", "concluida: motivo=$pending automatica=$pendingCalibrationAuto regiao=${det.chartRegion} candles=${det.candles.size} colunasColoridas=${det.coloredColumns}")
+            } else {
+                val change = sceneDetector.observe(signature, now)
+                if (change != null) {
+                    LogStore.log("calibragem", "mudanca brusca de grafico/timeframe detectada: $change; recalibrando sozinho")
+                    lastValidReading = null; lastValidCandles = 0; lastValidAt = 0
+                    stabilizer.reset(); readingStability.reset(); smarter.reset()
+        consistency.reset(); sequenceTracker.reset(); strengthSmoother.reset()
+                    calibrationDone = "mudanca detectada ($change)" to true
+                    LogStore.log("calibragem", "concluida: motivo=mudanca detectada automatica=true regiao=${det.chartRegion} candles=${det.candles.size}")
+                    mainHandler.post { overlay?.showCalibrating(auto = true) }
+                }
+            }
+            var reading = AnalysisEngine.analyze(det.candles, now, smarter)
             if (det.candles.size >= 3) {
-                val stable = stabilizer.next(reading.trend, reading.score)
+                val stable = stabilizer.next(reading.trend, reading.score,
+                    reading.regime, reading.confidence)
+                // Confiança exibida combina qualidade/concordância do
+                // quadro com a estabilidade da leitura entre quadros.
+                val stability = readingStability.record(stable, reading.score)
+                val adjusted = (reading.confidence * (0.65 + 0.35 * stability))
+                    .coerceIn(0.0, 0.96)
                 if (stable != reading.trend) {
-                    LogStore.log("analise", "estabilidade: leitura bruta=${reading.trend} exibida=$stable score=${"%.2f".format(reading.score)}")
-                    reading = reading.copy(trend = stable)
+                    LogStore.log("analise", "estabilidade: leitura bruta=${reading.trend} exibida=$stable score=${"%.2f".format(reading.score)} regime=${reading.regime} confianca=${"%.2f".format(reading.confidence)} estabilidadeQuadros=${"%.2f".format(stability)}")
+                }
+                reading = reading.copy(trend = stable, confidence = adjusted,
+                    strength = strengthSmoother.next(reading.score, stable))
+                // Consistência: registra por candle FECHADO novo e confere
+                // a direção nos candles seguintes (registro descritivo).
+                val (dedupedCandles, _) = CandleDedup.dedupe(det.candles)
+                val (closedCandles, _) = ClosedCandles.split(dedupedCandles)
+                val newClosed = sequenceTracker.observe(closedCandles)
+                if (closedCandles.isNotEmpty()) {
+                    consistency.observe(stable, sequenceTracker.closedIndex,
+                        closedCandles.last().close)
+                }
+                if (newClosed > 0) {
+                    LogStore.log("consistencia",
+                        "candle(s) fechado(s)=$newClosed indice=${sequenceTracker.closedIndex} " +
+                        consistency.summaryLine())
                 }
             }
             var displayCandles = det.candles.size
@@ -381,46 +456,18 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            val nextMove = if (heldLastValid) NextMovePredictor.evaluate(emptyList())
-                else NextMovePredictor.evaluate(det.candles, reading)
-            val decision = if (!heldLastValid && !reading.provisional)
-                TradeSignalEngine.evaluateDetailed(det.candles, reading.trend)
-            else com.iutraderai.analysis.TradeSignalDecision(
-                TradeSignal.AGUARDAR,
-                if (heldLastValid) "aguardando novo quadro válido" else "leitura provisória"
-            )
-            val candidateSignal = decision.signal
-            signalReason = decision.reason
-            if (candidateSignal == TradeSignal.AGUARDAR) {
-                pendingTradeSignal = TradeSignal.AGUARDAR
-                pendingTradeSignalFrames = 0
-                confirmedTradeSignal = TradeSignal.AGUARDAR
-                lastLoggedTradeSignal = TradeSignal.AGUARDAR
-            } else if (candidateSignal == pendingTradeSignal) {
-                pendingTradeSignalFrames++
-                if (pendingTradeSignalFrames >= 3) confirmedTradeSignal = candidateSignal
-            } else {
-                pendingTradeSignal = candidateSignal
-                pendingTradeSignalFrames = 1
-                confirmedTradeSignal = TradeSignal.AGUARDAR
-            }
-            if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
-                LogStore.log("sinal", "sinal confirmado=$confirmedTradeSignal após $pendingTradeSignalFrames quadros consecutivos")
-                lastLoggedTradeSignal = confirmedTradeSignal
-            }
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading
             lastSummary = reading.summary
 
             LogStore.log("analise",
-                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms " +
+                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms intervaloAlvo=200ms " +
                 "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
                 "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
-                "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} " +
-                "sinalCandidato=$candidateSignal motivoSinal=$signalReason " +
-                "proximoMovimento=${nextMove.direction} qualidade=${nextMove.quality} motivos=${nextMove.reasons} " +
-                "exclusaoJanela=$exclude" +
+                "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} confiancaLeitura=${"%.2f".format(reading.confidence)} ${reading.expertLog} " +
+                "exclusaoJanela=$exclude detalhe=${reading.detailLine()} " +
+                "${consistency.summaryLine()} " +
                 if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "")
 
             val bmp = Bitmap.createBitmap(frame.pixels, w, h, Bitmap.Config.ARGB_8888)
@@ -432,11 +479,15 @@ class CaptureService : Service() {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason)
+                    reading.strength, reading.confluenceVotes, reading.confidence,
+                    reading.detailLine())
+                calibrationDone?.let { (_, auto) ->
+                    overlay?.showCalibrationDone(det.candles.size,
+                        det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
+                }
                 if (heldLastValid) overlay?.setStatus(
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")
-                overlay?.setNextMove(nextMove)
                 overlay?.setPreview(thumb)
             }
         } catch (t: Throwable) {
