@@ -31,6 +31,13 @@ object MarketFrameAnalyzer {
         }
     }
 
+    private fun pixelOffset(buffer: ByteBuffer, base: Int, rowStride: Int, pixelStride: Int, x: Int, y: Int): Int? {
+        if (x < 0 || y < 0 || rowStride <= 0 || pixelStride < 4) return null
+        val offset = base.toLong() + y.toLong() * rowStride.toLong() + x.toLong() * pixelStride.toLong()
+        if (offset < base.toLong() || offset + 2L >= buffer.limit().toLong()) return null
+        return offset.toInt()
+    }
+
     data class FrameInfo(val width:Int,val height:Int,val sampledPixels:Int,val averageLuma:Int,
         val signal:String,val trend:String,val confirmation:String,val detail:String)
 
@@ -113,8 +120,8 @@ object MarketFrameAnalyzer {
         while (y < crop.bottom) {
             var x = crop.left
             while (x < crop.right) {
-                val idx = base + y * rs + x * ps
-                if (idx >= 0 && idx + 2 < buffer.limit()) {
+                val idx = pixelOffset(buffer, base, rs, ps, x, y)
+                if (idx != null) {
                     val r = buffer.get(idx).toInt() and 255
                     val g = buffer.get(idx + 1).toInt() and 255
                     val b = buffer.get(idx + 2).toInt() and 255
@@ -173,8 +180,8 @@ object MarketFrameAnalyzer {
         while(y<y1){
             var x=x0
             while(x<x1){
-                val idx=baseOffset+y*rs+x*ps
-                if(idx>=0 && idx+2<buffer.limit()){
+                val idx=pixelOffset(buffer,baseOffset,rs,ps,x,y)
+                if(idx!=null){
                     val r=buffer.get(idx).toInt() and 255
                     val g=buffer.get(idx+1).toInt() and 255
                     val b=buffer.get(idx+2).toInt() and 255
@@ -214,8 +221,8 @@ object MarketFrameAnalyzer {
             for(cx in from until end){
                 var cy=y0
                 while(cy<y1){
-                    val idx=baseOffset+cy*rs+(x0+cx)*ps
-                    if(idx>=0&&idx+2<buffer.limit()){
+                    val idx=pixelOffset(buffer,baseOffset,rs,ps,x0+cx,cy)
+                    if(idx!=null){
                         val r=buffer.get(idx).toInt() and 255
                         val g=buffer.get(idx+1).toInt() and 255
                         val b=buffer.get(idx+2).toInt() and 255
