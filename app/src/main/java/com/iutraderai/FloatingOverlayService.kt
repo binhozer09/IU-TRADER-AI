@@ -30,6 +30,7 @@ class FloatingOverlayService : Service() {
     private lateinit var trendValue: TextView
     private lateinit var signalValue: TextView
     private lateinit var confirmationValue: TextView
+    private lateinit var detailValue: TextView
     private lateinit var previewImage: ImageView
     private lateinit var captureDot: View
     private lateinit var params: WindowManager.LayoutParams
@@ -135,10 +136,12 @@ class FloatingOverlayService : Service() {
         trendValue = text("Em avaliação", 16f, 0xFFEAF0FF.toInt(), true)
         signalValue = text("AGUARDANDO", 17f, 0xFFFFD52A.toInt(), true)
         confirmationValue = text("Pendente", 16f, 0xFFEAF0FF.toInt(), true)
+        detailValue = text("Aguardando diagnóstico do quadro capturado...", 10f, 0xFF9CA3AF.toInt()).apply { maxLines = 4 }
 
         addInfoRow(details, "↗", "Tendência:", trendValue, 0xFF14DDBB.toInt())
         addInfoRow(details, "◎", "Sinal:", signalValue, 0xFF14DDBB.toInt())
         addInfoRow(details, "✓", "Confirmação:", confirmationValue, 0xFF00D987.toInt())
+        details.addView(detailValue)
 
         val separator = View(this).apply { setBackgroundColor(0xFF159F9D.toInt()) }
         details.addView(separator, LinearLayout.LayoutParams(-1, dp(1)).apply {
@@ -220,6 +223,7 @@ class FloatingOverlayService : Service() {
             ?: lines.getOrNull(2).orEmpty()
         val trendLine = intent.getStringExtra(ScreenCaptureService.EXTRA_TREND)
             ?: lines.getOrNull(3)?.substringBefore(" • ").orEmpty()
+        detailValue.text = intent.getStringExtra(ScreenCaptureService.EXTRA_DETAIL).orEmpty().take(500)
         val confirmationLine = intent.getStringExtra(ScreenCaptureService.EXTRA_CONFIRMATION)
             ?: lines.getOrNull(3)?.substringAfter(" • ", "").orEmpty()
 
