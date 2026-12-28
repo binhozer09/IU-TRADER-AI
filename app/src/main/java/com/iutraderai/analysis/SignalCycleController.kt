@@ -95,7 +95,7 @@ class SignalCycleController(
             val avgRange = candles.takeLast(12)
                 .map { (it.high - it.low).coerceAtLeast(0.0001) }
                 .average().coerceAtLeast(0.0001)
-            val threshold = max(avgRange * 0.18, 0.002)
+            val threshold = max(avgRange * 0.08, 0.0008)
             candidate = Candidate(direction, price, threshold, now)
             pendingDirection = null
             pendingSince = 0L
@@ -115,8 +115,8 @@ class SignalCycleController(
             NextMove.AGUARDAR -> false
         }
         val invalidated = when (active.direction) {
-            NextMove.SUBIR -> price <= active.anchor - active.threshold * 1.5
-            NextMove.DESCER -> price >= active.anchor + active.threshold * 1.5
+            NextMove.SUBIR -> price <= active.anchor - active.threshold * 1.25
+            NextMove.DESCER -> price >= active.anchor + active.threshold * 1.25
             NextMove.AGUARDAR -> true
         }
         if (invalidated) {
@@ -146,7 +146,7 @@ class SignalCycleController(
         if (active != null) {
             val label = if (active.direction == NextMove.SUBIR) "COMPRA / SUBIDA" else "VENDA / DESCIDA"
             val remaining = ((validationTimeoutMs - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(0L)
-            return "BOT MARCOU $label\nVerificando o movimento: " + remaining + "s"
+            return "BOT MARCOU $label\nPreço marcado no gráfico · " + remaining + "s"
         }
         if (now < retryAfter) return "ANALISANDO NOVAMENTE\nAguardando estabilizar a próxima previsão."
         if (pendingDirection != null) return "ANALISANDO A PREVISÃO\nConfirmando a direção antes de marcar."
