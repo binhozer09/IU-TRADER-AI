@@ -21,6 +21,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
         const val ACTION_FRAME_STATUS = "com.iutraderai.FRAME_STATUS"
+        const val ACTION_AUTO_CALIBRATE = "com.iutraderai.AUTO_CALIBRATE"
         const val EXTRA_FRAME_STATUS = "frame_status"
         const val EXTRA_SIGNAL = "frame_signal"
         const val EXTRA_TREND = "frame_trend"
@@ -40,6 +41,7 @@ class ScreenCaptureService : Service() {
     private var frameCount = 0L
     private var lastAnalysisAt = 0L
     private var lastPreviewAt = 0L
+    private var autoCalibrationRequested = false
     // Reanalisa cada novo quadro em aproximadamente 2,5 atualizações por segundo.
     private val analysisIntervalMs = 400L
     private val previewIntervalMs = 900L
@@ -55,6 +57,7 @@ class ScreenCaptureService : Service() {
             startForeground(7, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else startForeground(7, notification)
 
+        if (intent?.action == ACTION_AUTO_CALIBRATE) autoCalibrationRequested = true
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data = if (Build.VERSION.SDK_INT >= 33) {
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -93,6 +96,11 @@ class ScreenCaptureService : Service() {
             }
             lastAnalysisAt = captureNow
             try {
+                val calibrationMessage = if (autoCalibrationRequested) {
+                    autoCalibrationRequested = false
+                    runCatching { MarketFrameAnalyzer.autoCalibrate(image, this@ScreenCaptureService) }
+                        .getOrElse { "Calibragem automática falhou: " + it.javaClass.simpleName + ": " + (it.message ?: "erro") }
+                } else null
                 val info = try {
                     MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService)
                 } catch (error: Exception) {
@@ -107,8 +115,8 @@ class ScreenCaptureService : Service() {
                     val signal = info?.signal ?: "AGUARDANDO"
                     val trend = info?.trend ?: "Em avaliação"
                     val confirmation = info?.confirmation ?: "Falha na leitura do quadro"
-                    val detail = info?.detail
-                        ?: "A imagem chegou, mas o analisador não conseguiu processar este quadro. Verifique a área calibrada e tente novamente."
+                    val detail = listOfNotNull(calibrationMessage, info?.detail
+                        ?: "A imagem chegou, mas o analisador não conseguiu processar este quadro. Verifique a área calibrada e tente novamente.").joinToString("\n")
                     // Protocolo estruturado: a interface não precisa interpretar texto multilinha.
                     val status = "CAPTURA ATIVA • $frameCount quadros\n" +
                         (info?.width ?: image.width) + " × " + (info?.height ?: image.height) + "\n" +
@@ -134,6 +142,7 @@ class ScreenCaptureService : Service() {
             }
         }, workerHandler)
 
+        getSharedPreferences("capture_runtime", MODE_PRIVATE).edit().putBoolean("running", true).apply()
         display = projection?.createVirtualDisplay(
             "IUTraderScreen", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, imageReader?.surface, null, workerHandler
@@ -172,6 +181,7 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences("capture_runtime", MODE_PRIVATE).edit().putBoolean("running", false).apply()
         sendBroadcast(Intent(ACTION_CAPTURE_STOPPED).setPackage(packageName))
         imageReader?.setOnImageAvailableListener(null, null)
         display?.release()
