@@ -1,7 +1,7 @@
 {
   "rewrites": [
-    { "source": "/health", "destination": "/api/index" },
-    { "source": "/v1/analyze", "destination": "/api/index" },
-    { "source": "/v1/diagnostics", "destination": "/api/index" }
+    { "source": "/health", "destination": "/api/index/health" },
+    { "source": "/v1/analyze", "destination": "/api/index/v1/analyze" },
+    { "source": "/v1/diagnostics", "destination": "/api/index/v1/diagnostics" }
   ]
 }
