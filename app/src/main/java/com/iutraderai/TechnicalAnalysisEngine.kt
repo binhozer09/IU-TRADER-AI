@@ -7,7 +7,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 object TechnicalAnalysisEngine {
-    const val MIN_CANDLES = 35
+    const val MIN_CANDLES = 15
     data class Candle(val open: Double, val high: Double, val low: Double, val close: Double,
         val bullish: Boolean, val body: Double, val upperWick: Double, val lowerWick: Double)
     data class Result(val signal: String, val trend: String, val confirmation: String,
@@ -65,15 +65,22 @@ object TechnicalAnalysisEngine {
 
         val closes = c.map { it.close }
         val rsi = wilderRsi(closes)
-        val e12 = ema(closes, 12)
-        val e26 = ema(closes, 26)
-        val macdSeries = e12.zip(e26).map { it.first - it.second }.filter { it.isFinite() }
+        // Nos primeiros candles usa períodos proporcionais ao histórico disponível.
+        // Ao atingir 34 candles, volta automaticamente aos períodos clássicos 12/26/9.
+        val fastPeriod = minOf(12, maxOf(5, closes.size / 3))
+        val slowPeriod = minOf(26, maxOf(fastPeriod + 3, closes.size - 5))
+        val eFast = ema(closes, fastPeriod)
+        val eSlow = ema(closes, slowPeriod)
+        val macdSeries = eFast.zip(eSlow).map { it.first - it.second }.filter { it.isFinite() }
         val macdLine = macdSeries.lastOrNull() ?: 0.0
-        val macdSignal = ema(macdSeries, 9).lastOrNull() ?: macdLine
-        val sma9 = closes.takeLast(9).average()
-        val sma21 = closes.takeLast(21).average()
-        val ema9 = ema(closes, 9).lastOrNull() ?: sma9
-        val ema21 = ema(closes, 21).lastOrNull() ?: sma21
+        val signalPeriod = minOf(9, macdSeries.size).coerceAtLeast(2)
+        val macdSignal = ema(macdSeries, signalPeriod).lastOrNull() ?: macdLine
+        val shortPeriod = minOf(9, maxOf(5, closes.size / 2))
+        val longPeriod = minOf(21, maxOf(shortPeriod + 2, closes.size - 2))
+        val sma9 = closes.takeLast(shortPeriod).average()
+        val sma21 = closes.takeLast(longPeriod).average()
+        val ema9 = ema(closes, shortPeriod).lastOrNull() ?: sma9
+        val ema21 = ema(closes, longPeriod).lastOrNull() ?: sma21
 
         val last = c.last()
         val prev = c[c.lastIndex - 1]
@@ -144,11 +151,14 @@ object TechnicalAnalysisEngine {
             score == 100 -> "Indicadores alinhados"
             else -> "Confluência insuficiente ($score/100)"
         }
+        val periodsNote = if (c.size < 34)
+            "Períodos adaptativos: EMA $fastPeriod/$slowPeriod, sinal $signalPeriod; aquecimento até 34 candles"
+        else "Períodos clássicos: EMA 12/26, sinal 9"
         val detail = ("RSI Wilder %.1f • MACD %.5f • SMA9 %.5f • SMA21 %.5f • " +
-            "EMA9 %.5f • EMA21 %.5f • ATR visual %.5f • %s • %s • %s").format(
+            "EMA9 %.5f • EMA21 %.5f • ATR visual %.5f • %s • %s • %s • %s").format(
             rsi, macdLine, sma9, sma21, ema9, ema21, atr,
             if (consolidation) "Consolidação" else "Sem consolidação",
-            patterns.joinToString().ifBlank { "Sem padrão claro" }, reversal
+            patterns.joinToString().ifBlank { "Sem padrão claro" }, reversal, periodsNote
         )
         return Result(signal, trend, confirm, detail, rsi, macdLine, sma9, sma21,
             consolidation, reversal, patterns, score)
