@@ -92,3 +92,48 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
         return shown
     }
 }
+
+
+/**
+ * Identifica oportunidades somente quando tendência, médias, candle e
+ * confluência apontam para o mesmo lado. Não é previsão nem garantia.
+ */
+object TradeSignalEngine {
+    fun evaluate(candles: List<Candle>, trend: Trend): TradeSignal {
+        if (candles.size < 5 || (trend != Trend.ALTA && trend != Trend.BAIXA)) {
+            return TradeSignal.AGUARDAR
+        }
+        val closes = candles.map { it.close }
+        val emaFast = Indicators.ema(closes, 5) ?: return TradeSignal.AGUARDAR
+        val emaSlow = Indicators.ema(closes, 10) ?: return TradeSignal.AGUARDAR
+        val smaFast = Indicators.sma(closes, 5) ?: return TradeSignal.AGUARDAR
+        val smaSlow = Indicators.sma(closes, 10) ?: return TradeSignal.AGUARDAR
+        val votes = Descriptive.votes(candles)
+        val last = candles.last()
+        if (Indicators.isConsolidation(candles)) return TradeSignal.AGUARDAR
+
+        return when (trend) {
+            Trend.ALTA -> {
+                val rsi = Indicators.rsi(closes, minOf(14, closes.size - 1).coerceAtLeast(2))
+                val macd = Indicators.macd(closes)
+                val aligned = emaFast > emaSlow && smaFast > smaSlow &&
+                    last.direction == CandleDirection.ALTA &&
+                    votes.alta >= 3 && votes.alta - votes.baixa >= 2 &&
+                    (rsi == null || rsi in 45.0..70.0) &&
+                    (macd == null || macd.histogram > 0.0)
+                if (aligned) TradeSignal.COMPRA else TradeSignal.AGUARDAR
+            }
+            Trend.BAIXA -> {
+                val rsi = Indicators.rsi(closes, minOf(14, closes.size - 1).coerceAtLeast(2))
+                val macd = Indicators.macd(closes)
+                val aligned = emaFast < emaSlow && smaFast < smaSlow &&
+                    last.direction == CandleDirection.BAIXA &&
+                    votes.baixa >= 3 && votes.baixa - votes.alta >= 2 &&
+                    (rsi == null || rsi in 30.0..55.0) &&
+                    (macd == null || macd.histogram < 0.0)
+                if (aligned) TradeSignal.VENDA else TradeSignal.AGUARDAR
+            }
+            else -> TradeSignal.AGUARDAR
+        }
+    }
+}
