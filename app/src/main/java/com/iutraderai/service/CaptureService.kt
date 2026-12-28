@@ -481,13 +481,13 @@ class CaptureService : Service() {
                 val direction = event.direction?.name ?: "—"
                 LogStore.log("sinal", when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
-                        "previsão interna silenciosa iniciada: direção=\${direction} âncora=\${event.anchor} margem=\${event.threshold}"
+                        "previsão interna silenciosa iniciada: direção=${direction} âncora=${event.anchor} margem=${event.threshold}"
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
-                        "previsão interna não confirmou: direção=\${direction} âncora=\${event.anchor} preço=\${event.price}"
+                        "previsão interna não confirmou: direção=${direction} âncora=${event.anchor} preço=${event.price}"
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
-                        "previsão interna expirou sem confirmação: direção=\${direction} âncora=\${event.anchor} preço=\${event.price}"
+                        "previsão interna expirou sem confirmação: direção=${direction} âncora=${event.anchor} preço=${event.price}"
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
-                        "sinal público por 3 segundos: direção=\${direction} âncora=\${event.anchor} preçoAtual=\${event.price}"
+                        "sinal público por 3 segundos: direção=${direction} âncora=${event.anchor} preçoAtual=${event.price}"
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
                         "sinal público expirou; novo ciclo silencioso liberado"
                     com.iutraderai.analysis.SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL ->
