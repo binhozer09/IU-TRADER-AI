@@ -27,6 +27,8 @@ class ScreenCaptureService : Service() {
         const val EXTRA_CONFIRMATION = "frame_confirmation"
         const val EXTRA_DETAIL = "frame_detail"
         const val EXTRA_FRAME_COUNT = "frame_count"
+        const val EXTRA_PREVIEW_JPEG = "capture_preview_jpeg"
+        const val ACTION_CAPTURE_STOPPED = "com.iutraderai.CAPTURE_STOPPED"
         private const val CHANNEL_ID = "iu_trader_capture"
     }
 
@@ -116,6 +118,7 @@ class ScreenCaptureService : Service() {
                     update.putExtra(EXTRA_CONFIRMATION, confirmation)
                     update.putExtra(EXTRA_DETAIL, detail)
                     update.putExtra(EXTRA_FRAME_COUNT, frameCount)
+                    createPreviewJpeg(image)?.let { update.putExtra(EXTRA_PREVIEW_JPEG, it) }
                     getSharedPreferences("latest_frame_status", MODE_PRIVATE).edit()
                         .putString(EXTRA_FRAME_STATUS,status).putString(EXTRA_SIGNAL,signal)
                         .putString(EXTRA_TREND,trend).putString(EXTRA_CONFIRMATION,confirmation)
@@ -133,6 +136,30 @@ class ScreenCaptureService : Service() {
         )
     }
 
+    private fun createPreviewJpeg(image: android.media.Image): ByteArray? {
+        return try {
+            val plane = image.planes.firstOrNull() ?: return null
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            if (pixelStride <= 0 || rowStride < image.width * pixelStride) return null
+            val paddedWidth = rowStride / pixelStride
+            val buffer = plane.buffer.duplicate()
+            val padded = android.graphics.Bitmap.createBitmap(paddedWidth, image.height, android.graphics.Bitmap.Config.ARGB_8888)
+            padded.copyPixelsFromBuffer(buffer)
+            val cropped = android.graphics.Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+            if (cropped !== padded) padded.recycle()
+            val targetHeight = (96f * image.height / image.width).toInt().coerceAtLeast(1)
+            val thumbnail = android.graphics.Bitmap.createScaledBitmap(cropped, 96, targetHeight, true)
+            if (thumbnail !== cropped) cropped.recycle()
+            val output = java.io.ByteArrayOutputStream()
+            thumbnail.compress(android.graphics.Bitmap.CompressFormat.JPEG, 48, output)
+            thumbnail.recycle()
+            output.toByteArray()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL_ID, "Captura IU TRADER AI", NotificationManager.IMPORTANCE_LOW)
@@ -141,6 +168,7 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        sendBroadcast(Intent(ACTION_CAPTURE_STOPPED).setPackage(packageName))
         imageReader?.setOnImageAvailableListener(null, null)
         display?.release()
         imageReader?.close()
