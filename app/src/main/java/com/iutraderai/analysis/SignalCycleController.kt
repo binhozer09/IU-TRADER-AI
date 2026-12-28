@@ -96,6 +96,22 @@ class SignalCycleController(
     fun update(prediction: NextMovePrediction, candles: List<Candle>, now: Long): Event? =
         update(prediction, prediction, candles, now)
 
+    /** Texto curto da etapa real do ciclo, para a janela flutuante. */
+    @Synchronized
+    fun progressMessage(internalPrediction: NextMovePrediction): String {
+        val active = candidate
+        if (active != null) {
+            val label = if (active.direction == NextMove.SUBIR) "SUBIDA" else "DESCIDA"
+            return "PONTO DE ENTRADA MARCADO\nVerificando se o preço confirma a $label."
+        }
+        if (publicUntil > 0L) return "PREVISÃO VALIDADA\nLiberando o sinal atual."
+        return when (internalPrediction.direction) {
+            NextMove.SUBIR -> "GERANDO PREVISÃO INTERNA\nPossível movimento de alta; aguardando confirmação."
+            NextMove.DESCER -> "GERANDO PREVISÃO INTERNA\nPossível movimento de baixa; aguardando confirmação."
+            NextMove.AGUARDAR -> "ANALISANDO O GRÁFICO\nProcurando uma nova oportunidade de entrada."
+        }
+    }
+
     @Synchronized
     fun reset() {
         candidate = null
