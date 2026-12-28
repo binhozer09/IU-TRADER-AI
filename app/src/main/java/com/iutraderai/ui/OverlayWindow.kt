@@ -152,7 +152,7 @@ class OverlayWindow(
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         signalText.apply { text = "SINAL: AGUARDANDO CONFIRMAÇÃO"; textSize = 17f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD); setPadding(0, dp(8), 0, dp(8)) }
         nextMoveText.apply {
-            text = "PRÓXIMO MOVIMENTO: AGUARDAR\\nQualidade: aguardando candles"
+            text = "PRÓXIMO MOVIMENTO: AGUARDAR\nQualidade: aguardando candles"
             textSize = 15f
             setTextColor(0xFFFFD54F.toInt())
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
@@ -408,9 +408,9 @@ class OverlayWindow(
             com.iutraderai.analysis.NextMove.AGUARDAR -> "AGUARDAR" to 0xFFFFD54F.toInt()
         }
         val reasons = prediction.reasons.joinToString(" • ")
-        nextMoveText.text = "PRÓXIMO MOVIMENTO: $label\\n" +
-            "Qualidade dos sinais: ${prediction.quality}/100 (não é probabilidade)\\n" +
-            prediction.detail + if (reasons.isNotBlank()) "\\n$reasons" else ""
+        nextMoveText.text = "PRÓXIMO MOVIMENTO: $label\n" +
+            "Qualidade dos sinais: ${prediction.quality}/100 (não é probabilidade)\n" +
+            prediction.detail + if (reasons.isNotBlank()) "\n$reasons" else ""
         nextMoveText.setTextColor(color)
     }
 
