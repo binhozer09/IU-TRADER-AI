@@ -80,7 +80,15 @@ class ScreenCaptureService : Service() {
             @Suppress("DEPRECATION")
             (intent?.getParcelableExtra(EXTRA_RESULT_DATA) as? Intent)
         }
-        if (resultCode != 0 && data != null && projection == null) startCapture(resultCode, data)
+        if (resultCode != 0 && data != null && projection == null) {
+            try {
+                startCapture(resultCode, data)
+            } catch (error: Exception) {
+                DiagnosticEngine.record(this, "capture_start_failed", "error",
+                    errorType = error.javaClass.simpleName, errorCode = "MEDIA_PROJECTION_START_FAILED", forceFlush = true)
+                stopSelf()
+            }
+        }
         return START_NOT_STICKY
     }
 
@@ -95,6 +103,8 @@ class ScreenCaptureService : Service() {
 
         projection?.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
+                DiagnosticEngine.record(this@ScreenCaptureService, "media_projection_stopped", "warning",
+                    frameCount = frameCount, errorCode = "MEDIA_PROJECTION_STOP_CALLBACK", forceFlush = true)
                 display?.release()
                 display = null
                 stopSelf()
