@@ -159,10 +159,10 @@ object MarketResearchEngine {
      */
     fun backtest(candles: List<TechnicalAnalysisEngine.Candle>, expiry: Int = 1): Backtest {
         val horizon=expiry.coerceIn(1,10)
-        if(candles.size<TechnicalAnalysisEngine.MIN_CANDLES+horizon)
-            return Backtest(0,0,0,0.0,"Dados insuficientes: necessários ${TechnicalAnalysisEngine.MIN_CANDLES+horizon} candles.",horizon)
+        if(candles.size<TechnicalAnalysisEngine.BACKTEST_MIN_CANDLES+horizon)
+            return Backtest(0,0,0,0.0,"Dados insuficientes: necessários ${TechnicalAnalysisEngine.BACKTEST_MIN_CANDLES+horizon} candles.",horizon)
         var wins=0;var losses=0
-        for(i in (TechnicalAnalysisEngine.MIN_CANDLES-1) until (candles.size-horizon)){
+        for(i in (TechnicalAnalysisEngine.BACKTEST_MIN_CANDLES-1) until (candles.size-horizon)){
             val result=TechnicalAnalysisEngine.analyze(candles.subList(0,i+1))
             val entry=candles[i].close;val exit=candles[i+horizon].close
             when{
