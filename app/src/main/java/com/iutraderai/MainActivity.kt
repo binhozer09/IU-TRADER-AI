@@ -78,15 +78,6 @@ class MainActivity : Activity() {
             text = "Período selecionado (deve ser igual ao da plataforma)"; textSize = 13f; setTextColor(0xFFE5E7EB.toInt()); setPadding(0, 10, 0, 4)
         })
         content.addView(timeframe, buttonParams())
-        content.addView(actionButton("CALIBRAR AUTOMATICAMENTE") {
-            val running = getSharedPreferences("capture_runtime", MODE_PRIVATE).getBoolean("running", false)
-            if (!running) {
-                historyStatus.text = "Inicie CAPTURAR TELA e deixe o gráfico visível. Depois toque em CALIBRAR AUTOMATICAMENTE."
-            } else {
-                startService(Intent(this, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_AUTO_CALIBRATE))
-                historyStatus.text = "Solicitação enviada. Analisando o próximo quadro real da captura..."
-            }
-        }, buttonParams())
         content.addView(actionButton("SALVAR CALIBRAGEM") {
             val left = (calibrationBars["left"]!!.progress / 100f).coerceAtMost(0.44f)
             val top = (calibrationBars["top"]!!.progress / 100f).coerceAtMost(0.44f)
