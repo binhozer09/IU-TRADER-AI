@@ -7,7 +7,7 @@ import kotlin.math.max
  * extraídas dos candles visíveis, não cotações reais da corretora.
  */
 class SignalCycleController(
-    private val validationTimeoutMs: Long = 20_000L,
+    private val validationTimeoutMs: Long = 30_000L,
     private val publicSignalDurationMs: Long = 3_000L
 ) {
     enum class EventType {
