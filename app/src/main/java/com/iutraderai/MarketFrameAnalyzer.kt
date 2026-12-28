@@ -81,8 +81,9 @@ object MarketFrameAnalyzer {
         if(samples==0)return null
         val threshold=max(2,(rh/stepY)/110)
         val active=BooleanArray(rw){green[it]+red[it]>=threshold}
-        // Fecha falhas de 1 pixel causadas por antialiasing para não dividir um candle em partes.
-        for(i in 1 until rw-1) if(!active[i] && active[i-1] && active[i+1]) active[i]=true
+        // NÃO unir colunas separadas por 1 pixel: em gráficos reais esse espaço costuma
+        // ser justamente a separação entre candles. Unir esses espaços agrupava vários
+        // candles em um único bloco largo, que depois era descartado por maxWidth.
         val candles=mutableListOf<TechnicalAnalysisEngine.Candle>()
         var col=0
         val maxWidth=max(12,rw/18)
