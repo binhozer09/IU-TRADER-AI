@@ -33,6 +33,7 @@ object DiagnosticEngine {
         confirmation: String? = null,
         errorType: String? = null,
         errorCode: String? = null,
+        message: String? = null,
         timeframe: String? = null,
         calibrationSuccess: Boolean? = null,
         forceFlush: Boolean = false
@@ -57,6 +58,7 @@ object DiagnosticEngine {
             confirmation?.let { put("confirmation", it.take(120)) }
             errorType?.let { put("errorType", it.take(80)) }
             errorCode?.let { put("errorCode", it.take(80)) }
+            message?.let { put("message", it.take(3000)) }
             timeframe?.let { put("timeframe", it.take(24)) }
             calibrationSuccess?.let { put("calibrationSuccess", it) }
         }
@@ -92,7 +94,7 @@ object DiagnosticEngine {
                 "sampledPixels" to "pixels", "candlesFound" to "candles", "activeColumns" to "colunas",
                 "regionWidth" to "regiaoL", "regionHeight" to "regiaoA", "elapsedMs" to "intervaloMs",
                 "timeframe" to "periodo", "trend" to "tendencia", "signal" to "sinal",
-                "confirmation" to "confirmacao", "errorType" to "erro", "errorCode" to "codigoErro",
+                "confirmation" to "confirmacao", "errorType" to "erro", "errorCode" to "codigoErro", "message" to "detalhes",
                 "calibrationSuccess" to "calibragemOK"
             )
             for ((key, label) in fields) if (e.has(key)) {
