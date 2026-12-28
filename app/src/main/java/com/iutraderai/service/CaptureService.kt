@@ -459,15 +459,17 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            // Previsão apenas com candles fechados/deduplicados. Se a captura
-            // estiver coberta e retendo uma leitura antiga, não reutiliza palpite vencido.
+            // Recalcula a previsão com o candle mais à direita ainda em formação.
+            // Antes, só os candles fechados entravam no preditor: durante todo o
+            // candle atual os dados ficavam iguais e o mesmo sinal parecia travado.
+            // Agora cada quadro novo atualiza OHLC do candle em formação e permite
+            // encerrar/ajustar a previsão conforme o preço realmente se movimenta.
             val (predictorCandles, _) = CandleDedup.dedupe(det.candles)
-            val (closedForPrediction, _) = ClosedCandles.split(predictorCandles)
-            val nextMove = if (!heldLastValid && closedForPrediction.size >= 8) {
-                NextMovePredictor.evaluate(closedForPrediction, reading)
+            val nextMove = if (!heldLastValid && predictorCandles.size >= 8) {
+                NextMovePredictor.evaluate(predictorCandles, reading)
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
-                    listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando 8 candles fechados"),
+                    listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando 8 candles detectados"),
                     "Sem dados atuais suficientes para estimar o próximo movimento.")
             }
             val ms = (System.nanoTime() - t0) / 1_000_000
