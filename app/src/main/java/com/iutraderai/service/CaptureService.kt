@@ -396,6 +396,12 @@ class CaptureService : Service() {
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
+            val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h, det.chartRegion, exclude)
+            if (livePriceLine == null) {
+                LogStore.log("preco-atual", "linha de cotação não localizada no quadro; previsão não será ancorada em candle aleatório")
+            } else if (frameCount % 10L == 0L) {
+                LogStore.log("preco-atual", "linha atual detectada y=${livePriceLine.y} preçoNormalizado=${livePriceLine.normalizedPrice} confiança=${livePriceLine.confidence}")
+            }
             // Calibragem: manual pendente ou mudanca brusca de cena
             // (troca de grafico/timeframe) detectada entre quadros.
             val signature = SceneSignatures.from(frame.pixels, w, h, exclude, det)
@@ -479,7 +485,7 @@ class CaptureService : Service() {
             } else internalMove
             if (calibrationDone != null) signalCycle.reset()
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
-                signalCycle.update(internalMove, nextMove, predictorCandles, now)
+                livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
             } else null
             val analysisStage = signalCycle.progressMessage(internalMove, now)
             if (analysisStage != null) {
