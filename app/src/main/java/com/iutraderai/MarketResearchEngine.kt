@@ -75,7 +75,7 @@ object MarketResearchEngine {
     @Synchronized
     fun updateRollingCandles(context: Context, visible: List<TechnicalAnalysisEngine.Candle>): List<TechnicalAnalysisEngine.Candle> {
         val clean=visible.filter(::validCandle).takeLast(200)
-        if(clean.size<5)return loadRollingCandles(context)
+        if(clean.size<3)return loadRollingCandles(context)
         val prefs=context.getSharedPreferences("visual_candle_history",Context.MODE_PRIVATE)
         val tf=calibration(context).timeframe
         val interval=timeframeDurationMs(tf)
