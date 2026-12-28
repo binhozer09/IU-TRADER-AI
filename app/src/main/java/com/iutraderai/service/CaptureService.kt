@@ -25,6 +25,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
+import com.iutraderai.analysis.LivePriceLineDetector
 import com.iutraderai.analysis.CandleDedup
 import com.iutraderai.analysis.ClosedCandles
 import com.iutraderai.analysis.CandleSequenceTracker
