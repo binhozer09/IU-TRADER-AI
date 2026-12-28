@@ -15,10 +15,8 @@ android {
         applicationId = "com.iutraderai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
-        val cloudUrl = (project.findProperty("IU_TRADER_API_URL") as String?) ?: "https://iu-trader-ai-cloud.vercel.app/v1/analyze"
-        buildConfigField("String", "CLOUD_API_URL", "\"$cloudUrl\"")
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     buildFeatures { buildConfig = true }
