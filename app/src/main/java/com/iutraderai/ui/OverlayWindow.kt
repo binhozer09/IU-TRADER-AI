@@ -194,10 +194,10 @@ class OverlayWindow(
         val rowTrend = row("\u2197", trendText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
-        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, nextMoveText, statusText, divider, btnCalibrate))
+        bodyViews.addAll(listOf(nextMoveText, divider, btnCalibrate))
         // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
         // tempo real (pedido dele); so somem previa, detalhe e calibrar.
-        expandOnlyViews.addAll(listOf(preview, nextMoveText, statusText, divider, btnCalibrate))
+        expandOnlyViews.addAll(listOf(preview, divider, btnCalibrate))
 
         root.addView(tools); root.addView(header)
         bodyViews.forEach { root.addView(it) }
@@ -317,18 +317,15 @@ class OverlayWindow(
 
     private fun toggleMinimize() {
         minimized = !minimized
-        // Compacta mas legivel: mantem as 3 linhas em tempo real.
+        // A mensagem principal permanece visível também na janela minimizada.
         expandOnlyViews.forEach {
             it.visibility = if (minimized) android.view.View.GONE else android.view.View.VISIBLE
         }
         val density = context.resources.displayMetrics.density
         params.width = (OverlayGeometry.widthDp(minimized, screenWidthDp()) * density).toInt()
         titleText.textSize = if (minimized) 16f else 21f
-        trendText.textSize = if (minimized) 15f else 16f
-        readingText.textSize = if (minimized) 15f else 16f
-        confirmText.textSize = if (minimized) 15f else 16f
         btnMin.text = if (minimized) "\u2922" else "\u2014"
-        LogStore.log("overlay", if (minimized) "minimizada compacta (tendencia/leitura/confirmacao visiveis)" else "expandida")
+        LogStore.log("overlay", if (minimized) "minimizada; sinal e etapa da análise permanecem visíveis" else "expandida")
         updateLayout("minimizar/restaurar")
         root.post { ensureVisible("minimizar/restaurar") }
     }
@@ -375,8 +372,7 @@ class OverlayWindow(
         calibrationHoldUntil = System.currentTimeMillis() + 4_000
         btnCalibrate.text = "CALIBRADO \u2713"
         btnCalibrate.isEnabled = true
-        statusText.text = (if (auto) "Recalibrado sozinho (mudança de gráfico): "
-            else "Calibrado: ") + "$candleCount candles, região $regionText."
+        setAnalysisProgress("GRÁFICO CALIBRADO\nAnalisando $candleCount candles.")
         root.postDelayed({
             if (calibrationToken == token) btnCalibrate.text = "CALIBRAR AUTOMATICAMENTE"
         }, 2_500)
@@ -384,7 +380,12 @@ class OverlayWindow(
 
     fun setStatus(text: String) {
         if (System.currentTimeMillis() < calibrationHoldUntil) return
-        statusText.text = text
+        setAnalysisProgress(text)
+    }
+
+    fun setAnalysisProgress(message: String) {
+        nextMoveText.text = message
+        nextMoveText.setTextColor(0xFFFFD54F.toInt())
     }
 
     /**
@@ -459,8 +460,7 @@ class OverlayWindow(
             com.iutraderai.analysis.NextMove.DESCER -> "SINAL: VENDER / DESCER" to 0xFFF44336.toInt()
             com.iutraderai.analysis.NextMove.AGUARDAR -> "PRÓXIMO MOVIMENTO: AGUARDAR" to 0xFFFFD54F.toInt()
         }
-        nextMoveText.text = label + "\nQualidade dos sinais: ${prediction.quality}/100\n" +
-            prediction.reasons.joinToString(" • ") + "\n" + prediction.detail
+        nextMoveText.text = label
         nextMoveText.setTextColor(color)
         root.postDelayed({ if (signalToken == token) clearNextMove() }, 3_000L)
     }
@@ -468,7 +468,7 @@ class OverlayWindow(
     /** Limpa o sinal expirado sem alterar a leitura descritiva do gráfico. */
     fun clearNextMove() {
         signalToken++
-        nextMoveText.text = "PRÓXIMO MOVIMENTO: AGUARDAR\nAguardando nova validação silenciosa."
+        nextMoveText.text = "ANALISANDO O GRÁFICO\nGerando uma nova previsão interna."
         nextMoveText.setTextColor(0xFFFFD54F.toInt())
     }
 
