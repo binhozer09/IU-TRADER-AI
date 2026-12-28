@@ -37,6 +37,14 @@ class SignalCycleControllerTest {
         )
     }
 
+    @Test fun aceitaNoveCandlesDetectadosParaIniciarCiclo() {
+        val cycle = SignalCycleController()
+        assertEquals(
+            SignalCycleController.EventType.CANDIDATE_STARTED,
+            cycle.update(buy, candles().take(9), 1_000L)?.type
+        )
+    }
+
     @Test fun naoPublicaSeAnaliseAtualNaoConfirmaDirecaoOriginal() {
         val cycle = SignalCycleController()
         cycle.update(buy, candles(), 1_000L)
