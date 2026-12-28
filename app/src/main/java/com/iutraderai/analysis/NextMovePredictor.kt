@@ -98,7 +98,8 @@ object NextMovePredictor {
         }
         if (rejection > 0.25) reasons += "Pavio inferior sugere rejeição de preços baixos"
         if (rejection < -0.25) reasons += "Pavio superior sugere rejeição de preços altos"
-        if (indicators?.rsi != null) reasons += "RSI observado: ${"%.0f".format(indicators.rsi)}"
+        val rsi = indicators?.rsi
+        if (rsi != null) reasons += "RSI observado: ${"%.0f".format(rsi)}"
 
         val direction = when {
             score >= 0.28 -> NextMove.SUBIR
