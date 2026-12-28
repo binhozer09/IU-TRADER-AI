@@ -12,7 +12,6 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 
@@ -24,7 +23,6 @@ class MainActivity : Activity() {
     private var pendingFullSession = false
     private var capturePermissionPending = false
     private val timeframes = listOf("5s", "15s", "30s", "1m", "5m", "15m", "1h", "4h")
-    private val calibrationBars = mutableMapOf<String, SeekBar>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,34 +59,21 @@ class MainActivity : Activity() {
             refreshHistory()
         }, buttonParams())
 
-        section(content, "CALIBRAGEM DO GRÁFICO")
-        content.addView(TextView(this).apply {
-            text = "Ajuste a área que contém somente os candles. Os valores são percentuais da tela capturada."
-            textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 0, 0, 8)
-        })
+        section(content, "PERÍODO DO GRÁFICO")
         val saved = MarketResearchEngine.calibration(this)
-        addCalibrationBar(content, "left", "Margem esquerda", (saved.left * 100).toInt(), 0, 45)
-        addCalibrationBar(content, "top", "Margem superior", (saved.top * 100).toInt(), 0, 45)
-        addCalibrationBar(content, "right", "Margem direita", (saved.right * 100).toInt(), 55, 100)
-        addCalibrationBar(content, "bottom", "Margem inferior", (saved.bottom * 100).toInt(), 55, 100)
         val timeframe = Spinner(this)
         timeframe.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, timeframes)
         timeframe.setSelection(timeframes.indexOf(saved.timeframe).coerceAtLeast(0))
         content.addView(TextView(this).apply {
-            text = "Período selecionado (deve ser igual ao da plataforma)"; textSize = 13f; setTextColor(0xFFE5E7EB.toInt()); setPadding(0, 10, 0, 4)
+            text = "Selecione o mesmo período exibido na plataforma."
+            textSize = 12f; setTextColor(0xFF9CA3AF.toInt()); setPadding(0, 0, 0, 8)
         })
         content.addView(timeframe, buttonParams())
-        content.addView(actionButton("SALVAR CALIBRAGEM") {
-            val left = (calibrationBars["left"]!!.progress / 100f).coerceAtMost(0.44f)
-            val top = (calibrationBars["top"]!!.progress / 100f).coerceAtMost(0.44f)
-            val right = (calibrationBars["right"]!!.progress / 100f).coerceAtLeast(0.56f)
-            val bottom = (calibrationBars["bottom"]!!.progress / 100f).coerceAtLeast(0.56f)
-            if (right <= left || bottom <= top) {
-                historyStatus.text = "Calibragem inválida: ajuste as margens."
-            } else {
-                MarketResearchEngine.saveCalibration(this, left, top, right, bottom, timeframe.selectedItem.toString())
-                historyStatus.text = "Calibragem salva. Reinicie a captura para aplicar."
-            }
+        content.addView(actionButton("SALVAR PERÍODO") {
+            val current = MarketResearchEngine.calibration(this)
+            MarketResearchEngine.saveCalibration(this, current.left, current.top, current.right, current.bottom, timeframe.selectedItem.toString())
+            historyStatus.text = "Período salvo. A região do gráfico continua sendo detectada pelo calibrador automático."
+            refreshHistory()
         }, buttonParams())
 
         section(content, "STATUS DA ANÁLISE")
@@ -142,25 +127,6 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun addCalibrationBar(parent: LinearLayout, key: String, label: String, value: Int, min: Int, max: Int) {
-        val caption = TextView(this).apply {
-            text = "$label: $value%"; textSize = 13f; setTextColor(0xFFE5E7EB.toInt())
-        }
-        val bar = SeekBar(this).apply {
-            this.max = max
-            progress = value.coerceIn(min, max)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    caption.text = "$label: $progress%"
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-            })
-        }
-        calibrationBars[key] = bar
-        parent.addView(caption)
-        parent.addView(bar)
-    }
 
     override fun onResume() {
         super.onResume()
