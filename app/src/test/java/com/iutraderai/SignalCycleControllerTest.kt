@@ -22,55 +22,61 @@ class SignalCycleControllerTest {
 
     @Test fun aprovaBotDepoisGeraNovaPrevisaoEExpiraEmTresSegundos() {
         val cycle = SignalCycleController()
+        assertNull(cycle.update(buy, candles(), 1_000L))
+        assertNull(cycle.update(buy, candles(), 1_400L))
+        assertNull(cycle.update(buy, candles(), 1_800L))
+        assertNull(cycle.update(buy, candles(), 2_200L))
         assertEquals(
             SignalCycleController.EventType.CANDIDATE_STARTED,
-            cycle.update(buy, candles(), 1_000L)?.type
+            cycle.update(buy, candles(), 2_600L)?.type
         )
-        assertNull(cycle.update(buy, candles(0.5005), 1_200L))
         assertEquals(
             SignalCycleController.EventType.BOT_APPROVED,
-            cycle.update(buy, candles(0.503), 1_400L)?.type
+            cycle.update(buy, candles(0.505), 2_800L)?.type
         )
-        assertNull(cycle.update(buy, candles(0.504), 2_399L))
-        val published = cycle.update(buy, candles(0.504), 2_400L)
+        assertNull(cycle.update(buy, candles(0.505), 3_799L))
+        val published = cycle.update(buy, candles(0.505), 3_800L)
         assertEquals(SignalCycleController.EventType.SIGNAL_PUBLISHED, published?.type)
         assertEquals(NextMove.SUBIR, published?.prediction?.direction)
-        assertNull(cycle.update(buy, candles(0.504), 5_399L))
+        assertNull(cycle.update(buy, candles(0.505), 6_799L))
         assertEquals(
             SignalCycleController.EventType.SIGNAL_EXPIRED,
-            cycle.update(buy, candles(0.504), 5_400L)?.type
+            cycle.update(buy, candles(0.505), 6_800L)?.type
         )
     }
 
     @Test fun aceitaNoveCandlesDetectadosParaIniciarCiclo() {
         val cycle = SignalCycleController()
+        repeat(4) { i -> assertNull(cycle.update(buy, candles().take(9), 1_000L + i * 400L)) }
         assertEquals(
             SignalCycleController.EventType.CANDIDATE_STARTED,
-            cycle.update(buy, candles().take(9), 1_000L)?.type
+            cycle.update(buy, candles().take(9), 2_600L)?.type
         )
     }
 
     @Test fun esperaNovaPrevisaoSeLeituraAtualAindaNaoTemDirecao() {
         val cycle = SignalCycleController()
-        cycle.update(buy, candles(), 1_000L)
+        repeat(4) { i -> cycle.update(buy, candles(), 1_000L + i * 400L) }
+        cycle.update(buy, candles(), 2_600L)
         val waiting = NextMovePrediction(NextMove.AGUARDAR, 0, emptyList(), "aguardar")
         assertEquals(
             SignalCycleController.EventType.BOT_APPROVED,
-            cycle.update(waiting, candles(0.503), 1_400L)?.type
+            cycle.update(waiting, candles(0.505), 2_800L)?.type
         )
-        assertNull(cycle.update(waiting, candles(0.503), 2_400L))
+        assertNull(cycle.update(waiting, candles(0.505), 3_800L))
         assertEquals(
             SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL,
-            cycle.update(waiting, candles(0.503), 5_400L)?.type
+            cycle.update(waiting, candles(0.505), 6_800L)?.type
         )
     }
 
     @Test fun cancelaCandidatoQueNaoConfirmaDentroDoPrazo() {
         val cycle = SignalCycleController(validationTimeoutMs = 2_000L)
-        cycle.update(buy, candles(), 1_000L)
+        repeat(4) { i -> cycle.update(buy, candles(), 1_000L + i * 400L) }
+        cycle.update(buy, candles(), 2_600L)
         assertEquals(
             SignalCycleController.EventType.CANDIDATE_TIMED_OUT,
-            cycle.update(buy, candles(), 3_000L)?.type
+            cycle.update(buy, candles(), 4_600L)?.type
         )
     }
 }
