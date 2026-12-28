@@ -28,7 +28,9 @@ class SignalCycleController(
         val direction: NextMove,
         val anchor: Double,
         val threshold: Double,
-        val startedAt: Long
+        val startedAt: Long,
+        val anchorRange: Double,
+        var bestPrice: Double
     )
 
     private var candidate: Candidate? = null
@@ -75,6 +77,9 @@ class SignalCycleController(
 
         val price = livePrice ?: candles.last().close
         if (!price.isFinite()) return null
+        val currentRange = candles.takeLast(12)
+            .map { (it.high - it.low).coerceAtLeast(0.0001) }
+            .average().coerceAtLeast(0.0001)
         val active = candidate
         if (active == null) {
             if (now < retryAfter) return null
@@ -93,31 +98,45 @@ class SignalCycleController(
             }
             pendingFrames++
             if (pendingFrames < requiredStableFrames || now - pendingSince < requiredStableMs) return null
-            val avgRange = candles.takeLast(12)
-                .map { (it.high - it.low).coerceAtLeast(0.0001) }
-                .average().coerceAtLeast(0.0001)
-            val threshold = max(avgRange * 0.08, 0.0008)
-            candidate = Candidate(direction, price, threshold, now)
+            val threshold = max(currentRange * 0.08, 0.0008)
+            candidate = Candidate(direction, price, threshold, now, currentRange, price)
             pendingDirection = null
             pendingSince = 0L
             pendingFrames = 0
             return Event(EventType.CANDIDATE_STARTED, direction, price, price, threshold)
         }
 
+        // A escala vertical do gráfico pode mudar automaticamente. Ajustamos
+        // a distância da âncora pela faixa média atual dos candles, para que
+        // zoom/reescala não deixe a linha presa à coordenada antiga da tela.
+        val scaleRatio = (currentRange / active.anchorRange).coerceIn(0.20, 5.0)
+        val mappedAnchor = price - (price - active.anchor) * scaleRatio
+        val directionalMove = when (active.direction) {
+            NextMove.SUBIR -> price - mappedAnchor
+            NextMove.DESCER -> mappedAnchor - price
+            NextMove.AGUARDAR -> Double.NEGATIVE_INFINITY
+        }
+        if (active.direction == NextMove.SUBIR && price > active.bestPrice) active.bestPrice = price
+        if (active.direction == NextMove.DESCER && price < active.bestPrice) active.bestPrice = price
+
         if (now - active.startedAt >= validationTimeoutMs) {
             candidate = null
             retryAfter = now + retryCooldownMs
+            // No encerramento, considera também o deslocamento líquido
+            // favorável menor: não declarar falha só porque não atingiu o
+            // alvo mais exigente durante a janela de 30 segundos.
+            if (directionalMove >= active.threshold * 0.20) {
+                approvedAt = now
+                return Event(EventType.BOT_APPROVED, active.direction, active.anchor, price, active.threshold)
+            }
             return Event(EventType.CANDIDATE_TIMED_OUT, active.direction, active.anchor, price, active.threshold)
         }
 
-        val favorable = when (active.direction) {
-            NextMove.SUBIR -> price >= active.anchor + active.threshold
-            NextMove.DESCER -> price <= active.anchor - active.threshold
-            NextMove.AGUARDAR -> false
-        }
+        val thresholdNow = max(currentRange * 0.08, 0.0008)
+        val favorable = directionalMove >= thresholdNow
         val invalidated = when (active.direction) {
-            NextMove.SUBIR -> price <= active.anchor - active.threshold * 1.25
-            NextMove.DESCER -> price >= active.anchor + active.threshold * 1.25
+            NextMove.SUBIR -> price <= mappedAnchor - thresholdNow * 1.25
+            NextMove.DESCER -> price >= mappedAnchor + thresholdNow * 1.25
             NextMove.AGUARDAR -> true
         }
         if (invalidated) {
@@ -132,6 +151,18 @@ class SignalCycleController(
         // Agora começa uma nova leitura independente para o usuário.
         approvedAt = now
         return Event(EventType.BOT_APPROVED, active.direction, active.anchor, price, active.threshold)
+    }
+
+    /** Coordenada normalizada atual da âncora, recalculada após zoom/escala. */
+    @Synchronized
+    fun markerAnchor(livePrice: Double, candles: List<Candle>): Double? {
+        val active = candidate ?: return null
+        if (!livePrice.isFinite() || candles.isEmpty()) return null
+        val currentRange = candles.takeLast(12)
+            .map { (it.high - it.low).coerceAtLeast(0.0001) }
+            .average().coerceAtLeast(0.0001)
+        val ratio = (currentRange / active.anchorRange).coerceIn(0.20, 5.0)
+        return (livePrice - (livePrice - active.anchor) * ratio).coerceIn(0.0, 1.0)
     }
 
     /** Compatibilidade para chamadas antigas e testes. */
