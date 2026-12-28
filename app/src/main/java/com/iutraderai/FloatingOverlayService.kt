@@ -150,6 +150,20 @@ class FloatingOverlayService : Service() {
         })
 
         content.addView(details)
+        val calibrate = actionButton("CALIBRAR AUTOMATICAMENTE").apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener {
+                val running = getSharedPreferences("capture_runtime", MODE_PRIVATE).getBoolean("running", false)
+                if (!running) {
+                    detailValue.text = "Inicie CAPTURAR TELA antes de calibrar. Mantenha o gráfico aberto."
+                } else {
+                    startService(Intent(this@FloatingOverlayService, ScreenCaptureService::class.java)
+                        .setAction(ScreenCaptureService.ACTION_AUTO_CALIBRATE))
+                    detailValue.text = "Calibragem solicitada. Analisando o próximo quadro capturado do gráfico..."
+                }
+            }
+        }
+        content.addView(calibrate, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(8) })
         val grip = text("━━", 14f, 0xFF8996AB.toInt(), true).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(2), 0, 0)
