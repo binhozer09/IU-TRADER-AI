@@ -61,7 +61,7 @@ object LivePriceLineDetector {
             val span = rowLast[i] - rowFirst[i] + 1
             val count = rowCounts[i]
             val score = count.toDouble() + span * 0.025
-            if (span >= region.width * 0.28 && count >= max(10, (region.width * 0.025).toInt()) && score > bestScore) {
+            if (span >= region.width * 0.28 && count >= kotlin.math.max(10, (region.width * 0.025).toInt()) && score > bestScore) {
                 best = i
                 bestScore = score
             }
