@@ -6,6 +6,7 @@ import kotlin.math.max
 import kotlin.math.abs
 
 /** Candles visuais estimados em coordenadas normalizadas; nunca são cotações oficiais. */
+// Segmentação conservadora: limita a largura dos corpos para separar candles adjacentes.
 object MarketFrameAnalyzer {
     // Classificação por matiz/saturação: tolera tons claros/escuros e paletas
     // verdes, vermelhas, ciano, azuis, laranja e magenta sem depender de RGB exato.
