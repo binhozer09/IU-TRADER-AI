@@ -50,6 +50,54 @@ object MarketFrameAnalyzer {
         }
     }
 
+    /** Localiza a área colorida do gráfico no quadro real; não gera candles artificiais. */
+    fun autoCalibrate(image: Image, context: android.content.Context): String {
+        val plane = image.planes.firstOrNull() ?: return "Calibragem: quadro sem pixels."
+        val buffer = plane.buffer
+        val base = buffer.position()
+        val ps = plane.pixelStride
+        val rs = plane.rowStride
+        val crop = image.cropRect
+        if (ps < 4 || rs <= 0 || crop.width() < 200 || crop.height() < 160)
+            return "Calibragem: resolução insuficiente."
+        val step = max(2, minOf(crop.width(), crop.height()) / 360)
+        val cols = IntArray(crop.width())
+        val rows = IntArray(crop.height())
+        var y = crop.top
+        while (y < crop.bottom) {
+            var x = crop.left
+            while (x < crop.right) {
+                val idx = base + y * rs + x * ps
+                if (idx >= 0 && idx + 2 < buffer.limit()) {
+                    val r = buffer.get(idx).toInt() and 255
+                    val g = buffer.get(idx + 1).toInt() and 255
+                    val b = buffer.get(idx + 2).toInt() and 255
+                    if (candleColor(r, g, b) != 0) { cols[x - crop.left]++; rows[y - crop.top]++ }
+                }
+                x += step
+            }
+            y += step
+        }
+        val sampledRows = (crop.height() + step - 1) / step
+        val sampledCols = (crop.width() + step - 1) / step
+        val activeX = cols.indices.filter { cols[it] >= max(2, sampledRows / 180) }
+        val activeY = rows.indices.filter { rows[it] >= max(2, sampledCols / 180) }
+        if (activeX.size < crop.width() * 0.28 || activeY.size < crop.height() * 0.12)
+            return "Calibragem automática não encontrou o gráfico. Deixe o gráfico aberto e tente novamente."
+        val leftPx = activeX[(activeX.size * 0.03).toInt()].coerceAtLeast((crop.width() * 0.03).toInt())
+        val rightPx = activeX[(activeX.size * 0.97).toInt().coerceAtMost(activeX.lastIndex)].coerceAtMost((crop.width() * 0.97).toInt())
+        val topPx = activeY[(activeY.size * 0.03).toInt()].coerceAtLeast((crop.height() * 0.04).toInt())
+        val bottomPx = activeY[(activeY.size * 0.97).toInt().coerceAtMost(activeY.lastIndex)].coerceAtMost((crop.height() * 0.94).toInt())
+        val left = (leftPx.toFloat() / crop.width()).coerceIn(0.01f, 0.44f)
+        val right = (rightPx.toFloat() / crop.width()).coerceIn(0.56f, 0.99f)
+        val top = (topPx.toFloat() / crop.height()).coerceIn(0.02f, 0.44f)
+        val bottom = (bottomPx.toFloat() / crop.height()).coerceIn(0.56f, 0.96f)
+        if (right <= left || bottom <= top) return "Calibragem automática não conseguiu delimitar a região."
+        val previous = MarketResearchEngine.calibration(context)
+        MarketResearchEngine.saveCalibration(context, left, top, right, bottom, previous.timeframe)
+        return "Calibragem automática concluída. Região detectada: " + leftPx + ".." + rightPx + " × " + topPx + ".." + bottomPx + " px."
+    }
+
     fun inspect(image:Image, context:android.content.Context):FrameInfo? {
         val plane=image.planes.firstOrNull() ?: return null
         val buffer:ByteBuffer=plane.buffer
