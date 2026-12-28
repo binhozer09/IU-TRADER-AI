@@ -100,8 +100,10 @@ object MarketResearchEngine {
         // Reaproveita todo o histórico visível quando a base persistida ainda é curta.
         // Sem isso, uma base antiga com 1–34 candles nunca era reconstruída e o app
         // aguardava um candle por período (até dezenas de minutos) mesmo com o gráfico cheio.
-        val bootstrapVisibleHistory = clean.size >= TechnicalAnalysisEngine.MIN_CANDLES &&
-            history.size < TechnicalAnalysisEngine.MIN_CANDLES - 1
+        // Se o histórico salvo estiver menor que a série já visível no gráfico,
+        // reconstrói a base com candles realmente detectados na tela. Evita esperar
+        // um candle por timeframe quando o app já consegue enxergar vários candles.
+        val bootstrapVisibleHistory = clean.size >= 3 && history.size < clean.size - 1
         if(lastBucket<0L||history.isEmpty()||bootstrapVisibleHistory){
             history.clear();history.addAll(clean.dropLast(1).takeLast(200))
             prefs.edit().putLong("last_bucket",bucket).putString("pending_candle",candleJson(current).toString())
