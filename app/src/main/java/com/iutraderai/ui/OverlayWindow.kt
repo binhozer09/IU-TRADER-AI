@@ -61,6 +61,7 @@ class OverlayWindow(
     private val readingText = TextView(context)
     private val confirmText = TextView(context)
     private val signalText = TextView(context)
+    private val nextMoveText = TextView(context)
     private val statusText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
@@ -150,6 +151,14 @@ class OverlayWindow(
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         signalText.apply { text = "SINAL: AGUARDANDO CONFIRMAÇÃO"; textSize = 17f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD); setPadding(0, dp(8), 0, dp(8)) }
+        nextMoveText.apply {
+            text = "PRÓXIMO MOVIMENTO: AGUARDAR\\nQualidade: aguardando candles"
+            textSize = 15f
+            setTextColor(0xFFFFD54F.toInt())
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setPadding(0, dp(10), 0, dp(10))
+            setBackgroundColor(0x332A3648)
+        }
 
         statusText.setTextColor(0xFFC7D3E8.toInt())
         statusText.textSize = 11.5f
@@ -180,7 +189,7 @@ class OverlayWindow(
         val rowTrend = row("\u2197", trendText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
-        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, signalText, statusText, divider, btnCalibrate))
+        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, signalText, nextMoveText, statusText, divider, btnCalibrate))
         // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
         // tempo real (pedido dele); so somem previa, detalhe e calibrar.
         expandOnlyViews.addAll(listOf(preview, statusText, divider, btnCalibrate))
@@ -389,6 +398,20 @@ class OverlayWindow(
         statusText.text = "Leitura visual: $candleCount candles válidos; " +
             "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +
             "em área ${areaW}x${areaH}."
+    }
+
+    /** Previsão independente do próximo movimento, sem executar ordens. */
+    fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
+        val (label, color) = when (prediction.direction) {
+            com.iutraderai.analysis.NextMove.SUBIR -> "SUBIR" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.NextMove.DESCER -> "DESCER" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.NextMove.AGUARDAR -> "AGUARDAR" to 0xFFFFD54F.toInt()
+        }
+        val reasons = prediction.reasons.joinToString(" • ")
+        nextMoveText.text = "PRÓXIMO MOVIMENTO: $label\\n" +
+            "Qualidade dos sinais: ${prediction.quality}/100 (não é probabilidade)\\n" +
+            prediction.detail + if (reasons.isNotBlank()) "\\n$reasons" else ""
+        nextMoveText.setTextColor(color)
     }
 
     fun setPreview(bitmap: Bitmap) {
