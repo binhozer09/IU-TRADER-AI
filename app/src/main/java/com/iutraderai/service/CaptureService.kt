@@ -482,7 +482,9 @@ class CaptureService : Service() {
                 signalCycle.update(internalMove, nextMove, predictorCandles, now)
             } else null
             val analysisStage = signalCycle.progressMessage(internalMove)
-            mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
+            if (analysisStage != null) {
+                mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
+            }
             signalEvent?.let { event ->
                 val direction = event.direction?.name ?: "—"
                 LogStore.log("sinal", when (event.type) {
