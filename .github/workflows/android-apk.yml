@@ -2,7 +2,7 @@ name: Build IU TRADER AI APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, analisador-expert-1.7]
   workflow_dispatch:
 
 permissions:
