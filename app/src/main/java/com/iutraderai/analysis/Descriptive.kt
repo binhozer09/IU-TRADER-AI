@@ -95,52 +95,98 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
 
 
 /**
- * Identifica oportunidades somente quando tendência, médias, candle e
- * confluência apontam para o mesmo lado. Não é previsão nem garantia.
+ * Motor de sinais por pontuação de confluência.
+ *
+ * Usa somente OHLC extraído dos candles visíveis. Não presume volume,
+ * livro de ofertas ou dados externos que a captura não fornece.
  */
-data class TradeSignalDecision(val signal: TradeSignal, val reason: String)
+data class TradeSignalDecision(
+    val signal: TradeSignal,
+    val reason: String,
+    val confidence: Int = 0
+)
 
-/** Confirmação objetiva do sinal; RSI extremo não bloqueia momentum alinhado. */
 object TradeSignalEngine {
     fun evaluate(candles: List<Candle>, trend: Trend): TradeSignal =
         evaluateDetailed(candles, trend).signal
 
     fun evaluateDetailed(candles: List<Candle>, trend: Trend): TradeSignalDecision {
-        fun wait(reason: String) = TradeSignalDecision(TradeSignal.AGUARDAR, reason)
-        if (candles.size < 10) return wait("aguardando 10 candles válidos")
-        if (trend != Trend.ALTA && trend != Trend.BAIXA) return wait("tendência ainda lateral")
-        val score = Descriptive.score(candles)
-        val strength = Descriptive.strength(score, trend)
-        if (strength != TrendStrength.MODERADA && strength != TrendStrength.FORTE)
-            return wait("tendência ainda sem força suficiente")
+        fun wait(reason: String, confidence: Int = 0) =
+            TradeSignalDecision(TradeSignal.AGUARDAR, reason, confidence)
+
+        if (candles.size < 20) return wait("aguardando histórico maior (20 candles)")
+        if (trend != Trend.ALTA && trend != Trend.BAIXA)
+            return wait("mercado sem direção definida")
+
         val closes = candles.map { it.close }
+        val last = candles.last()
         val emaFast = Indicators.ema(closes, 5) ?: return wait("calculando EMA")
         val emaSlow = Indicators.ema(closes, 10) ?: return wait("calculando EMA")
         val smaFast = Indicators.sma(closes, 5) ?: return wait("calculando SMA")
         val smaSlow = Indicators.sma(closes, 10) ?: return wait("calculando SMA")
         if (Indicators.isConsolidation(candles)) return wait("mercado em consolidação")
+
+        val bullish = trend == Trend.ALTA
         val votes = Descriptive.votes(candles)
-        val last = candles.last()
         val rsi = Indicators.rsi(closes, minOf(14, closes.size - 1).coerceAtLeast(2))
         val macd = Indicators.macd(closes)
-        return when (trend) {
-            Trend.ALTA -> {
-                if (emaFast <= emaSlow || smaFast <= smaSlow) return wait("aguardando alinhamento das médias para COMPRA")
-                if (last.direction != CandleDirection.ALTA) return wait("aguardando candle comprador")
-                if (votes.alta < 3 || votes.alta - votes.baixa < 1) return wait("confluência compradora ainda baixa (${votes.alta} confirmações)")
-                if (rsi != null && rsi < 50.0) return wait("momentum ainda não confirmou COMPRA")
-                if (macd != null && macd.histogram <= 0.0) return wait("aguardando MACD comprador")
-                TradeSignalDecision(TradeSignal.COMPRA, "confirmação compradora alinhada")
-            }
-            Trend.BAIXA -> {
-                if (emaFast >= emaSlow || smaFast >= smaSlow) return wait("aguardando alinhamento das médias para VENDA")
-                if (last.direction != CandleDirection.BAIXA) return wait("aguardando candle vendedor")
-                if (votes.baixa < 3 || votes.baixa - votes.alta < 1) return wait("confluência vendedora ainda baixa (${votes.baixa} confirmações)")
-                if (rsi != null && rsi > 50.0) return wait("momentum ainda não confirmou VENDA")
-                if (macd != null && macd.histogram >= 0.0) return wait("aguardando MACD vendedor")
-                TradeSignalDecision(TradeSignal.VENDA, "confirmação vendedora alinhada")
-            }
-            else -> wait("tendência lateral")
-        }
+        val recent = candles.takeLast(10)
+        val avgRange = recent.map { (it.high - it.low).coerceAtLeast(0.0) }.average()
+        val avgBody = recent.map { abs(it.close - it.open) }.average()
+        val lastRange = (last.high - last.low).coerceAtLeast(0.0000001)
+        val bodyRatio = abs(last.close - last.open) / lastRange
+        val candleAligned = if (bullish) last.close > last.open else last.close < last.open
+        val emaAligned = if (bullish) emaFast > emaSlow else emaFast < emaSlow
+        val smaAligned = if (bullish) smaFast > smaSlow else smaFast < smaSlow
+        val priceAligned = if (bullish) last.close > emaFast else last.close < emaFast
+        val rsiAligned = rsi == null || if (bullish) rsi >= 50.0 else rsi <= 50.0
+        val macdAligned = macd == null || if (bullish) macd.histogram > 0.0 else macd.histogram < 0.0
+        val voteCount = if (bullish) votes.alta else votes.baixa
+        val opposingVotes = if (bullish) votes.baixa else votes.alta
+
+        // Evita perseguir um candle excepcionalmente esticado em relação
+        // ao tamanho recente dos candles, sem bloquear tendências graduais.
+        val extension = if (avgRange > 0.0) abs(last.close - emaFast) / avgRange else 0.0
+        if (extension > 2.8) return wait("preço muito esticado; aguardando correção")
+
+        // Pontuação ponderada: tendência, estrutura, momentum e candle.
+        var points = 0
+        if ((if (bullish) trend == Trend.ALTA else trend == Trend.BAIXA) &&
+            Descriptive.strength(Descriptive.score(candles), trend) != TrendStrength.FRACA) points += 15
+        if (emaAligned) points += 15
+        if (smaAligned) points += 10
+        if (priceAligned) points += 10
+        if (rsiAligned && rsi != null) points += 10
+        if (macdAligned && macd != null) points += 10
+        if (voteCount >= 3 && voteCount > opposingVotes) points += 15
+        if (candleAligned && bodyRatio >= 0.45) points += 10
+        if (avgBody > 0.0 && abs(last.close - last.open) >= avgBody * 0.55) points += 5
+
+        val breakout = Indicators.breakout(candles)
+        val breakoutAligned = breakout?.let {
+            if (bullish) it.contains("acima") else it.contains("abaixo")
+        } ?: false
+        if (breakoutAligned) points += 5
+
+        val details = "pontuação $points/100"
+        if (!emaAligned || !smaAligned)
+            return wait("médias ainda não confirmam a direção ($details)", points)
+        if (!priceAligned)
+            return wait("preço ainda não confirmou a média rápida ($details)", points)
+        if (!candleAligned || bodyRatio < 0.30)
+            return wait("aguardando candle com corpo e direção confirmados ($details)", points)
+        if (!rsiAligned) return wait("RSI ainda contraria o movimento ($details)", points)
+        if (!macdAligned) return wait("MACD ainda contraria o movimento ($details)", points)
+        if (voteCount < 3 || voteCount <= opposingVotes)
+            return wait("confluência insuficiente; há sinais divergentes ($details)", points)
+        if (points < 70) return wait("qualidade da entrada abaixo do mínimo ($details)", points)
+
+        val label = if (bullish) "COMPRA" else "VENDA"
+        val setup = if (breakoutAligned) "rompimento confirmado" else "tendência e momentum alinhados"
+        return TradeSignalDecision(
+            if (bullish) TradeSignal.COMPRA else TradeSignal.VENDA,
+            "$label: $setup ($details)",
+            points
+        )
     }
 }
