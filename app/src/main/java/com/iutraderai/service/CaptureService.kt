@@ -494,6 +494,8 @@ class CaptureService : Service() {
                         "previsão interna não confirmou: direção=${direction} âncora=${event.anchor} preço=${event.price}"
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
                         "previsão interna expirou sem confirmação: direção=${direction} âncora=${event.anchor} preço=${event.price}"
+                    com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
+                        "previsão interna aprovada; iniciando uma nova previsão para o usuário"
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
                         "sinal público por 3 segundos: direção=${direction} âncora=${event.anchor} preçoAtual=${event.price}"
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
@@ -502,10 +504,18 @@ class CaptureService : Service() {
                         "movimento interno confirmou, mas a análise atual não manteve a direção; nenhum sinal publicado"
                 })
                 when (event.type) {
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
+                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT FALHOU\nO preço não confirmou o movimento.") }
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
+                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT FALHOU\nO movimento não confirmou no tempo esperado.") }
+                    com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
+                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\nAgora gerando sua previsão.", 1_000L) }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
                         mainHandler.post { event.prediction?.let { overlay?.setNextMove(it) } }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
                         mainHandler.post { overlay?.clearNextMove() }
+                    com.iutraderai.analysis.SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL ->
+                        mainHandler.post { overlay?.showCycleResult("BOT APROVADO\nSem entrada clara agora. Analisando novamente.", 1_400L) }
                     else -> Unit
                 }
             }
