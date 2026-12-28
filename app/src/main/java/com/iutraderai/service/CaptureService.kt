@@ -33,6 +33,9 @@ import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.Reading
+import com.iutraderai.analysis.NextMove
+import com.iutraderai.analysis.NextMovePrediction
+import com.iutraderai.analysis.NextMovePredictor
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.ReadingStability
 import com.iutraderai.analysis.SceneChangeDetector
@@ -456,6 +459,17 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
+            // Previsão apenas com candles fechados/deduplicados. Se a captura
+            // estiver coberta e retendo uma leitura antiga, não reutiliza palpite vencido.
+            val (predictorCandles, _) = CandleDedup.dedupe(det.candles)
+            val (closedForPrediction, _) = ClosedCandles.split(predictorCandles)
+            val nextMove = if (!heldLastValid && closedForPrediction.size >= 8) {
+                NextMovePredictor.evaluate(closedForPrediction, reading)
+            } else {
+                NextMovePrediction(NextMove.AGUARDAR, 0,
+                    listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando 8 candles fechados"),
+                    "Sem dados atuais suficientes para estimar o próximo movimento.")
+            }
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading
@@ -477,6 +491,7 @@ class CaptureService : Service() {
             if (thumb !== bmp) bmp.recycle()
             mainHandler.post {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
+                overlay?.setNextMove(nextMove)
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
