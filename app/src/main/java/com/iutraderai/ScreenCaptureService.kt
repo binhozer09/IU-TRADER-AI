@@ -146,7 +146,7 @@ class ScreenCaptureService : Service() {
                 val activeCount = Regex("(\\d+) colunas coloridas").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 val region = Regex("área (\\d+)×(\\d+)").find(diagnosticDetail)
                 val analysisFailed = analyzerException != null || info == null || info.confirmation.contains("falha", true) || info.confirmation.contains("inválid", true)
-                if (frameCount % 10L == 0L || analysisFailed || calibrationMessage != null) {
+                if (frameCount % 1L == 0L || analysisFailed || calibrationMessage != null) {
                     DiagnosticEngine.record(this@ScreenCaptureService,
                         if (analysisFailed) "frame_analysis_error" else "frame_analysis",
                         if (analysisFailed) "warning" else "info",
