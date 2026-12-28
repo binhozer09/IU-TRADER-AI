@@ -356,7 +356,7 @@ class OverlayWindow(
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; this.y = 0 }
         try {
             if (marker.parent == null) wm.addView(marker, lp) else wm.updateViewLayout(marker, lp)
             marker.invalidate()
