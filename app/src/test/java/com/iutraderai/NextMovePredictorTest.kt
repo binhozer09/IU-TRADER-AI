@@ -47,6 +47,12 @@ class NextMovePredictorTest {
         assertTrue(result.reasons.any { it.contains("RSI") })
     }
 
+    @Test fun hipoteseSilenciosaPodeComecarComOitoCandlesFechados() {
+        val rising = (0..8).map { 0.30 + it * 0.018 }
+        val result = NextMovePredictor.evaluateForCandidate(candles(rising))
+        assertEquals(NextMove.SUBIR, result.direction)
+    }
+
     @Test fun dadosInsuficientesMantemAguardar() {
         val shortSeries = candles((0..8).map { 0.40 + it * 0.01 })
         val result = NextMovePredictor.evaluate(shortSeries)
