@@ -43,16 +43,15 @@ object MarketFrameAnalyzer {
 
     // Tendência provisória usa apenas a inclinação dos candles visíveis; não libera CALL/PUT.
     private fun previewTrend(candles: List<TechnicalAnalysisEngine.Candle>): String {
-        if(candles.size < 3) return "Em avaliação"
-        val closes = candles.takeLast(10).map { it.close }
-        val split = (closes.size / 2).coerceAtLeast(2)
-        val earlier = closes.take(split).average()
-        val later = closes.drop(split).average()
-        val scale = candles.takeLast(10).map { it.high - it.low }.average().coerceAtLeast(1e-9)
-        val delta = later - earlier
+        if (candles.size < 3) return "Em avaliação"
+        val recent = candles.takeLast(8)
+        val netMove = recent.last().close - recent.first().open
+        val averageRange = recent.map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        val bullish = recent.count { it.bullish }
+        val bearish = recent.size - bullish
         return when {
-            delta > scale * 0.06 -> "Alta (prévia)"
-            delta < -scale * 0.06 -> "Baixa (prévia)"
+            netMove > averageRange * 0.20 && bullish >= bearish -> "Alta (prévia)"
+            netMove < -averageRange * 0.20 && bearish >= bullish -> "Baixa (prévia)"
             else -> "Lateral (prévia)"
         }
     }
