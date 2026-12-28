@@ -142,12 +142,15 @@ object TechnicalAnalysisEngine {
 
         // Mantém confirmação estrita: não emite operação apenas para reduzir AGUARDANDO.
         val signal = when {
-            !consolidation && up == 5 && rsi < 75.0 && macdLine > macdSignal -> "CALL • EXPERIMENTAL"
-            !consolidation && down == 5 && rsi > 25.0 && macdLine < macdSignal -> "PUT • EXPERIMENTAL"
+            !consolidation && up == 5 && rsi < 75.0 && macdLine > macdSignal ->
+                if (c.size < 34) "CALL • PRÉVIA ADAPTATIVA" else "CALL • EXPERIMENTAL"
+            !consolidation && down == 5 && rsi > 25.0 && macdLine < macdSignal ->
+                if (c.size < 34) "PUT • PRÉVIA ADAPTATIVA" else "PUT • EXPERIMENTAL"
             else -> "AGUARDANDO"
         }
         val confirm = when {
             consolidation -> "Consolidação detectada"
+            score == 100 && c.size < 34 -> "Indicadores alinhados • prévia adaptativa"
             score == 100 -> "Indicadores alinhados"
             else -> "Confluência insuficiente ($score/100)"
         }
