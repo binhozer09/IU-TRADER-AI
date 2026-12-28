@@ -50,6 +50,44 @@ object MarketFrameAnalyzer {
         }
     }
 
+
+    /**
+     * Divide blocos largos somente em vales reais da densidade de pixels.
+     * Blocos largos e uniformes (grade, faixa ou fundo) são rejeitados.
+     */
+    internal fun splitColumnRunForCandles(
+        density: IntArray, from: Int, until: Int, maxWidth: Int, threshold: Int
+    ): List<IntRange> {
+        if (from >= until) return emptyList()
+        val result = mutableListOf<IntRange>()
+        fun split(start: Int, end: Int, depth: Int) {
+            val width = end - start
+            if (width <= maxWidth) {
+                if (width >= 2) result.add(start until end)
+                return
+            }
+            if (depth >= 32 || width < 5) return
+            var valley = -1
+            var valleyValue = Int.MAX_VALUE
+            for (i in (start + 2) until (end - 2)) {
+                val leftPeak = (start until i).maxOfOrNull { density[it] } ?: 0
+                val rightPeak = ((i + 1) until end).maxOfOrNull { density[it] } ?: 0
+                val smallerPeak = minOf(leftPeak, rightPeak)
+                val value = density[i]
+                val allowed = max(threshold * 2, (smallerPeak * 0.55f).toInt())
+                if (smallerPeak > 0 && value <= allowed && value < valleyValue) {
+                    valley = i
+                    valleyValue = value
+                }
+            }
+            if (valley < 0) return
+            split(start, valley, depth + 1)
+            split(valley + 1, end, depth + 1)
+        }
+        split(from, until, 0)
+        return result
+    }
+
     /** Localiza a área colorida do gráfico no quadro real; não gera candles artificiais. */
     fun autoCalibrate(image: Image, context: android.content.Context): String {
         val plane = image.planes.firstOrNull() ?: return "Calibragem: quadro sem pixels."
@@ -144,22 +182,28 @@ object MarketFrameAnalyzer {
         if(samples==0)return null
         val threshold=max(1,(rh/stepY)/180)
         val active=BooleanArray(rw){green[it]+red[it]>=threshold}
-        // NÃO unir colunas separadas por 1 pixel: em gráficos reais esse espaço costuma
-        // ser justamente a separação entre candles. Unir esses espaços agrupava vários
-        // candles em um único bloco largo, que depois era descartado por maxWidth.
         val candles=mutableListOf<TechnicalAnalysisEngine.Candle>()
-        var col=0
+        val density=IntArray(rw){green[it]+red[it]}
         val maxWidth=max(18,rw/10)
+        val segments=mutableListOf<IntRange>()
+        var col=0
         while(col<rw){
             if(!active[col]){col++;continue}
-            val from=col;var gc=0;var rc=0;var hi=y1;var lo=y0
-            while(col<rw&&active[col]){
-                gc+=green[col];rc+=red[col];hi=minOf(hi,top[col]);lo=maxOf(lo,bottom[col]);col++
+            val from=col
+            while(col<rw&&active[col])col++
+            segments.addAll(splitColumnRunForCandles(density,from,col,maxWidth,threshold))
+        }
+        for(segment in segments){
+            val from=segment.first
+            val end=segment.last+1
+            var gc=0;var rc=0;var hi=y1;var lo=y0
+            for(cx in from until end){
+                gc+=green[cx];rc+=red[cx];hi=minOf(hi,top[cx]);lo=maxOf(lo,bottom[cx])
             }
-            val width=col-from
-            if(width !in 1..maxWidth || gc+rc<threshold*2 || lo<=hi)continue
+            val width=end-from
+            if(gc+rc<threshold*2 || lo<=hi)continue
             val rows=IntArray(rh)
-            for(cx in from until col){
+            for(cx in from until end){
                 var cy=y0
                 while(cy<y1){
                     val idx=baseOffset+cy*rs+(x0+cx)*ps
