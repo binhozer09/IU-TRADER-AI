@@ -73,6 +73,7 @@ class OverlayWindow(
     @Volatile private var added = false
     @Volatile private var cachedBounds = RectPx(0, 0, 1, 1)
     private var lastBitmap: Bitmap? = null
+    private var signalToken = 0
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -450,16 +451,25 @@ class OverlayWindow(
         }
     }
 
-    /** Exibe a estimativa do próximo movimento calculada com o motor Expert. */
+    /** Mostra somente um sinal já validado; ele nunca fica disponível indefinidamente. */
     fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
+        val token = ++signalToken
         val (label, color) = when (prediction.direction) {
-            com.iutraderai.analysis.NextMove.SUBIR -> "PRÓXIMO MOVIMENTO: SUBIR" to 0xFF4CAF50.toInt()
-            com.iutraderai.analysis.NextMove.DESCER -> "PRÓXIMO MOVIMENTO: DESCER" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.NextMove.SUBIR -> "SINAL: COMPRAR / SUBIR" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.NextMove.DESCER -> "SINAL: VENDER / DESCER" to 0xFFF44336.toInt()
             com.iutraderai.analysis.NextMove.AGUARDAR -> "PRÓXIMO MOVIMENTO: AGUARDAR" to 0xFFFFD54F.toInt()
         }
         nextMoveText.text = label + "\nQualidade dos sinais: ${prediction.quality}/100\n" +
             prediction.reasons.joinToString(" • ") + "\n" + prediction.detail
         nextMoveText.setTextColor(color)
+        root.postDelayed({ if (signalToken == token) clearNextMove() }, 3_000L)
+    }
+
+    /** Limpa o sinal expirado sem alterar a leitura descritiva do gráfico. */
+    fun clearNextMove() {
+        signalToken++
+        nextMoveText.text = "PRÓXIMO MOVIMENTO: AGUARDAR\nAguardando nova validação silenciosa."
+        nextMoveText.setTextColor(0xFFFFD54F.toInt())
     }
 
     fun setPreview(bitmap: Bitmap) {
