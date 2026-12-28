@@ -69,6 +69,7 @@ class OverlayWindow(
     @Volatile private var cachedBounds = RectPx(0, 0, 1, 1)
     private var lastBitmap: Bitmap? = null
     private var signalToken = 0
+    @Volatile private var cycleMessageUntil = 0L
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -332,8 +333,15 @@ class OverlayWindow(
     }
 
     fun setAnalysisProgress(message: String) {
+        if (System.currentTimeMillis() < cycleMessageUntil) return
         nextMoveText.text = message
         nextMoveText.setTextColor(0xFFFFD54F.toInt())
+    }
+
+    fun showCycleResult(message: String, durationMs: Long = 1_400L) {
+        cycleMessageUntil = System.currentTimeMillis() + durationMs
+        nextMoveText.text = message
+        nextMoveText.setTextColor(if (message.contains("FALHOU")) 0xFFF44336.toInt() else 0xFF4CAF50.toInt())
     }
 
     /**
@@ -387,6 +395,7 @@ class OverlayWindow(
             com.iutraderai.analysis.NextMove.DESCER -> "SINAL: VENDER / DESCER" to 0xFFF44336.toInt()
             com.iutraderai.analysis.NextMove.AGUARDAR -> "PRÓXIMO MOVIMENTO: AGUARDAR" to 0xFFFFD54F.toInt()
         }
+        cycleMessageUntil = 0L
         nextMoveText.text = label
         nextMoveText.setTextColor(color)
         root.postDelayed({ if (signalToken == token) clearNextMove() }, 3_000L)
@@ -395,6 +404,7 @@ class OverlayWindow(
     /** Limpa o sinal expirado sem alterar a leitura descritiva do gráfico. */
     fun clearNextMove() {
         signalToken++
+        cycleMessageUntil = 0L
         nextMoveText.text = "ANALISANDO O GRÁFICO\nGerando uma nova previsão interna."
         nextMoveText.setTextColor(0xFFFFD54F.toInt())
     }
