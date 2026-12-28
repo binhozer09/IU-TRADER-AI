@@ -245,7 +245,7 @@ class FloatingOverlayService : Service() {
                 confirmationLine.contains("indisponível", ignoreCase = true) -> "Falha na leitura do quadro"
             confirmationLine.contains("insuficiente", ignoreCase = true) ||
                 confirmationLine.contains("poucos elementos", ignoreCase = true) -> "Leitura insuficiente"
-            confirmationLine.contains("aquecimento", ignoreCase = true) -> "Aquecendo histórico"
+            confirmationLine.contains("aquecimento", ignoreCase = true) -> confirmationLine
             confirmationLine.contains("consolidação", ignoreCase = true) -> "Consolidação"
             confirmationLine.contains("bloqueio", ignoreCase = true) ||
                 confirmationLine.contains("bloqueado", ignoreCase = true) -> "Bloqueio por nível"
