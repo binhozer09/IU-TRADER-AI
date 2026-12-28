@@ -74,7 +74,7 @@ class OverlayWindow(
     private var signalToken = 0
     @Volatile private var cycleMessageUntil = 0L
     private val markerHandler = Handler(Looper.getMainLooper())
-    private var botMarkerView: View? = null
+    private var botMarkerView: BotMarkerView? = null
     @Volatile private var botMarkerBounds: RectPx? = null
     private var botMarkerExpiry: Runnable? = null
 
@@ -316,50 +316,79 @@ class OverlayWindow(
     /** Limites atuais na tela (cache da thread principal). */
     fun boundsOnScreen(): RectPx = cachedBounds
 
-    /** Retângulo do marcador para excluí-lo da leitura dos candles. */
+    /** Retângulo do marcador em coordenadas da tela, para excluir da captura. */
     fun botMarkerBoundsOnScreen(): RectPx? = botMarkerBounds
 
-    /** Desenha a marca no nível de preço normalizado detectado pelo bot. */
-    fun showBotMarker(anchorPrice: Double, chartRegion: RectPx?, durationMs: Long = 30_000L) {
-        if (chartRegion == null || !anchorPrice.isFinite() || chartRegion.height < 2) return
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt().coerceAtLeast(1)
-        val y = chartRegion.bottom - 1 - (anchorPrice.coerceIn(0.0, 1.0) * (chartRegion.height - 1)).toInt()
-        // Linha horizontal roxa atravessando a área útil do gráfico.
-        val markerWidth = (chartRegion.width - dp(16)).coerceAtLeast(dp(24))
-        val markerHeight = dp(3)
-        val marker = botMarkerView ?: View(context).apply {
-            background = GradientDrawable().apply {
-                setColor(0xFFB65CFF.toInt())
-                cornerRadius = markerHeight.toFloat()
-                setStroke(dp(1), 0xFFE0B5FF.toInt())
-            }
-        }.also { botMarkerView = it }
-        val markerParams = WindowManager.LayoutParams(
-            markerWidth, markerHeight,
+    /**
+     * Desenha uma linha roxa em uma camada transparente de tela inteira.
+     * chartRegion vem do bitmap da captura; escalamos para o display real.
+     */
+    fun showBotMarker(
+        anchorPrice: Double,
+        chartRegion: RectPx?,
+        durationMs: Long = 30_000L,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        if (chartRegion == null || !anchorPrice.isFinite() || chartRegion.height < 2 ||
+            captureWidth < 1 || captureHeight < 1) {
+            LogStore.log("marcador", "linha não desenhada: dados inválidos region=$chartRegion price=$anchorPrice captura=${captureWidth}x$captureHeight")
+            return
+        }
+        val dm = context.resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        val sx = screenW.toFloat() / captureWidth.toFloat()
+        val sy = screenH.toFloat() / captureHeight.toFloat()
+        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
+        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
+        val y = ((chartRegion.bottom - 1 - anchorPrice.coerceIn(0.0, 1.0) *
+            (chartRegion.height - 1)) * sy).toInt().coerceIn(0, screenH - 1)
+        val density = dm.density
+        val marker = botMarkerView ?: BotMarkerView(context).also { botMarkerView = it }
+        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = chartRegion.left + dp(8)
-            this.y = (y - markerHeight / 2).coerceAtLeast(chartRegion.top)
-        }
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 }
         try {
-            if (marker.parent == null) wm.addView(marker, markerParams)
-            else wm.updateViewLayout(marker, markerParams)
-            botMarkerBounds = RectPx(markerParams.x, markerParams.y,
-                markerParams.x + markerWidth, markerParams.y + markerHeight)
+            if (marker.parent == null) wm.addView(marker, lp) else wm.updateViewLayout(marker, lp)
+            marker.invalidate()
+            val half = (3f * density).toInt().coerceAtLeast(2)
+            botMarkerBounds = RectPx(left, y - half, right, y + half)
+            LogStore.log("marcador", "LINHA ROXA exibida x=$left..$right y=$y anchor=$anchorPrice captura=${captureWidth}x$captureHeight display=${screenW}x$screenH")
             botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
             val expiry = Runnable { clearBotMarker() }
             botMarkerExpiry = expiry
             markerHandler.postDelayed(expiry, durationMs)
         } catch (t: Throwable) {
-            LogStore.logError("overlay", "não foi possível desenhar marcador do bot no gráfico", t)
+            LogStore.logError("marcador", "falha ao desenhar linha roxa", t)
             clearBotMarker()
+        }
+    }
+
+    private class BotMarkerView(context: Context) : View(context) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB65CFF.toInt()
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            setShadowLayer(5f, 0f, 0f, 0xFF7B2CBF.toInt())
+        }
+        private var x1 = 0f
+        private var x2 = 0f
+        private var lineY = 0f
+        fun setLine(left: Float, y: Float, right: Float, width: Float) {
+            x1 = left; x2 = right; lineY = y; paint.strokeWidth = width
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            canvas.drawLine(x1, lineY, x2, lineY, paint)
         }
     }
 
