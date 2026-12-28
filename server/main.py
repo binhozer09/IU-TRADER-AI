@@ -1,6 +1,12 @@
+import base64
+import json
 import math
 import os
 import time
+import uuid
+from datetime import datetime, timezone
+from urllib.request import Request as UrlRequest, urlopen
+from urllib.error import HTTPError, URLError
 from collections import defaultdict, deque
 from typing import Literal
 
@@ -10,6 +16,8 @@ from pydantic import BaseModel, Field, field_validator
 app = FastAPI(title="IU TRADER AI — Cloud Technical Engine", version="2.0.0")
 WINDOW_SECONDS = 60
 MAX_REQUESTS_PER_WINDOW = int(os.getenv("RATE_LIMIT_PER_MINUTE", "45"))
+_DIAG_MAX_REQUESTS = int(os.getenv("DIAGNOSTICS_RATE_LIMIT_PER_MINUTE", "8"))
+_diag_requests: dict[str, deque[float]] = defaultdict(deque)
 _requests: dict[str, deque[float]] = defaultdict(deque)
 
 
@@ -172,10 +180,99 @@ def analyze_features(data: AnalyzeRequest) -> dict:
     }
 
 
+
+class DiagnosticEvent(BaseModel):
+    eventId: str = Field(min_length=8, max_length=64)
+    timestamp: int = Field(ge=0)
+    stage: str = Field(min_length=1, max_length=40)
+    severity: Literal["info", "warning", "error"]
+    frameWidth: int | None = Field(default=None, ge=0, le=20000)
+    frameHeight: int | None = Field(default=None, ge=0, le=20000)
+    frameCount: int | None = Field(default=None, ge=0)
+    sampledPixels: int | None = Field(default=None, ge=0)
+    candlesFound: int | None = Field(default=None, ge=0, le=1000)
+    activeColumns: int | None = Field(default=None, ge=0, le=20000)
+    regionWidth: int | None = Field(default=None, ge=0, le=20000)
+    regionHeight: int | None = Field(default=None, ge=0, le=20000)
+    elapsedMs: int | None = Field(default=None, ge=0)
+    signal: str | None = Field(default=None, max_length=32)
+    trend: str | None = Field(default=None, max_length=48)
+    confirmation: str | None = Field(default=None, max_length=120)
+    errorType: str | None = Field(default=None, max_length=80)
+    errorCode: str | None = Field(default=None, max_length=80)
+    timeframe: str | None = Field(default=None, max_length=24)
+    calibrationSuccess: bool | None = None
+
+
+class DiagnosticBatch(BaseModel):
+    schema: Literal["iu-trader-diagnostics-v1"] = "iu-trader-diagnostics-v1"
+    appVersion: str = Field(default="unknown", max_length=32)
+    events: list[DiagnosticEvent] = Field(min_length=1, max_length=50)
+
+
+def limit_diagnostics(request: Request) -> None:
+    key = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    bucket = _diag_requests[key]
+    while bucket and now - bucket[0] > WINDOW_SECONDS:
+        bucket.popleft()
+    if len(bucket) >= _DIAG_MAX_REQUESTS:
+        raise HTTPException(status_code=429, detail="Limite temporário de diagnósticos atingido.")
+    bucket.append(now)
+
+
+def store_diagnostics_on_github(batch: DiagnosticBatch) -> str:
+    token = os.getenv("GITHUB_DIAGNOSTICS_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(status_code=503, detail="Armazenamento GitHub ainda não configurado no servidor.")
+    repo = os.getenv("GITHUB_DIAGNOSTICS_REPO", "binhozer09/IU-TRADER-AI").strip()
+    now = datetime.now(timezone.utc)
+    filename = f"diagnostics/inbox/{now:%Y/%m/%d}/{uuid.uuid4().hex}.json"
+    document = {
+        "schema": batch.schema,
+        "receivedAt": now.isoformat(),
+        "appVersion": batch.appVersion,
+        "events": [event.model_dump(exclude_none=True) for event in batch.events],
+    }
+    content = base64.b64encode(json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()).decode()
+    body = json.dumps({
+        "message": f"Add IU TRADER AI diagnostic batch {now:%Y-%m-%d %H:%M UTC}",
+        "content": content,
+    }).encode()
+    request = UrlRequest(
+        f"https://api.github.com/repos/{repo}/contents/{filename}",
+        data=body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "IU-TRADER-AI-Diagnostics",
+        },
+        method="PUT",
+    )
+    try:
+        with urlopen(request, timeout=8) as response:
+            if response.status not in (200, 201):
+                raise HTTPException(status_code=502, detail="GitHub não confirmou o armazenamento.")
+    except HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao gravar diagnóstico no GitHub (HTTP {exc.code}).")
+    except (URLError, TimeoutError):
+        raise HTTPException(status_code=502, detail="GitHub temporariamente indisponível para receber diagnósticos.")
+    return filename
+
+
 @app.get("/health")
 async def health():
     return {"ok": True, "service": "iu-trader-cloud-assist", "mode": "quantitative_no_external_api",
             "externalApiRequired": False}
+
+
+@app.post("/v1/diagnostics")
+async def diagnostics(data: DiagnosticBatch, request: Request):
+    limit_diagnostics(request)
+    stored_path = store_diagnostics_on_github(data)
+    return {"stored": True, "destination": stored_path, "events": len(data.events)}
 
 
 @app.post("/v1/analyze")
