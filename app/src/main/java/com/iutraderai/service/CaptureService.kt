@@ -466,16 +466,20 @@ class CaptureService : Service() {
             // Agora cada quadro novo atualiza OHLC do candle em formação e permite
             // encerrar/ajustar a previsão conforme o preço realmente se movimenta.
             val (predictorCandles, _) = CandleDedup.dedupe(det.candles)
-            val nextMove = if (!heldLastValid && predictorCandles.size >= 8) {
-                NextMovePredictor.evaluate(predictorCandles, reading)
+            val internalMove = if (!heldLastValid && predictorCandles.size >= 9) {
+                NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
-                    listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando 8 candles detectados"),
-                    "Sem dados atuais suficientes para estimar o próximo movimento.")
+                    listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
+                    "A hipótese silenciosa ainda não tem dados suficientes.")
             }
+            // Nova leitura mais exigente no preço atual, antes de publicar.
+            val nextMove = if (!heldLastValid && predictorCandles.size >= 9) {
+                NextMovePredictor.evaluate(predictorCandles, reading)
+            } else internalMove
             if (calibrationDone != null) signalCycle.reset()
-            val signalEvent = if (!heldLastValid && predictorCandles.size >= 10) {
-                signalCycle.update(nextMove, predictorCandles, now)
+            val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
+                signalCycle.update(internalMove, nextMove, predictorCandles, now)
             } else null
             signalEvent?.let { event ->
                 val direction = event.direction?.name ?: "—"
