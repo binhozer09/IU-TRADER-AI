@@ -37,7 +37,7 @@ class TechnicalAnalysisEngineTest {
     @Test fun wideColorRunsSplitOnlyAtDensityValleys() {
         val density = IntArray(50) { i ->
             when (i % 10) {
-                4, 5 -> 1
+                4, 5 -> 2
                 else -> 12
             }
         }
