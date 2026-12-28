@@ -488,6 +488,13 @@ class CaptureService : Service() {
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
                 livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
             } else null
+            if (livePriceLine != null) {
+                signalCycle.markerAnchor(livePriceLine.normalizedPrice, predictorCandles)?.let { mappedAnchor ->
+                    mainHandler.post {
+                        overlay?.updateBotMarker(mappedAnchor, det.chartRegion, w, h)
+                    }
+                }
+            }
             val analysisStage = signalCycle.progressMessage(internalMove, now)
             if (analysisStage != null) {
                 mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
@@ -557,9 +564,8 @@ class CaptureService : Service() {
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
                 }
-                if (heldLastValid) overlay?.setStatus(
-                    "Janela cobrindo o gráfico: mantendo última leitura válida " +
-                    "($displayCandles candles). Mova/minimize a janela para atualizar.")
+                // Não exibe aviso pedindo para mover a janela: a leitura anterior
+                // é mantida silenciosamente quando o overlay cobre parte do gráfico.
                 overlay?.setPreview(thumb)
             }
         } catch (t: Throwable) {
