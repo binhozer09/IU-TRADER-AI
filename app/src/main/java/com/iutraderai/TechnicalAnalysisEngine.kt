@@ -142,17 +142,21 @@ object TechnicalAnalysisEngine {
             else -> "Lateral"
         }
 
-        // Mantém confirmação estrita: não emite operação apenas para reduzir AGUARDANDO.
+        // Em tempo real: com histórico curto, aceita 4/5 confluências como PRÉVIA.
+        // A partir de 34 candles, mantém o critério completo de 5/5.
+        val preview = c.size < 34
         val signal = when {
-            !consolidation && up == 5 && rsi < 75.0 && macdLine > macdSignal ->
-                if (c.size < 34) "CALL • PRÉVIA ADAPTATIVA" else "CALL • EXPERIMENTAL"
-            !consolidation && down == 5 && rsi > 25.0 && macdLine < macdSignal ->
-                if (c.size < 34) "PUT • PRÉVIA ADAPTATIVA" else "PUT • EXPERIMENTAL"
+            !consolidation && (if (preview) up >= 4 else up == 5) &&
+                rsi < 75.0 && macdLine > macdSignal ->
+                if (preview) "CALL • PRÉVIA ADAPTATIVA" else "CALL • EXPERIMENTAL"
+            !consolidation && (if (preview) down >= 4 else down == 5) &&
+                rsi > 25.0 && macdLine < macdSignal ->
+                if (preview) "PUT • PRÉVIA ADAPTATIVA" else "PUT • EXPERIMENTAL"
             else -> "AGUARDANDO"
         }
         val confirm = when {
             consolidation -> "Consolidação detectada"
-            score == 100 && c.size < 34 -> "Indicadores alinhados • prévia adaptativa"
+            preview && score >= 80 -> "Prévia alinhada • $score/100 (em atualização)"
             score == 100 -> "Indicadores alinhados"
             else -> "Confluência insuficiente ($score/100)"
         }
