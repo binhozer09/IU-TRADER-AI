@@ -263,12 +263,14 @@ def store_diagnostics_on_github(batch: DiagnosticBatch) -> str:
 
 
 @app.get("/health")
+@app.get("/api/index/health")
 async def health():
     return {"ok": True, "service": "iu-trader-cloud-assist", "mode": "quantitative_no_external_api",
             "externalApiRequired": False}
 
 
 @app.post("/v1/diagnostics")
+@app.post("/api/index/v1/diagnostics")
 async def diagnostics(data: DiagnosticBatch, request: Request):
     limit_diagnostics(request)
     stored_path = store_diagnostics_on_github(data)
@@ -276,6 +278,7 @@ async def diagnostics(data: DiagnosticBatch, request: Request):
 
 
 @app.post("/v1/analyze")
+@app.post("/api/index/v1/analyze")
 async def analyze(data: AnalyzeRequest, request: Request):
     limit_request(request)
     return analyze_features(data)
