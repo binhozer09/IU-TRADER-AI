@@ -392,7 +392,7 @@ class CaptureService : Service() {
                 LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
             } ?: return
 
-            val exclude = overlay?.let { listOf(it.boundsOnScreen()) } ?: emptyList()
+            val exclude = overlay?.let { ov -> listOfNotNull(ov.boundsOnScreen(), ov.botMarkerBoundsOnScreen()) } ?: emptyList()
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
@@ -504,10 +504,12 @@ class CaptureService : Service() {
                         "movimento interno confirmou, mas a análise atual não manteve a direção; nenhum sinal publicado"
                 })
                 when (event.type) {
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
+                        mainHandler.post { event.anchor?.let { overlay?.showBotMarker(it, det.chartRegion, 30_000L) } }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
-                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT FALHOU\nO preço não confirmou o movimento.") }
+                        mainHandler.post { overlay?.showCycleResult("PREVISÃO NÃO CONFIRMADA\nO preço se moveu contra a hipótese.") }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
-                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT FALHOU\nO movimento não confirmou no tempo esperado.") }
+                        mainHandler.post { overlay?.showCycleResult("TEMPO ENCERRADO\nO movimento não confirmou em 30 segundos.") }
                     com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
                         mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\nAgora gerando sua previsão.", 1_000L) }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
