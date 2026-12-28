@@ -30,6 +30,8 @@ import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.TrendStabilizer
+import com.iutraderai.analysis.TradeSignal
+import com.iutraderai.analysis.TradeSignalEngine
 import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
 import com.iutraderai.ui.OverlayWindow
@@ -88,6 +90,9 @@ class CaptureService : Service() {
     private var frameCount = 0L
     private var lastFrameAt = 0L
     private var lastProcessedAt = 0L
+    private var pendingTradeSignal = TradeSignal.AGUARDAR
+    private var pendingTradeSignalFrames = 0
+    private var confirmedTradeSignal = TradeSignal.AGUARDAR
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
     private var pendingResize: Runnable? = null
@@ -373,6 +378,23 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
+            val candidateSignal = if (!heldLastValid && !reading.provisional)
+                TradeSignalEngine.evaluate(det.candles, reading.trend) else TradeSignal.AGUARDAR
+            if (candidateSignal == TradeSignal.AGUARDAR) {
+                pendingTradeSignal = TradeSignal.AGUARDAR
+                pendingTradeSignalFrames = 0
+                confirmedTradeSignal = TradeSignal.AGUARDAR
+            } else if (candidateSignal == pendingTradeSignal) {
+                pendingTradeSignalFrames++
+                if (pendingTradeSignalFrames >= 3) confirmedTradeSignal = candidateSignal
+            } else {
+                pendingTradeSignal = candidateSignal
+                pendingTradeSignalFrames = 1
+                confirmedTradeSignal = TradeSignal.AGUARDAR
+            }
+            if (confirmedTradeSignal != TradeSignal.AGUARDAR) {
+                LogStore.log("sinal", "sinal confirmado=$confirmedTradeSignal após $pendingTradeSignalFrames quadros consecutivos")
+            }
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading
@@ -395,7 +417,7 @@ class CaptureService : Service() {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes)
+                    reading.strength, reading.confluenceVotes, confirmedTradeSignal)
                 if (heldLastValid) overlay?.setStatus(
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")
