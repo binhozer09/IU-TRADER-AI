@@ -73,18 +73,18 @@ object DiagnosticEngine {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val queue = try { JSONArray(prefs.getString(QUEUE, "[]")) } catch (_: Exception) { JSONArray() }
         val out = StringBuilder()
-        out.append("IU TRADER AI — RELATÓRIO DE LOGS\\n")
-        out.append("Versão: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\\n")
-        out.append("Android: ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append("\\n")
-        out.append("Aparelho: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\\n")
-        out.append("Gerado em: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())).append("\\n")
-        out.append("Eventos armazenados: ").append(queue.length()).append("\\n")
-        out.append("Rede: desativada; logs armazenados somente neste aparelho.\\n")
-        out.append("==================================================\\n")
+        out.append("IU TRADER AI — RELATÓRIO DE LOGS\n")
+        out.append("Versão: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
+        out.append("Android: ").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append("\n")
+        out.append("Aparelho: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
+        out.append("Gerado em: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())).append("\n")
+        out.append("Eventos armazenados: ").append(queue.length()).append("\n")
+        out.append("Rede: desativada; logs armazenados somente neste aparelho.\n")
+        out.append("==================================================\n")
         val formatter = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
         for (i in 0 until queue.length()) {
             val e = queue.optJSONObject(i) ?: continue
-            out.append("\\n[").append(formatter.format(java.util.Date(e.optLong("timestamp"))).append("] ")
+            out.append("\n[").append(formatter.format(java.util.Date(e.optLong("timestamp")))).append("] ")
             out.append(e.optString("severity", "info").uppercase(java.util.Locale.ROOT))
                 .append(" | ").append(e.optString("stage", "evento"))
             val fields = listOf(
@@ -98,9 +98,9 @@ object DiagnosticEngine {
             for ((key, label) in fields) if (e.has(key)) {
                 out.append(" | ").append(label).append("=").append(e.opt(key))
             }
-            out.append("\\n")
+            out.append("\n")
         }
-        if (queue.length() == 0) out.append("\\nNenhum evento registrado ainda.\\n")
+        if (queue.length() == 0) out.append("\nNenhum evento registrado ainda.\n")
         return out.toString()
     }
 
