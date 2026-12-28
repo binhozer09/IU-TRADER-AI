@@ -505,7 +505,7 @@ class CaptureService : Service() {
                 })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
-                        mainHandler.post { event.anchor?.let { overlay?.showBotMarker(it, det.chartRegion, 30_000L) } }
+                        mainHandler.post { event.anchor?.let { overlay?.showBotMarker(it, det.chartRegion, 30_000L, w, h) } }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
                         mainHandler.post { overlay?.showCycleResult("PREVISÃO NÃO CONFIRMADA\nO preço se moveu contra a hipótese.") }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
