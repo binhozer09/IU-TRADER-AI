@@ -64,11 +64,11 @@ object MarketFrameAnalyzer {
         val left = (calibration.left * 0.5f).coerceAtLeast(0.01f)
         val right = (1f - (1f - calibration.right) * 0.5f).coerceAtMost(0.99f)
         val topMargin = (calibration.top * 0.5f).coerceAtLeast(0.02f)
-        val bottom = (calibration.bottom + (1f - calibration.bottom) * 0.5f).coerceAtMost(0.96f)
+        val bottomMargin = (calibration.bottom + (1f - calibration.bottom) * 0.5f).coerceAtMost(0.96f)
         val x0=(crop.left+crop.width()*left).toInt().coerceIn(crop.left,crop.right-1)
         val x1=(crop.left+crop.width()*right).toInt().coerceIn(x0+1,crop.right)
         val y0=(crop.top+crop.height()*topMargin).toInt().coerceIn(crop.top,crop.bottom-1)
-        val y1=(crop.top+crop.height()*bottom).toInt().coerceIn(y0+1,crop.bottom)
+        val y1=(crop.top+crop.height()*bottomMargin).toInt().coerceIn(y0+1,crop.bottom)
         val rw=x1-x0; val rh=y1-y0
         if(rw<120 || rh<100) return FrameInfo(image.width,image.height,0,0,"AGUARDANDO",
             "Em avaliação","Calibragem inválida","A área calibrada ficou pequena. Ajuste as margens e salve novamente.")
