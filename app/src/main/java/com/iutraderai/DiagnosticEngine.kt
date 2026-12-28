@@ -1,14 +1,9 @@
 package com.iutraderai
 
 import android.content.Context
-import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Background diagnostics. Only bounded technical counters/status values are sent.
@@ -18,17 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 object DiagnosticEngine {
     private const val PREFS = "iu_diagnostics"
     private const val QUEUE = "pending_events"
-    private const val LAST_FLUSH = "last_flush_elapsed"
     private const val MAX_QUEUE = 120
-    private const val BATCH_SIZE = 20
-    private const val FLUSH_INTERVAL_MS = 30_000L
-    private const val CONNECT_TIMEOUT_MS = 4_000
-    private const val READ_TIMEOUT_MS = 5_000
 
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "IUTraderDiagnostics").apply { isDaemon = true }
     }
-    private val sending = AtomicBoolean(false)
     private val lock = Any()
 
     fun record(
@@ -82,71 +69,10 @@ object DiagnosticEngine {
             queue.put(event)
             while (queue.length() > MAX_QUEUE) queue.remove(0)
             prefs.edit().putString(QUEUE, queue.toString()).apply()
-            val last = prefs.getLong(LAST_FLUSH, 0L)
-            if (forceFlush || queue.length() >= BATCH_SIZE ||
-                (queue.length() > 0 && SystemClock.elapsedRealtime() - last >= FLUSH_INTERVAL_MS)) {
-                flush(app)
-            }
         }
     }
 
-    fun flush(context: Context) {
-        val app = context.applicationContext
-        if (!sending.compareAndSet(false, true)) return
-        val snapshot: JSONArray
-        synchronized(lock) {
-            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            snapshot = try { JSONArray(prefs.getString(QUEUE, "[]")) } catch (_: Exception) { JSONArray() }
-            if (snapshot.length() == 0) {
-                sending.set(false)
-                return
-            }
-            prefs.edit().putLong(LAST_FLUSH, SystemClock.elapsedRealtime()).apply()
-        }
-        executor.execute {
-            var connection: HttpURLConnection? = null
-            try {
-                val endpoint = BuildConfig.CLOUD_API_URL.trim()
-                    .removeSuffix("/").let {
-                        if (it.endsWith("/analyze")) it.removeSuffix("/analyze") + "/diagnostics"
-                        else it.substringBeforeLast("/") + "/diagnostics"
-                    }
-                if (!endpoint.startsWith("https://")) return@execute
-                val payload = JSONObject().apply {
-                    put("schema", "iu-trader-diagnostics-v1")
-                    put("appVersion", BuildConfig.VERSION_NAME)
-                    put("events", snapshot)
-                }
-                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("Accept", "application/json")
-                }
-                connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(payload.toString()) }
-                if (connection.responseCode in 200..299) {
-                    synchronized(lock) {
-                        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                        val current = try { JSONArray(prefs.getString(QUEUE, "[]")) } catch (_: Exception) { JSONArray() }
-                        val sentIds = (0 until snapshot.length()).mapNotNull {
-                            snapshot.optJSONObject(it)?.optString("eventId")
-                        }.toSet()
-                        val remaining = JSONArray()
-                        for (i in 0 until current.length()) {
-                            val item = current.optJSONObject(i) ?: continue
-                            if (item.optString("eventId") !in sentIds) remaining.put(item)
-                        }
-                        prefs.edit().putString(QUEUE, remaining.toString()).apply()
-                    }
-                }
-            } catch (_: Exception) {
-                // Keep events locally and retry on a later capture event.
-            } finally {
-                connection?.disconnect()
-                sending.set(false)
-            }
-        }
-    }
+    // Registros técnicos permanecem no aparelho; nenhum dado é transmitido.
+    fun flush(context: Context) = Unit
+
 }
