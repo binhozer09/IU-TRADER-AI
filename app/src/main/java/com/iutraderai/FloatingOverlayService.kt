@@ -41,13 +41,6 @@ class FloatingOverlayService : Service() {
             if (intent?.action == ScreenCaptureService.ACTION_CAPTURE_STOPPED) {
                 previewImage.setImageDrawable(null)
                 captureDot.background = rounded(0xFF778196.toInt(), 0, 0, 20)
-            } else if (intent?.action == CloudAssistEngine.ACTION_CLOUD_STATUS) {
-                // A validação remota é auxiliar: nunca substitui a confirmação da
-                // análise visual local nem transforma HTTP 404 em falha de leitura.
-                val status = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_STATUS).orEmpty()
-                val note = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_NOTE).orEmpty()
-                confirmationValue.contentDescription = listOf(status, note)
-                    .filter { it.isNotBlank() }.joinToString(" • ")
             } else {
                 updateAnalysis(intent)
                 val bytes = intent?.getByteArrayExtra(ScreenCaptureService.EXTRA_PREVIEW_JPEG)
@@ -184,7 +177,6 @@ class FloatingOverlayService : Service() {
         windowManager.addView(content, params)
 
         val filter = IntentFilter(ScreenCaptureService.ACTION_FRAME_STATUS).apply {
-            addAction(CloudAssistEngine.ACTION_CLOUD_STATUS)
             addAction(ScreenCaptureService.ACTION_CAPTURE_STOPPED)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -201,8 +193,6 @@ class FloatingOverlayService : Service() {
             }
             updateAnalysis(restored)
         }
-        confirmationValue.text = getSharedPreferences("cloud_assist", MODE_PRIVATE)
-            .getString("status", CloudAssistEngine.status(this)) ?: CloudAssistEngine.status(this)
     }
 
     private fun addInfoRow(parent: LinearLayout, icon: String, label: String, value: TextView, iconColor: Int) {
