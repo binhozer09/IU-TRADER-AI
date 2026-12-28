@@ -12,7 +12,7 @@ class SignalCycleController(
 ) {
     enum class EventType {
         CANDIDATE_STARTED, CANDIDATE_MISSED, CANDIDATE_TIMED_OUT,
-        SIGNAL_PUBLISHED, SIGNAL_EXPIRED, VALIDATED_WITHOUT_SIGNAL
+        BOT_APPROVED, SIGNAL_PUBLISHED, SIGNAL_EXPIRED, VALIDATED_WITHOUT_SIGNAL
     }
 
     data class Event(
@@ -33,6 +33,9 @@ class SignalCycleController(
 
     private var candidate: Candidate? = null
     private var publicUntil = 0L
+    private var approvedAt = 0L
+    private val userForecastWaitMs = 4_000L
+    private val approvedDisplayMs = 1_000L
 
     @Synchronized
     fun update(
@@ -45,6 +48,20 @@ class SignalCycleController(
             if (now < publicUntil) return null
             publicUntil = 0L
             return Event(EventType.SIGNAL_EXPIRED)
+        }
+        if (approvedAt > 0L) {
+            val elapsed = now - approvedAt
+            if (elapsed < approvedDisplayMs) return null
+            if (currentPrediction.direction != NextMove.AGUARDAR) {
+                approvedAt = 0L
+                publicUntil = now + publicSignalDurationMs
+                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, prediction = currentPrediction)
+            }
+            if (elapsed >= userForecastWaitMs) {
+                approvedAt = 0L
+                return Event(EventType.VALIDATED_WITHOUT_SIGNAL)
+            }
+            return null
         }
         if (candles.size < 9) return null
 
@@ -83,12 +100,10 @@ class SignalCycleController(
         if (!favorable) return null
 
         candidate = null
-        // A leitura atual precisa continuar confirmando a direção original.
-        if (currentPrediction.direction != active.direction) {
-            return Event(EventType.VALIDATED_WITHOUT_SIGNAL, active.direction, active.anchor, price, active.threshold)
-        }
-        publicUntil = now + publicSignalDurationMs
-        return Event(EventType.SIGNAL_PUBLISHED, active.direction, active.anchor, price, active.threshold, currentPrediction)
+        // A hipótese interna foi validada pelo movimento observado.
+        // Agora começa uma nova leitura independente para o usuário.
+        approvedAt = now
+        return Event(EventType.BOT_APPROVED, active.direction, active.anchor, price, active.threshold)
     }
 
     /** Compatibilidade para chamadas antigas e testes. */
@@ -100,9 +115,10 @@ class SignalCycleController(
     @Synchronized
     fun progressMessage(internalPrediction: NextMovePrediction): String? {
         val active = candidate
+        if (approvedAt > 0L) return "PREVISÃO DO BOT APROVADA\nGerando uma nova previsão para você."
         if (active != null) {
             val label = if (active.direction == NextMove.SUBIR) "SUBIDA" else "DESCIDA"
-            return "PONTO DE ENTRADA MARCADO\nVerificando se o preço confirma a $label."
+            return "PREVISÃO DO BOT MARCADA\nVerificando se o preço confirma a $label."
         }
         if (publicUntil > 0L) return null // Não sobrescreve o sinal público durante seus 3 segundos.
         return when (internalPrediction.direction) {
@@ -116,5 +132,6 @@ class SignalCycleController(
     fun reset() {
         candidate = null
         publicUntil = 0L
+        approvedAt = 0L
     }
 }
