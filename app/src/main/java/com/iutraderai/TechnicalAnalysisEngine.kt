@@ -7,7 +7,8 @@ import kotlin.math.abs
 import kotlin.math.max
 
 object TechnicalAnalysisEngine {
-    const val MIN_CANDLES = 15
+    const val MIN_CANDLES = 5
+    const val BACKTEST_MIN_CANDLES = 35
     data class Candle(val open: Double, val high: Double, val low: Double, val close: Double,
         val bullish: Boolean, val body: Double, val upperWick: Double, val lowerWick: Double)
     data class Result(val signal: String, val trend: String, val confirmation: String,
@@ -64,19 +65,20 @@ object TechnicalAnalysisEngine {
                 50.0,0.0,0.0,0.0,false,"Indefinida",emptyList(),0)
 
         val closes = c.map { it.close }
-        val rsi = wilderRsi(closes)
-        // Nos primeiros candles usa períodos proporcionais ao histórico disponível.
-        // Ao atingir 34 candles, volta automaticamente aos períodos clássicos 12/26/9.
-        val fastPeriod = minOf(12, maxOf(5, (closes.size + 2) / 3))
-        val slowPeriod = minOf(26, maxOf(fastPeriod + 3, closes.size - 5))
+        val rsiPeriod = minOf(14, closes.size - 1).coerceAtLeast(2)
+        val rsi = wilderRsi(closes, rsiPeriod)
+        // A análise começa com 5 candles usando períodos curtos e identificados como prévia.
+        // Com 34 candles, todos os períodos retornam aos parâmetros clássicos 12/26/9.
+        val fastPeriod = minOf(12, maxOf(2, (closes.size + 2) / 3))
+        val slowPeriod = minOf(26, maxOf(fastPeriod + 1, closes.size - 8))
         val eFast = ema(closes, fastPeriod)
         val eSlow = ema(closes, slowPeriod)
         val macdSeries = eFast.zip(eSlow).map { it.first - it.second }.filter { it.isFinite() }
         val macdLine = macdSeries.lastOrNull() ?: 0.0
-        val signalPeriod = minOf(9, macdSeries.size).coerceAtLeast(2)
+        val signalPeriod = if (macdSeries.size >= 9) 9 else maxOf(2, macdSeries.size - 1)
         val macdSignal = ema(macdSeries, signalPeriod).lastOrNull() ?: macdLine
-        val shortPeriod = minOf(9, maxOf(5, closes.size / 2))
-        val longPeriod = minOf(21, maxOf(shortPeriod + 2, closes.size - 2))
+        val shortPeriod = minOf(9, maxOf(2, closes.size / 2))
+        val longPeriod = minOf(21, maxOf(shortPeriod + 1, closes.size - 1))
         val sma9 = closes.takeLast(shortPeriod).average()
         val sma21 = closes.takeLast(longPeriod).average()
         val ema9 = ema(closes, shortPeriod).lastOrNull() ?: sma9
@@ -155,7 +157,7 @@ object TechnicalAnalysisEngine {
             else -> "Confluência insuficiente ($score/100)"
         }
         val periodsNote = if (c.size < 34)
-            "Períodos adaptativos: EMA $fastPeriod/$slowPeriod, sinal $signalPeriod; aquecimento até 34 candles"
+            "Prévia adaptativa: RSI $rsiPeriod, EMA $fastPeriod/$slowPeriod, sinal $signalPeriod; parâmetros clássicos em 34 candles"
         else "Períodos clássicos: EMA 12/26, sinal 9"
         val detail = ("RSI Wilder %.1f • MACD %.5f • SMA9 %.5f • SMA21 %.5f • " +
             "EMA9 %.5f • EMA21 %.5f • ATR visual %.5f • %s • %s • %s • %s").format(
