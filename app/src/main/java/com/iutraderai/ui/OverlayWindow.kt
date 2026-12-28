@@ -154,7 +154,7 @@ class OverlayWindow(
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         nextMoveText.apply {
-            text = "PRÓXIMO MOVIMENTO: AGUARDAR\nQualidade: aguardando candles"
+            text = "ANALISANDO O GRÁFICO\nValidação silenciosa em andamento. O sinal aparece após nova confirmação."
             textSize = 15f
             setTextColor(0xFFFFD54F.toInt())
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
