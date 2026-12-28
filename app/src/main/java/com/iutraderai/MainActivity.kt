@@ -2,6 +2,8 @@ package com.iutraderai
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -14,11 +16,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private val captureRequest = 4102
     private lateinit var permissionStatus: TextView
     private lateinit var historyStatus: TextView
+    private lateinit var logsButton: Button
+    private var generatedLogs: String? = null
     private var waitingForOverlayPermission = false
     private var pendingFullSession = false
     private var capturePermissionPending = false
@@ -26,6 +31,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticEngine.record(this, "app_opened", timeframe = MarketResearchEngine.calibration(this).timeframe)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 30, 24, 30)
@@ -53,11 +59,15 @@ class MainActivity : Activity() {
             pendingFullSession = false
             waitingForOverlayPermission = false
             capturePermissionPending = false
+            DiagnosticEngine.record(this, "stop_all_requested")
             stopService(Intent(this, ScreenCaptureService::class.java))
             stopService(Intent(this, FloatingOverlayService::class.java))
             permissionStatus.text = "Tudo parado. Toque em Iniciar janela flutuante para começar novamente."
             refreshHistory()
         }, buttonParams())
+
+        logsButton = actionButton("GERAR LOGS") { handleLogsButton() }
+        content.addView(logsButton, buttonParams())
 
         section(content, "PERÍODO DO GRÁFICO")
         val saved = MarketResearchEngine.calibration(this)
@@ -71,6 +81,7 @@ class MainActivity : Activity() {
         content.addView(timeframe, buttonParams())
         content.addView(actionButton("SALVAR PERÍODO") {
             val current = MarketResearchEngine.calibration(this)
+            DiagnosticEngine.record(this, "timeframe_save_requested", timeframe = timeframe.selectedItem.toString())
             MarketResearchEngine.saveCalibration(this, current.left, current.top, current.right, current.bottom, timeframe.selectedItem.toString())
             historyStatus.text = "Período salvo. A região do gráfico continua sendo detectada pelo calibrador automático."
             refreshHistory()
@@ -102,6 +113,22 @@ class MainActivity : Activity() {
         refreshHistory()
     }
 
+    private fun handleLogsButton() {
+        if (generatedLogs == null) {
+            DiagnosticEngine.record(this, "logs_generated", confirmation = "Relatório local preparado")
+            generatedLogs = DiagnosticEngine.generateReport(this)
+            logsButton.text = "COPIAR LOGS"
+            Toast.makeText(this, "Logs gerados. Toque novamente para copiar.", Toast.LENGTH_SHORT).show()
+        } else {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("IU TRADER AI — Logs", generatedLogs))
+            DiagnosticEngine.record(this, "logs_copied", confirmation = "Relatório copiado para a área de transferência")
+            generatedLogs = null
+            logsButton.text = "GERAR LOGS"
+            Toast.makeText(this, "Logs copiados. Você já pode gerar novamente.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun startFullSession() {
         if (!Settings.canDrawOverlays(this)) {
             pendingFullSession = true
@@ -110,10 +137,12 @@ class MainActivity : Activity() {
             return
         }
         startService(Intent(this, FloatingOverlayService::class.java))
+        DiagnosticEngine.record(this, "floating_window_started")
         permissionStatus.text = "Janela flutuante iniciada. Para analisar o gráfico, toque separadamente em CAPTURAR TELA."
     }
 
     private fun requestScreenCapture() {
+        DiagnosticEngine.record(this, "capture_permission_requested")
         if (capturePermissionPending) return
         capturePermissionPending = true
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -180,6 +209,7 @@ class MainActivity : Activity() {
         if (requestCode == captureRequest) {
             capturePermissionPending = false
             if (resultCode == RESULT_OK && data != null) {
+                DiagnosticEngine.record(this, "capture_permission_granted")
                 val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
                     putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
@@ -187,6 +217,7 @@ class MainActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
                 permissionStatus.text = "Captura iniciada manualmente. Leitura e análise em andamento."
             } else {
+                DiagnosticEngine.record(this, "capture_permission_denied", "warning")
                 permissionStatus.text = "Captura cancelada. A janela flutuante continua independente."
             }
         }
