@@ -56,6 +56,7 @@ class FloatingOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        DiagnosticEngine.record(this, "floating_overlay_service_started")
         if (panel == null) showPanel()
         return START_NOT_STICKY
     }
@@ -150,6 +151,7 @@ class FloatingOverlayService : Service() {
                 if (!running) {
                     detailValue.text = "Inicie CAPTURAR TELA antes de calibrar. Mantenha o gráfico aberto."
                 } else {
+                    DiagnosticEngine.record(this@FloatingOverlayService, "auto_calibration_requested")
                     startService(Intent(this@FloatingOverlayService, ScreenCaptureService::class.java)
                         .setAction(ScreenCaptureService.ACTION_AUTO_CALIBRATE))
                     detailValue.text = "Calibragem solicitada. Analisando o próximo quadro capturado do gráfico..."
@@ -288,6 +290,7 @@ class FloatingOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        DiagnosticEngine.record(this, "floating_overlay_service_stopped")
         if (receiverRegistered) unregisterReceiver(frameReceiver)
         panel?.let { if (::windowManager.isInitialized) windowManager.removeView(it) }
         panel = null
