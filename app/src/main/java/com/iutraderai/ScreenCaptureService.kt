@@ -38,9 +38,11 @@ class ScreenCaptureService : Service() {
     private var worker: HandlerThread? = null
     private var workerHandler: Handler? = null
     private var frameCount = 0L
-    private var lastBroadcastAt = 0L
     private var lastAnalysisAt = 0L
-    private val analysisIntervalMs = 850L
+    private var lastPreviewAt = 0L
+    // Reanalisa cada novo quadro em aproximadamente 2,5 atualizações por segundo.
+    private val analysisIntervalMs = 400L
+    private val previewIntervalMs = 900L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotificationChannel()
@@ -100,8 +102,7 @@ class ScreenCaptureService : Service() {
                 }
                 frameCount++
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (now - lastBroadcastAt >= 700) {
-                    lastBroadcastAt = now
+                run {
                     val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
                     val signal = info?.signal ?: "AGUARDANDO"
                     val trend = info?.trend ?: "Em avaliação"
@@ -118,7 +119,10 @@ class ScreenCaptureService : Service() {
                     update.putExtra(EXTRA_CONFIRMATION, confirmation)
                     update.putExtra(EXTRA_DETAIL, detail)
                     update.putExtra(EXTRA_FRAME_COUNT, frameCount)
-                    createPreviewJpeg(image)?.let { update.putExtra(EXTRA_PREVIEW_JPEG, it) }
+                    if (now - lastPreviewAt >= previewIntervalMs) {
+                        lastPreviewAt = now
+                        createPreviewJpeg(image)?.let { update.putExtra(EXTRA_PREVIEW_JPEG, it) }
+                    }
                     getSharedPreferences("latest_frame_status", MODE_PRIVATE).edit()
                         .putString(EXTRA_FRAME_STATUS,status).putString(EXTRA_SIGNAL,signal)
                         .putString(EXTRA_TREND,trend).putString(EXTRA_CONFIRMATION,confirmation)
