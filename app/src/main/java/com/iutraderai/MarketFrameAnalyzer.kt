@@ -107,7 +107,7 @@ object MarketFrameAnalyzer {
     fun autoCalibrate(image: Image, context: android.content.Context): String {
         val plane = image.planes.firstOrNull() ?: return "Calibragem: quadro sem pixels."
         val buffer = plane.buffer
-        val base = buffer.position()
+        val base = 0 // Índices absolutos do plano começam no primeiro byte, independentemente da posição do cursor.
         val ps = plane.pixelStride
         val rs = plane.rowStride
         val crop = image.cropRect
@@ -154,11 +154,16 @@ object MarketFrameAnalyzer {
     fun inspect(image:Image, context:android.content.Context):FrameInfo? {
         val plane=image.planes.firstOrNull() ?: return null
         val buffer:ByteBuffer=plane.buffer
-        val baseOffset=buffer.position()
+        val baseOffset=0 // get(index) usa coordenadas absolutas do plano.
         val ps=plane.pixelStride
         val rs=plane.rowStride
-        if(ps<4 || rs<=0 || image.width<=0 || image.height<=0) return null
+        if(ps<4 || rs < image.width * ps || image.width<=0 || image.height<=0) return FrameInfo(
+            image.width,image.height,0,0,"AGUARDANDO","Em avaliação","Quadro incompatível",
+            "O formato do buffer recebido não corresponde ao quadro RGBA esperado. Reinicie a captura de tela.")
         val crop=image.cropRect
+        if(crop.left<0 || crop.top<0 || crop.right>image.width || crop.bottom>image.height ||
+            crop.width()<=0 || crop.height()<=0) return FrameInfo(image.width,image.height,0,0,
+            "AGUARDANDO","Em avaliação","Área de captura inválida","O recorte recebido está fora dos limites do quadro. Faça a calibragem automática novamente.")
         val calibration=MarketResearchEngine.calibration(context)
         // A calibração passa a ser uma referência, não uma janela rígida:
         // expande automaticamente a busca para recuperar candles cortados nas margens.
