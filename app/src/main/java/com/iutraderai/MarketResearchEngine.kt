@@ -186,6 +186,8 @@ object MarketResearchEngine {
             val outcome=o.optString("outcome");val signal=o.optString("signal")
             if(outcome!="ACERTO"&&outcome!="ERRO")continue
             if(!signal.startsWith("CALL")&&!signal.startsWith("PUT"))continue
+            // Sinais de prévia com períodos curtos não entram no treinamento rotulado.
+            if(signal.contains("PRÉVIA", ignoreCase = true))continue
             latestLabel=maxOf(latestLabel,o.optLong("labeledAt"))
             val x=doubleArrayOf(if(signal.startsWith("CALL"))1.0 else -1.0,
                 ((o.optDouble("rsi",50.0)-50.0)/50.0).coerceIn(-1.0,1.0),
