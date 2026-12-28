@@ -103,6 +103,9 @@ object TradeSignalEngine {
         if (candles.size < 5 || (trend != Trend.ALTA && trend != Trend.BAIXA)) {
             return TradeSignal.AGUARDAR
         }
+        val score = Descriptive.score(candles)
+        val strength = Descriptive.strength(score, trend)
+        if (strength != TrendStrength.MODERADA && strength != TrendStrength.FORTE) return TradeSignal.AGUARDAR
         val closes = candles.map { it.close }
         val emaFast = Indicators.ema(closes, 5) ?: return TradeSignal.AGUARDAR
         val emaSlow = Indicators.ema(closes, 10) ?: return TradeSignal.AGUARDAR
