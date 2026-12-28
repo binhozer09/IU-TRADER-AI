@@ -195,7 +195,7 @@ object MarketFrameAnalyzer {
         if(rolling.size<TechnicalAnalysisEngine.MIN_CANDLES)return FrameInfo(image.width,image.height,
             samples,(lum/samples).toInt(),"AGUARDANDO",previewTrend(rolling),
             "Aquecimento do histórico: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES}",
-            "Tendência provisória calculada com candles visíveis. Indicadores completos aguardam ${TechnicalAnalysisEngine.MIN_CANDLES} candles; sinal operacional permanece bloqueado.")
+            "Tendência provisória calculada com candles visíveis. Indicadores completos aguardam ${TechnicalAnalysisEngine.MIN_CANDLES} candles; sinal operacional permanece bloqueado. Leitura visual: ${candles.size} candles válidos; ${active.count { it }} colunas coloridas em área ${rw}×${rh}.")
         val base=TechnicalAnalysisEngine.analyze(rolling.takeLast(200))
         val levels=MarketResearchEngine.applyLevelFilter(rolling,base)
         val final=MarketResearchEngine.applyAdaptiveFilter(context,levels)
