@@ -42,6 +42,7 @@ class ScreenCaptureService : Service() {
     private var lastAnalysisAt = 0L
     private var lastPreviewAt = 0L
     private var autoCalibrationRequested = false
+    private var lastFrameReceivedAt = 0L
     // Reanalisa cada novo quadro em aproximadamente 2,5 atualizações por segundo.
     private val analysisIntervalMs = 400L
     private val previewIntervalMs = 900L
@@ -72,6 +73,7 @@ class ScreenCaptureService : Service() {
     private fun startCapture(resultCode: Int, data: Intent) {
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
+        DiagnosticEngine.record(this, "capture_started", timeframe = MarketResearchEngine.calibration(this).timeframe, forceFlush = true)
         worker = HandlerThread("IUTraderFrameReader").also { it.start() }
         workerHandler = Handler(worker!!.looper)
 
@@ -90,6 +92,8 @@ class ScreenCaptureService : Service() {
         imageReader?.setOnImageAvailableListener({ reader ->
             val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
             val captureNow = android.os.SystemClock.elapsedRealtime()
+            val frameGap = if (lastFrameReceivedAt == 0L) 0L else captureNow - lastFrameReceivedAt
+            lastFrameReceivedAt = captureNow
             if (captureNow - lastAnalysisAt < analysisIntervalMs) {
                 image.close()
                 return@setOnImageAvailableListener
@@ -101,14 +105,36 @@ class ScreenCaptureService : Service() {
                     runCatching { MarketFrameAnalyzer.autoCalibrate(image, this@ScreenCaptureService) }
                         .getOrElse { "Calibragem automática falhou: " + it.javaClass.simpleName + ": " + (it.message ?: "erro") }
                 } else null
+                var analyzerException: Exception? = null
                 val info = try {
                     MarketFrameAnalyzer.inspect(image, this@ScreenCaptureService)
                 } catch (error: Exception) {
+                    analyzerException = error
                     MarketFrameAnalyzer.FrameInfo(image.width,image.height,0,0,"AGUARDANDO",
                         "Em avaliação","Falha: ${error.javaClass.simpleName}",
                         "Erro ao processar pixels: ${error.message ?: "sem detalhes"}. Refaça a calibragem e capture novamente.")
                 }
                 frameCount++
+                val diagnosticDetail = info?.detail.orEmpty()
+                val candleCount = Regex("Leitura visual: (\\\\d+) candles").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val activeCount = Regex("(\\\\d+) colunas coloridas").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val region = Regex("área (\\\\d+)×(\\\\d+)").find(diagnosticDetail)
+                val analysisFailed = analyzerException != null || info == null || info.confirmation.contains("falha", true) || info.confirmation.contains("inválid", true)
+                if (frameCount % 10L == 0L || analysisFailed || calibrationMessage != null) {
+                    DiagnosticEngine.record(this@ScreenCaptureService,
+                        if (analysisFailed) "frame_analysis_error" else "frame_analysis",
+                        if (analysisFailed) "warning" else "info",
+                        frameWidth = image.width, frameHeight = image.height, frameCount = frameCount,
+                        sampledPixels = info?.sampledPixels, candlesFound = candleCount,
+                        activeColumns = activeCount, regionWidth = region?.groupValues?.getOrNull(1)?.toIntOrNull(),
+                        regionHeight = region?.groupValues?.getOrNull(2)?.toIntOrNull(), elapsedMs = frameGap,
+                        signal = info?.signal ?: "AGUARDANDO", trend = info?.trend ?: "Em avaliação",
+                        confirmation = info?.confirmation ?: "ANALYZER_RETURNED_NULL",
+                        errorType = analyzerException?.javaClass?.simpleName ?: if (analysisFailed) "FRAME_ANALYSIS" else null,
+                        errorCode = if (analyzerException != null) "ANALYZER_EXCEPTION" else if (analysisFailed) "INSUFFICIENT_OR_INVALID_FRAME" else null,
+                        timeframe = MarketResearchEngine.calibration(this@ScreenCaptureService).timeframe,
+                        calibrationSuccess = calibrationMessage?.contains("concluída", true))
+                }
                 val now = android.os.SystemClock.elapsedRealtime()
                 run {
                     val update = Intent(ACTION_FRAME_STATUS).setPackage(packageName)
@@ -181,6 +207,8 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        DiagnosticEngine.record(this, "capture_stopped", severity = "info", frameCount = frameCount, forceFlush = true)
+        DiagnosticEngine.flush(this)
         getSharedPreferences("capture_runtime", MODE_PRIVATE).edit().putBoolean("running", false).apply()
         sendBroadcast(Intent(ACTION_CAPTURE_STOPPED).setPackage(packageName))
         imageReader?.setOnImageAvailableListener(null, null)
