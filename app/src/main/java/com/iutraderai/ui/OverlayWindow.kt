@@ -59,13 +59,10 @@ class OverlayWindow(
     private val preview = ImageView(context)
     private val trendText = TextView(context)
     private val readingText = TextView(context)
-    private val confirmText = TextView(context)
     private val nextMoveText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
     private lateinit var btnMin: Button
-    @Volatile private var calibrationHoldUntil = 0L
-    private var calibrationToken = 0
     private lateinit var titleText: TextView
     private var minimized = false
     @Volatile private var added = false
@@ -150,7 +147,6 @@ class OverlayWindow(
 
         trendText.apply { text = "Tendência: Em avaliação"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
-        confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         nextMoveText.apply {
             text = "ANALISANDO O GRÁFICO\nValidação silenciosa em andamento. O sinal aparece após nova confirmação."
             textSize = 15f
@@ -160,7 +156,10 @@ class OverlayWindow(
             setBackgroundColor(0x332A3648)
         }
 
-        // Janela compacta: somente a etapa da análise ou o sinal.
+        // Mantém Tendência e Leitura em tempo real; remove confirmação,
+        // detalhes técnicos e botão de calibragem.
+        bodyViews.add(row("↗", trendText))
+        bodyViews.add(row("◎", readingText))
         bodyViews.add(nextMoveText)
         expandOnlyViews.add(preview)
 
@@ -377,28 +376,7 @@ class OverlayWindow(
             readingText.text = "Leitura: ${trendLabel.uppercase()} EM TEMPO REAL"
             readingText.setTextColor(color)
         }
-        // Mesma linha de sempre: a confiança calibrada da leitura só
-        // refina a qualidade mostrada, sem campo novo na tela.
-        val quality = when {
-            candleCount >= 5 && (confidence < 0 || confidence >= 0.45) -> "Leitura suficiente"
-            candleCount >= 3 -> "Leitura provisória"
-            else -> "Leitura insuficiente"
-        }
-        val confidenceLabel = when {
-            confidence < 0 -> ""
-            confidence >= 0.68 -> " • confiança alta"
-            confidence >= 0.45 -> " • confiança média"
-            else -> " • confiança baixa"
-        }
-        confirmText.text = "Confirmação: $quality ($candleCount candles)" +
-            (votes?.let { " • ${it.alta} alta / ${it.baixa} baixa / ${it.lateral} lateral" } ?: "") +
-            confidenceLabel
-        if (System.currentTimeMillis() >= calibrationHoldUntil) {
-            statusText.text = "Leitura visual: $candleCount candles válidos; " +
-                "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +
-                "em área ${areaW}x${areaH}." +
-                if (detail.isEmpty()) "" else " $detail."
-        }
+
     }
 
     /** Mostra somente um sinal já validado; ele nunca fica disponível indefinidamente. */
