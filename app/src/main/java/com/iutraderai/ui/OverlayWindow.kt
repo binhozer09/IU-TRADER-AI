@@ -65,7 +65,6 @@ class OverlayWindow(
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
     private lateinit var btnMin: Button
-    private lateinit var btnCalibrate: Button
     @Volatile private var calibrationHoldUntil = 0L
     private var calibrationToken = 0
     private lateinit var titleText: TextView
@@ -173,31 +172,9 @@ class OverlayWindow(
             setBackgroundColor(0xFF00C2A8.toInt())
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         }
-        btnCalibrate = Button(context).apply {
-            text = "CALIBRAR AUTOMATICAMENTE"; textSize = 14f
-            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(0xFF2A3648.toInt()); cornerRadius = dp(22).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
-                .apply { topMargin = dp(10) }
-            isClickable = true
-            setOnClickListener {
-                LogStore.log("overlay", "botao CALIBRAR AUTOMATICAMENTE tocado")
-                performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                showCalibrating(auto = false)
-                onCalibrate()
-            }
-        }
-
-        val rowTrend = row("\u2197", trendText)
-        val rowReading = row("\u25CE", readingText)
-        val rowConfirm = row("\u2713", confirmText)
-        bodyViews.addAll(listOf(nextMoveText, divider, btnCalibrate))
-        // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
-        // tempo real (pedido dele); so somem previa, detalhe e calibrar.
-        expandOnlyViews.addAll(listOf(preview, divider, btnCalibrate))
+        // Janela compacta: somente a etapa da análise ou o sinal.
+        bodyViews.add(nextMoveText)
+        expandOnlyViews.add(preview)
 
         root.addView(tools); root.addView(header)
         bodyViews.forEach { root.addView(it) }
@@ -343,44 +320,28 @@ class OverlayWindow(
     /** Limites atuais na tela (cache da thread principal). */
     fun boundsOnScreen(): RectPx = cachedBounds
 
-    /**
-     * Feedback visivel imediato da calibragem (manual ou automatica):
-     * o proprio botao muda para CALIBRANDO... e a linha de status avisa,
-     * sem botao novo nem mudanca de layout. A mensagem fica segurada
-     * alguns segundos para o quadro seguinte nao apagar na hora.
-     */
+    /** A calibragem é automática; só informa a etapa, sem botão na janela. */
     fun showCalibrating(auto: Boolean) {
-        val token = ++calibrationToken
-        calibrationHoldUntil = System.currentTimeMillis() + 4_000
-        btnCalibrate.text = "CALIBRANDO\u2026"
-        btnCalibrate.isEnabled = false
-        statusText.text = if (auto)
-            "Mudança de gráfico detectada: calibrando automaticamente\u2026"
-        else "Calibrando automaticamente\u2026 detectando a região do gráfico."
-        // Se nenhum quadro chegar (tela estatica), restaura o botao.
-        root.postDelayed({
-            if (calibrationToken == token && !btnCalibrate.isEnabled) {
-                btnCalibrate.text = "CALIBRAR AUTOMATICAMENTE"
-                btnCalibrate.isEnabled = true
-            }
-        }, 4_500)
+        setAnalysisProgress(if (auto)
+            "MUDANÇA DETECTADA\\nRecalibrando o gráfico automaticamente."
+        else "CALIBRANDO O GRÁFICO\\nAjustando a leitura automaticamente.")
     }
 
-    /** Resultado da recalibragem na linha de status existente. */
     fun showCalibrationDone(candleCount: Int, regionText: String, auto: Boolean) {
-        val token = ++calibrationToken
-        calibrationHoldUntil = System.currentTimeMillis() + 4_000
-        btnCalibrate.text = "CALIBRADO \u2713"
-        btnCalibrate.isEnabled = true
-        setAnalysisProgress("GRÁFICO CALIBRADO\nAnalisando $candleCount candles.")
-        root.postDelayed({
-            if (calibrationToken == token) btnCalibrate.text = "CALIBRAR AUTOMATICAMENTE"
-        }, 2_500)
+        setAnalysisProgress("GRÁFICO RECALIBRADO\\nAnálise reiniciada automaticamente.")
     }
 
     fun setStatus(text: String) {
-        if (System.currentTimeMillis() < calibrationHoldUntil) return
-        setAnalysisProgress(text)
+        val compact = when {
+            text.contains("encerrada pelo sistema", ignoreCase = true) ->
+                "CAPTURA PAUSADA\\nInicie a captura novamente no aplicativo."
+            text.contains("falha", ignoreCase = true) || text.contains("erro", ignoreCase = true) ->
+                "PROBLEMA NA CAPTURA\\nVerifique a captura e tente novamente."
+            text.contains("cobrindo o gráfico", ignoreCase = true) ->
+                "CAPTURA PARCIAL\\nMova a janela para liberar o gráfico."
+            else -> "ANALISANDO O GRÁFICO\\nProcurando uma nova oportunidade."
+        }
+        setAnalysisProgress(compact)
     }
 
     fun setAnalysisProgress(message: String) {
