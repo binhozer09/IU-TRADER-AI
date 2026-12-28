@@ -136,29 +136,40 @@ object TechnicalAnalysisEngine {
             rsi in 30.0..50.0, !last.bullish
         ).count { it }
         val score = max(up, down) * 20
+        // Combina direção das médias com a inclinação recente do preço.
+        // Uma única divergência entre EMA/SMA não deve transformar automaticamente
+        // um movimento direcional em "Lateral".
+        val slopeWindow = closes.takeLast(minOf(10, closes.size))
+        val slopeMove = slopeWindow.last() - slopeWindow.first()
+        val slopeScale = ranges.takeLast(minOf(10, ranges.size)).average().coerceAtLeast(1e-9)
+        val upVotes = listOf(ema9 > ema21, sma9 > sma21, slopeMove > slopeScale * 0.20).count { it }
+        val downVotes = listOf(ema9 < ema21, sma9 < sma21, slopeMove < -slopeScale * 0.20).count { it }
         val trend = when {
-            ema9 > ema21 && sma9 > sma21 -> "Alta"
-            ema9 < ema21 && sma9 < sma21 -> "Baixa"
+            upVotes >= 2 -> "Alta"
+            downVotes >= 2 -> "Baixa"
             else -> "Lateral"
         }
 
-        // Em tempo real: com histórico curto, aceita 4/5 confluências como PRÉVIA.
-        // A partir de 34 candles, mantém o critério completo de 5/5.
+        // Usa 4 de 5 confluências em qualquer tamanho de histórico analisável.
+        // A direção ainda precisa de RSI e MACD coerentes e não pode estar consolidada.
         val preview = c.size < 34
         val signal = when {
-            !consolidation && (if (preview) up >= 4 else up == 5) &&
-                rsi < 75.0 && macdLine > macdSignal ->
+            !consolidation && up >= 4 && rsi < 75.0 && macdLine > macdSignal ->
                 if (preview) "CALL • PRÉVIA ADAPTATIVA" else "CALL • EXPERIMENTAL"
-            !consolidation && (if (preview) down >= 4 else down == 5) &&
-                rsi > 25.0 && macdLine < macdSignal ->
+            !consolidation && down >= 4 && rsi > 25.0 && macdLine < macdSignal ->
                 if (preview) "PUT • PRÉVIA ADAPTATIVA" else "PUT • EXPERIMENTAL"
             else -> "AGUARDANDO"
         }
         val confirm = when {
-            consolidation -> "Consolidação detectada"
-            preview && score >= 80 -> "Prévia alinhada • $score/100 (em atualização)"
-            score == 100 -> "Indicadores alinhados"
-            else -> "Confluência insuficiente ($score/100)"
+            consolidation -> "Consolidação detectada • sem entrada"
+            signal.startsWith("CALL") && preview -> "CALL prévio • $score/100 • aguardando candle fechar"
+            signal.startsWith("PUT") && preview -> "PUT prévio • $score/100 • aguardando candle fechar"
+            signal.startsWith("CALL") || signal.startsWith("PUT") -> "Indicadores alinhados • $score/100"
+            up >= 4 && rsi >= 75.0 -> "CALL bloqueado • RSI sobrecomprado"
+            down >= 4 && rsi <= 25.0 -> "PUT bloqueado • RSI sobrevendido"
+            up >= 4 && macdLine <= macdSignal -> "CALL aguardando confirmação do MACD"
+            down >= 4 && macdLine >= macdSignal -> "PUT aguardando confirmação do MACD"
+            else -> "Confluência insuficiente • $score/100"
         }
         val periodsNote = if (c.size < 34)
             "Prévia adaptativa: RSI $rsiPeriod, EMA $fastPeriod/$slowPeriod, sinal $signalPeriod; parâmetros clássicos em 34 candles"
