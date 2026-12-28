@@ -19,9 +19,21 @@ data class NextMovePrediction(
  * de reversão; movimentos contra a tendência exigem confirmação estrutural.
  */
 object NextMovePredictor {
-    private const val MIN_CLOSED_CANDLES = 10
+    private const val MIN_CLOSED_CANDLES = 8
 
-    fun evaluate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction {
+    /** Análise mais sensível usada apenas para criar a hipótese silenciosa. */
+    fun evaluateForCandidate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
+        evaluateInternal(candles, reading, candidateMode = true)
+
+    /** Análise mais exigente usada novamente antes de liberar o sinal público. */
+    fun evaluate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
+        evaluateInternal(candles, reading, candidateMode = false)
+
+    private fun evaluateInternal(
+        candles: List<Candle>,
+        reading: Reading?,
+        candidateMode: Boolean
+    ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
         val (closed, forming) = ClosedCandles.split(deduped)
         val valid = closed.filter { c ->
@@ -97,8 +109,10 @@ object NextMovePredictor {
         val conflictsWithUp = trend == Trend.ALTA && !confirmedBearBreak
         val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
         val direction = when {
-            score >= 0.24 && upVotes >= 4 && !conflictsWithDown -> NextMove.SUBIR
-            score <= -0.24 && downVotes >= 4 && !conflictsWithUp -> NextMove.DESCER
+            score >= (if (candidateMode) 0.16 else 0.22) &&
+                upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown -> NextMove.SUBIR
+            score <= -(if (candidateMode) 0.16 else 0.22) &&
+                downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 7.0
