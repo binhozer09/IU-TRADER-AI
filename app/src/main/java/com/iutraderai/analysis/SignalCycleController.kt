@@ -46,7 +46,7 @@ class SignalCycleController(
             publicUntil = 0L
             return Event(EventType.SIGNAL_EXPIRED)
         }
-        if (candles.size < 10) return null
+        if (candles.size < 9) return null
 
         val price = candles.last().close
         if (!price.isFinite()) return null
