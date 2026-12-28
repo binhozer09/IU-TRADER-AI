@@ -61,7 +61,6 @@ class OverlayWindow(
     private val readingText = TextView(context)
     private val confirmText = TextView(context)
     private val nextMoveText = TextView(context)
-    private val statusText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
     private lateinit var btnMin: Button
@@ -161,17 +160,6 @@ class OverlayWindow(
             setBackgroundColor(0x332A3648)
         }
 
-        statusText.setTextColor(0xFFC7D3E8.toInt())
-        statusText.textSize = 11.5f
-        statusText.maxLines = 4
-        statusText.ellipsize = android.text.TextUtils.TruncateAt.END
-        statusText.text = "Leitura visual: aguardando quadros da captura…"
-        statusText.setPadding(0, dp(6), 0, dp(8))
-
-        val divider = android.view.View(context).apply {
-            setBackgroundColor(0xFF00C2A8.toInt())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
-        }
         // Janela compacta: somente a etapa da análise ou o sinal.
         bodyViews.add(nextMoveText)
         expandOnlyViews.add(preview)
@@ -323,23 +311,23 @@ class OverlayWindow(
     /** A calibragem é automática; só informa a etapa, sem botão na janela. */
     fun showCalibrating(auto: Boolean) {
         setAnalysisProgress(if (auto)
-            "MUDANÇA DETECTADA\\nRecalibrando o gráfico automaticamente."
-        else "CALIBRANDO O GRÁFICO\\nAjustando a leitura automaticamente.")
+            "MUDANÇA DETECTADA\nRecalibrando o gráfico automaticamente."
+        else "CALIBRANDO O GRÁFICO\nAjustando a leitura automaticamente.")
     }
 
     fun showCalibrationDone(candleCount: Int, regionText: String, auto: Boolean) {
-        setAnalysisProgress("GRÁFICO RECALIBRADO\\nAnálise reiniciada automaticamente.")
+        setAnalysisProgress("GRÁFICO RECALIBRADO\nAnálise reiniciada automaticamente.")
     }
 
     fun setStatus(text: String) {
         val compact = when {
             text.contains("encerrada pelo sistema", ignoreCase = true) ->
-                "CAPTURA PAUSADA\\nInicie a captura novamente no aplicativo."
+                "CAPTURA PAUSADA\nInicie a captura novamente no aplicativo."
             text.contains("falha", ignoreCase = true) || text.contains("erro", ignoreCase = true) ->
-                "PROBLEMA NA CAPTURA\\nVerifique a captura e tente novamente."
+                "PROBLEMA NA CAPTURA\nVerifique a captura e tente novamente."
             text.contains("cobrindo o gráfico", ignoreCase = true) ->
-                "CAPTURA PARCIAL\\nMova a janela para liberar o gráfico."
-            else -> "ANALISANDO O GRÁFICO\\nProcurando uma nova oportunidade."
+                "CAPTURA PARCIAL\nMova a janela para liberar o gráfico."
+            else -> "ANALISANDO O GRÁFICO\nProcurando uma nova oportunidade."
         }
         setAnalysisProgress(compact)
     }
