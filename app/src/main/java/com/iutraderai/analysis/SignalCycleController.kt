@@ -32,10 +32,17 @@ class SignalCycleController(
     )
 
     private var candidate: Candidate? = null
+    private var pendingDirection: NextMove? = null
+    private var pendingSince = 0L
+    private var pendingFrames = 0
+    private var retryAfter = 0L
     private var publicUntil = 0L
     private var approvedAt = 0L
     private val userForecastWaitMs = 4_000L
     private val approvedDisplayMs = 1_000L
+    private val requiredStableFrames = 5
+    private val requiredStableMs = 1_500L
+    private val retryCooldownMs = 5_000L
 
     @Synchronized
     fun update(
@@ -69,17 +76,36 @@ class SignalCycleController(
         if (!price.isFinite()) return null
         val active = candidate
         if (active == null) {
-            if (internalPrediction.direction == NextMove.AGUARDAR) return null
+            if (now < retryAfter) return null
+            val direction = internalPrediction.direction
+            if (direction == NextMove.AGUARDAR) {
+                pendingDirection = null
+                pendingSince = 0L
+                pendingFrames = 0
+                return null
+            }
+            if (pendingDirection != direction) {
+                pendingDirection = direction
+                pendingSince = now
+                pendingFrames = 1
+                return null
+            }
+            pendingFrames++
+            if (pendingFrames < requiredStableFrames || now - pendingSince < requiredStableMs) return null
             val avgRange = candles.takeLast(12)
                 .map { (it.high - it.low).coerceAtLeast(0.0001) }
                 .average().coerceAtLeast(0.0001)
-            val threshold = max(avgRange * 0.08, 0.001)
-            candidate = Candidate(internalPrediction.direction, price, threshold, now)
-            return Event(EventType.CANDIDATE_STARTED, internalPrediction.direction, price, price, threshold)
+            val threshold = max(avgRange * 0.18, 0.002)
+            candidate = Candidate(direction, price, threshold, now)
+            pendingDirection = null
+            pendingSince = 0L
+            pendingFrames = 0
+            return Event(EventType.CANDIDATE_STARTED, direction, price, price, threshold)
         }
 
         if (now - active.startedAt >= validationTimeoutMs) {
             candidate = null
+            retryAfter = now + retryCooldownMs
             return Event(EventType.CANDIDATE_TIMED_OUT, active.direction, active.anchor, price, active.threshold)
         }
 
@@ -95,6 +121,7 @@ class SignalCycleController(
         }
         if (invalidated) {
             candidate = null
+            retryAfter = now + retryCooldownMs
             return Event(EventType.CANDIDATE_MISSED, active.direction, active.anchor, price, active.threshold)
         }
         if (!favorable) return null
@@ -113,13 +140,16 @@ class SignalCycleController(
 
     /** Texto curto da etapa real do ciclo, para a janela flutuante. */
     @Synchronized
-    fun progressMessage(internalPrediction: NextMovePrediction): String? {
+    fun progressMessage(internalPrediction: NextMovePrediction, now: Long): String? {
         val active = candidate
         if (approvedAt > 0L) return "PREVISÃO DO BOT APROVADA\nGerando uma nova previsão para você."
         if (active != null) {
-            val label = if (active.direction == NextMove.SUBIR) "SUBIDA" else "DESCIDA"
-            return "PREVISÃO DO BOT MARCADA\nVerificando se o preço confirma a $label."
+            val label = if (active.direction == NextMove.SUBIR) "COMPRA / SUBIDA" else "VENDA / DESCIDA"
+            val remaining = ((validationTimeoutMs - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(0L)
+            return "BOT MARCOU $label\nVerificando o movimento: " + remaining + "s"
         }
+        if (now < retryAfter) return "ANALISANDO NOVAMENTE\nAguardando estabilizar a próxima previsão."
+        if (pendingDirection != null) return "ANALISANDO A PREVISÃO\nConfirmando a direção antes de marcar."
         if (publicUntil > 0L) return null // Não sobrescreve o sinal público durante seus 3 segundos.
         return when (internalPrediction.direction) {
             NextMove.SUBIR -> "GERANDO PREVISÃO INTERNA\nPossível movimento de alta; aguardando confirmação."
@@ -131,6 +161,10 @@ class SignalCycleController(
     @Synchronized
     fun reset() {
         candidate = null
+        pendingDirection = null
+        pendingSince = 0L
+        pendingFrames = 0
+        retryAfter = 0L
         publicUntil = 0L
         approvedAt = 0L
     }
