@@ -20,20 +20,25 @@ class SignalCycleControllerTest {
 
     private val buy = NextMovePrediction(NextMove.SUBIR, 70, listOf("teste"), "teste")
 
-    @Test fun publicaSomenteDepoisDaConfirmacaoEExpiraEmTresSegundos() {
+    @Test fun aprovaBotDepoisGeraNovaPrevisaoEExpiraEmTresSegundos() {
         val cycle = SignalCycleController()
         assertEquals(
             SignalCycleController.EventType.CANDIDATE_STARTED,
             cycle.update(buy, candles(), 1_000L)?.type
         )
         assertNull(cycle.update(buy, candles(0.5005), 1_200L))
-        val published = cycle.update(buy, candles(0.503), 1_400L)
+        assertEquals(
+            SignalCycleController.EventType.BOT_APPROVED,
+            cycle.update(buy, candles(0.503), 1_400L)?.type
+        )
+        assertNull(cycle.update(buy, candles(0.504), 2_399L))
+        val published = cycle.update(buy, candles(0.504), 2_400L)
         assertEquals(SignalCycleController.EventType.SIGNAL_PUBLISHED, published?.type)
         assertEquals(NextMove.SUBIR, published?.prediction?.direction)
-        assertNull(cycle.update(buy, candles(0.504), 4_399L))
+        assertNull(cycle.update(buy, candles(0.504), 5_399L))
         assertEquals(
             SignalCycleController.EventType.SIGNAL_EXPIRED,
-            cycle.update(buy, candles(0.504), 4_400L)?.type
+            cycle.update(buy, candles(0.504), 5_400L)?.type
         )
     }
 
@@ -45,13 +50,18 @@ class SignalCycleControllerTest {
         )
     }
 
-    @Test fun naoPublicaSeAnaliseAtualNaoConfirmaDirecaoOriginal() {
+    @Test fun esperaNovaPrevisaoSeLeituraAtualAindaNaoTemDirecao() {
         val cycle = SignalCycleController()
         cycle.update(buy, candles(), 1_000L)
         val waiting = NextMovePrediction(NextMove.AGUARDAR, 0, emptyList(), "aguardar")
         assertEquals(
-            SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL,
+            SignalCycleController.EventType.BOT_APPROVED,
             cycle.update(waiting, candles(0.503), 1_400L)?.type
+        )
+        assertNull(cycle.update(waiting, candles(0.503), 2_400L))
+        assertEquals(
+            SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL,
+            cycle.update(waiting, candles(0.503), 5_400L)?.type
         )
     }
 
