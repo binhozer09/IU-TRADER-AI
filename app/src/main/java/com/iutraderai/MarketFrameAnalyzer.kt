@@ -240,14 +240,16 @@ object MarketFrameAnalyzer {
             if(high>=maxOf(open,close)&&low<=minOf(open,close)&&body>0.0)
                 candles.add(TechnicalAnalysisEngine.Candle(open,high,low,close,bullish,body,upper,lower))
         }
-        if(candles.size<5)return FrameInfo(image.width,image.height,samples,(lum/samples).toInt(),
+        if(candles.size<3)return FrameInfo(image.width,image.height,samples,(lum/samples).toInt(),
             "AGUARDANDO","Em avaliação","Leitura insuficiente",
-            "Leitura visual: ${candles.size} candles válidos; ${active.count { it }} colunas coloridas em área ${rw}×${rh}. O quadro chegou, mas a segmentação ainda não encontrou 5 candles. Ajuste o zoom para deixar os candles separados e visíveis.")
+            "Leitura visual: ${candles.size} candles válidos; são necessários pelo menos 3 para estimar a tendência provisória. ${active.count { it }} colunas coloridas em área ${rw}×${rh}.")
+        // Mesmo com apenas 3 ou 4 candles, alimenta o histórico e publica uma
+        // tendência provisória. O sinal continua bloqueado até haver 5 candles válidos.
         val rolling=MarketResearchEngine.updateRollingCandles(context,candles)
         if(rolling.size<TechnicalAnalysisEngine.MIN_CANDLES)return FrameInfo(image.width,image.height,
             samples,(lum/samples).toInt(),"AGUARDANDO",previewTrend(rolling),
             "Aquecimento do histórico: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES}",
-            "Tendência provisória calculada com candles visíveis. Indicadores completos aguardam ${TechnicalAnalysisEngine.MIN_CANDLES} candles; sinal operacional permanece bloqueado. Leitura visual: ${candles.size} candles válidos; ${active.count { it }} colunas coloridas em área ${rw}×${rh}.")
+            "Tendência provisória calculada com ${rolling.size} candles. Indicadores e confirmação aguardam pelo menos ${TechnicalAnalysisEngine.MIN_CANDLES} candles válidos; sinal permanece bloqueado para evitar entrada sem dados suficientes. Leitura visual: ${candles.size} candles; ${active.count { it }} colunas coloridas em área ${rw}×${rh}.")
         val base=TechnicalAnalysisEngine.analyze(rolling.takeLast(200))
         val levels=MarketResearchEngine.applyLevelFilter(rolling,base)
         val final=MarketResearchEngine.applyAdaptiveFilter(context,levels)
