@@ -245,7 +245,8 @@ class FloatingOverlayService : Service() {
         confirmationValue.text = when {
             confirmationLine.contains("falha", ignoreCase = true) ||
                 confirmationLine.contains("indisponível", ignoreCase = true) -> "Falha na leitura do quadro"
-            confirmationLine.contains("insuficiente", ignoreCase = true) ||
+            confirmationLine.contains("leitura insuficiente", ignoreCase = true) ||
+                confirmationLine.contains("dados insuficientes", ignoreCase = true) ||
                 confirmationLine.contains("poucos elementos", ignoreCase = true) -> "Leitura insuficiente"
             confirmationLine.contains("aquecimento", ignoreCase = true) -> confirmationLine
             confirmationLine.contains("consolidação", ignoreCase = true) -> "Consolidação"
