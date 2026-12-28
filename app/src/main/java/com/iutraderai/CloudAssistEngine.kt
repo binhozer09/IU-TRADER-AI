@@ -54,6 +54,13 @@ object CloudAssistEngine {
     fun request(context: Context, candles: List<TechnicalAnalysisEngine.Candle>,
                 result: TechnicalAnalysisEngine.Result) {
         val app = context.applicationContext
+        // O endpoint quantitativo exige 35 candles; não envie amostras menores
+        // nem transforme uma rejeição HTTP 422 em aparente falha da análise local.
+        if (candles.size < 35) {
+            saveAndBroadcast(app, "IA online aguardando 35 candles para validação complementar.",
+                "Análise técnica local continua ativa com ${candles.size} candles.")
+            return
+        }
         val endpoint = BuildConfig.CLOUD_API_URL.trim()
         if (endpoint.isBlank()) {
             saveAndBroadcast(app, "IA online não configurada; análise local ativa.",
