@@ -54,7 +54,7 @@ class NextMovePredictorTest {
     }
 
     @Test fun dadosInsuficientesMantemAguardar() {
-        val shortSeries = candles((0..8).map { 0.40 + it * 0.01 })
+        val shortSeries = candles((0..7).map { 0.40 + it * 0.01 })
         val result = NextMovePredictor.evaluate(shortSeries)
         assertEquals(NextMove.AGUARDAR, result.direction)
         assertEquals(0, result.quality)
