@@ -49,7 +49,8 @@ class SignalCycleController(
         internalPrediction: NextMovePrediction,
         currentPrediction: NextMovePrediction,
         candles: List<Candle>,
-        now: Long
+        now: Long,
+        livePrice: Double? = null
     ): Event? {
         if (publicUntil > 0L) {
             if (now < publicUntil) return null
@@ -72,7 +73,7 @@ class SignalCycleController(
         }
         if (candles.size < 9) return null
 
-        val price = candles.last().close
+        val price = livePrice ?: candles.last().close
         if (!price.isFinite()) return null
         val active = candidate
         if (active == null) {
