@@ -203,7 +203,7 @@ object MarketFrameAnalyzer {
         // A nuvem recebe apenas indicadores resumidos em segundo plano; o sinal local não espera a rede.
         CloudAssistEngine.request(context, rolling, final)
         val cloudStatus = CloudAssistEngine.status(context)
-        val detail = MarketResearchEngine.enrich(context,rolling,final) + "\\n" + cloudStatus
+        val detail = MarketResearchEngine.enrich(context,rolling,final) + "\\n" + cloudStatus + "\nLeitura visual: ${candles.size} candles válidos; ${active.count { it }} colunas coloridas em área ${rw}×${rh}."
         return FrameInfo(image.width,image.height,samples,(lum/samples).toInt(),
             final.signal,final.trend,final.confirmation,detail)
     }
