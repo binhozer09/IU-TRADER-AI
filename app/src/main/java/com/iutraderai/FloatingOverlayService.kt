@@ -10,11 +10,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -27,17 +30,32 @@ class FloatingOverlayService : Service() {
     private lateinit var trendValue: TextView
     private lateinit var signalValue: TextView
     private lateinit var confirmationValue: TextView
+    private lateinit var previewImage: ImageView
+    private lateinit var captureDot: View
     private lateinit var params: WindowManager.LayoutParams
     private var receiverRegistered = false
 
     private val frameReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == CloudAssistEngine.ACTION_CLOUD_STATUS) {
+            if (intent?.action == ScreenCaptureService.ACTION_CAPTURE_STOPPED) {
+                previewImage.setImageDrawable(null)
+                captureDot.background = rounded(0xFF778196.toInt(), 0, 0, 20)
+            } else if (intent?.action == CloudAssistEngine.ACTION_CLOUD_STATUS) {
                 val status = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_STATUS).orEmpty()
                 val note = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_NOTE).orEmpty()
                 confirmationValue.text = status
                 confirmationValue.contentDescription = note
-            } else updateAnalysis(intent)
+            } else {
+                updateAnalysis(intent)
+                val bytes = intent?.getByteArrayExtra(ScreenCaptureService.EXTRA_PREVIEW_JPEG)
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bitmap != null) {
+                        previewImage.setImageBitmap(bitmap)
+                        captureDot.background = rounded(0xFF00E58B.toInt(), 0, 0, 20)
+                    }
+                }
+            }
         }
     }
 
@@ -86,6 +104,24 @@ class FloatingOverlayService : Service() {
         heading.addView(title)
         heading.addView(text("●  ANALISANDO", 12f, 0xFF00E58B.toInt(), true))
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        val previewFrame = FrameLayout(this).apply {
+            background = rounded(0xFF07101D.toInt(), 0xFF00E58B.toInt(), 2, 9)
+            clipToOutline = true
+        }
+        previewImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF07101D.toInt())
+            contentDescription = "Prévia real da tela capturada"
+        }
+        previewFrame.addView(previewImage, FrameLayout.LayoutParams(-1, -1))
+        captureDot = View(this).apply {
+            background = rounded(0xFF778196.toInt(), 0, 0, 20)
+            elevation = dp(3).toFloat()
+        }
+        previewFrame.addView(captureDot, FrameLayout.LayoutParams(dp(10), dp(10), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(3); marginEnd = dp(3)
+        })
+        header.addView(previewFrame, LinearLayout.LayoutParams(dp(66), dp(66)))
 
         header.setOnTouchListener(dragListener())
         content.addView(header)
@@ -130,6 +166,7 @@ class FloatingOverlayService : Service() {
 
         val filter = IntentFilter(ScreenCaptureService.ACTION_FRAME_STATUS).apply {
             addAction(CloudAssistEngine.ACTION_CLOUD_STATUS)
+            addAction(ScreenCaptureService.ACTION_CAPTURE_STOPPED)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(frameReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(frameReceiver, filter)
