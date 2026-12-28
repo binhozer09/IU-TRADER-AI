@@ -60,6 +60,7 @@ class OverlayWindow(
     private val trendText = TextView(context)
     private val readingText = TextView(context)
     private val confirmText = TextView(context)
+    private val nextMoveText = TextView(context)
     private val statusText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
@@ -151,6 +152,14 @@ class OverlayWindow(
         trendText.apply { text = "Tendência: Em avaliação"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
+        nextMoveText.apply {
+            text = "PRÓXIMO MOVIMENTO: AGUARDAR\\nQualidade: aguardando candles"
+            textSize = 15f
+            setTextColor(0xFFFFD54F.toInt())
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setPadding(0, dp(10), 0, dp(10))
+            setBackgroundColor(0x332A3648)
+        }
 
         statusText.setTextColor(0xFFC7D3E8.toInt())
         statusText.textSize = 11.5f
@@ -184,7 +193,7 @@ class OverlayWindow(
         val rowTrend = row("\u2197", trendText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
-        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, statusText, divider, btnCalibrate))
+        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, nextMoveText, statusText, divider, btnCalibrate))
         // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
         // tempo real (pedido dele); so somem previa, detalhe e calibrar.
         expandOnlyViews.addAll(listOf(preview, statusText, divider, btnCalibrate))
@@ -439,6 +448,18 @@ class OverlayWindow(
                 "em área ${areaW}x${areaH}." +
                 if (detail.isEmpty()) "" else " $detail."
         }
+    }
+
+    /** Exibe a estimativa do próximo movimento calculada com o motor Expert. */
+    fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
+        val (label, color) = when (prediction.direction) {
+            com.iutraderai.analysis.NextMove.SUBIR -> "PRÓXIMO MOVIMENTO: SUBIR" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.NextMove.DESCER -> "PRÓXIMO MOVIMENTO: DESCER" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.NextMove.AGUARDAR -> "PRÓXIMO MOVIMENTO: AGUARDAR" to 0xFFFFD54F.toInt()
+        }
+        nextMoveText.text = label + "\\nQualidade dos sinais: ${prediction.quality}/100\\n" +
+            prediction.reasons.joinToString(" • ") + "\\n" + prediction.detail
+        nextMoveText.setTextColor(color)
     }
 
     fun setPreview(bitmap: Bitmap) {
