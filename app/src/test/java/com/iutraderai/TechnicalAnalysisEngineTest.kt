@@ -33,4 +33,26 @@ class TechnicalAnalysisEngineTest {
         assertEquals("AGUARDANDO",r.signal)
         assertEquals("Candles inválidos",r.confirmation)
     }
+
+    @Test fun wideColorRunsSplitOnlyAtDensityValleys() {
+        val density = IntArray(50) { i ->
+            when (i % 10) {
+                4, 5 -> 1
+                else -> 12
+            }
+        }
+        val parts = MarketFrameAnalyzer.splitColumnRunForCandles(
+            density, 0, density.size, 10, 2
+        )
+        assertTrue(parts.size >= 3)
+        assertTrue(parts.all { it.last - it.first + 1 <= 10 })
+    }
+
+    @Test fun uniformWideColorRunIsNotInventedAsCandles() {
+        val density = IntArray(100) { 8 }
+        val parts = MarketFrameAnalyzer.splitColumnRunForCandles(
+            density, 0, density.size, 10, 2
+        )
+        assertTrue(parts.isEmpty())
+    }
 }
