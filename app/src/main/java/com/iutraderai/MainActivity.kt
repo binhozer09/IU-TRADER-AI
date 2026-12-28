@@ -164,8 +164,7 @@ class MainActivity : Activity() {
             "Candles visuais concluídos: ${candles.size}" + "\n" +
             backtestText + "\n" +
             "Período: " + MarketResearchEngine.calibration(this).timeframe + "\\n" +
-            CloudAssistEngine.status(this) + "\\n" +
-            "Arquitetura híbrida: análise local prioritária; internet complementar."
+            "Análise 100% local: nenhuma conexão online é utilizada."
     }
 
     private fun actionButton(label: String, action: () -> Unit) =
