@@ -1,37 +1,44 @@
 # IU TRADER AI
 
-Aplicativo Android de uso pessoal para análise visual e assistida de gráficos da IQ Option.
+Aplicativo Android (Kotlin, package `com.iutraderai`, compile SDK 35, min SDK 26,
+Java 17) de análise visual de gráficos a partir da captura real da tela.
 
-## Escopo confirmado
+## O que faz
 
-- Aplicativo Android independente.
-- Janela flutuante (sobreposição) que pode ser movida e minimizada.
-- Captura da tela iniciada com autorização explícita do Android.
-- Análise visual do gráfico e apresentação de contexto: tendência, estado do mercado e possíveis cenários de CALL/PUT.
-- Estado **AGUARDANDO** quando os critérios não forem suficientes.
-- Histórico dos sinais e resultados observados.
-- Controles claros para iniciar, pausar e encerrar a análise.
-- **Sem clique automático** e sem envio de ordens. A decisão e qualquer operação permanecem manuais.
+- Captura real com MediaProjection e autorização oficial do Android.
+- Funciona em retrato e paisagem; ao girar a tela, VirtualDisplay e
+  ImageReader são recriados nas novas dimensões, sem inverter largura/altura.
+- Calibragem automática da região do gráfico (sem sliders manuais).
+- A janela flutuante é excluída pixel a pixel da região analisada.
+- Detecção e separação de candles adjacentes por vales de densidade,
+  classificação alta/baixa e OHLC estimado em unidades normalizadas da
+  região (nunca cotações inventadas).
+- Tendência alta/baixa/lateral, EMA, SMA, RSI, MACD, suporte, resistência,
+  Fibonacci, rompimento, consolidação, confluência descritiva, histórico
+  de análises e backtesting descritivo.
+- Janela flutuante arrastável, minimizável e fechável, sem bloquear os
+  controles da plataforma; prévia da captura completa, na proporção real
+  do quadro, sem corte e sem faixas pretas desproporcionais.
+- Botão único GERAR LOGS → COPIAR LOGS na tela principal; logs locais
+  completos, nada sai do aparelho.
+- Totalmente offline: o manifesto não pede permissão de INTERNET.
 
-## Princípios de segurança e honestidade
+## O que não faz
 
-- Não solicitar permissões antes de explicar sua finalidade.
-- Usar os fluxos oficiais do Android para captura de tela e sobreposição.
-- Exibir que a captura está ativa e permitir interrompê-la.
-- Não apresentar uma nota de confiança como probabilidade comprovada de acerto.
-- Não prometer lucro ou taxa de acerto. Validar sinais primeiro em demonstração e registrar também os erros.
-- A captura de tela pode ser limitada por telas protegidas, versão do Android ou comportamento da IQ Option.
+Não mostra CALL, PUT, sinal ou confirmação de entrada, não recomenda
+compra/venda, não executa operações e não promete taxa de acerto. Com
+dados insuficientes mostra AGUARDANDO / LEITURA INSUFICIENTE.
 
-## Etapas de desenvolvimento
+## Build
 
-1. Estrutura Android nativa em Kotlin.
-2. Tela inicial e configuração guiada de permissões.
-3. Serviço de sobreposição flutuante, arrastável e minimizável.
-4. Captura de tela via MediaProjection, com consentimento do usuário.
-5. Leitura visual do gráfico e detecção de elementos.
-6. Regras de análise, sinais explicáveis e estado AGUARDANDO.
-7. Histórico, testes e calibração em conta de demonstração.
+Abra no Android Studio ou rode `./gradlew :app:testDebugUnitTest :app:assembleDebug`
+(JDK 17, Android SDK 35).
 
-## Estado atual
+## Validação
 
-Repositório inicializado para começar a implementação. A análise visual ainda precisa ser desenvolvida e validada; este README não representa um aplicativo funcional pronto.
+Testes unitários cobrem detecção/separação de candles em gráfico sintético
+em paisagem, exclusão da janela flutuante, classificação, indicadores,
+histórico, backtesting, buffers inválidos e ausência de candles.
+A captura em aparelho real precisa ser validada no celular do usuário:
+autorizar janela flutuante e captura, abrir o gráfico em paisagem e
+conferir candles detectados e prévia na janela.
