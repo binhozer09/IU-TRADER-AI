@@ -7,10 +7,13 @@ import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -70,6 +73,10 @@ class OverlayWindow(
     private var lastBitmap: Bitmap? = null
     private var signalToken = 0
     @Volatile private var cycleMessageUntil = 0L
+    private val markerHandler = Handler(Looper.getMainLooper())
+    private var botMarkerView: View? = null
+    @Volatile private var botMarkerBounds: RectPx? = null
+    private var botMarkerExpiry: Runnable? = null
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -267,6 +274,7 @@ class OverlayWindow(
     }
 
     fun hide(reason: String) {
+        clearBotMarker()
         if (!added) return
         LogStore.log("overlay", "removendo janela flutuante: $reason")
         try { wm.removeView(root) } catch (t: Throwable) {
@@ -307,6 +315,61 @@ class OverlayWindow(
 
     /** Limites atuais na tela (cache da thread principal). */
     fun boundsOnScreen(): RectPx = cachedBounds
+
+    /** Retângulo do marcador para excluí-lo da leitura dos candles. */
+    fun botMarkerBoundsOnScreen(): RectPx? = botMarkerBounds
+
+    /** Desenha a marca no nível de preço normalizado detectado pelo bot. */
+    fun showBotMarker(anchorPrice: Double, chartRegion: RectPx?, durationMs: Long = 30_000L) {
+        if (chartRegion == null || !anchorPrice.isFinite() || chartRegion.height < 2) return
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt().coerceAtLeast(1)
+        val y = chartRegion.bottom - 1 - (anchorPrice.coerceIn(0.0, 1.0) * (chartRegion.height - 1)).toInt()
+        val markerWidth = dp(42)
+        val markerHeight = dp(5)
+        val marker = botMarkerView ?: View(context).apply {
+            background = GradientDrawable().apply {
+                setColor(0xFFFF3030.toInt())
+                cornerRadius = markerHeight.toFloat()
+                setStroke(dp(1), 0xFFFF7777.toInt())
+            }
+        }.also { botMarkerView = it }
+        val markerParams = WindowManager.LayoutParams(
+            markerWidth, markerHeight,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (chartRegion.right - markerWidth - dp(8)).coerceAtLeast(chartRegion.left)
+            this.y = (y - markerHeight / 2).coerceAtLeast(chartRegion.top)
+        }
+        try {
+            if (marker.parent == null) wm.addView(marker, markerParams)
+            else wm.updateViewLayout(marker, markerParams)
+            botMarkerBounds = RectPx(markerParams.x, markerParams.y,
+                markerParams.x + markerWidth, markerParams.y + markerHeight)
+            botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
+            val expiry = Runnable { clearBotMarker() }
+            botMarkerExpiry = expiry
+            markerHandler.postDelayed(expiry, durationMs)
+        } catch (t: Throwable) {
+            LogStore.logError("overlay", "não foi possível desenhar marcador do bot no gráfico", t)
+            clearBotMarker()
+        }
+    }
+
+    fun clearBotMarker() {
+        botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
+        botMarkerExpiry = null
+        botMarkerView?.let { view ->
+            try { if (view.parent != null) wm.removeView(view) } catch (_: Throwable) { }
+        }
+        botMarkerBounds = null
+    }
 
     /** A calibragem é automática; só informa a etapa, sem botão na janela. */
     fun showCalibrating(auto: Boolean) {
