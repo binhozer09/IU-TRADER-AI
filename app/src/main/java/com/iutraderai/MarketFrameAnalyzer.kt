@@ -63,7 +63,7 @@ object MarketFrameAnalyzer {
         fun split(start: Int, end: Int, depth: Int) {
             val width = end - start
             if (width <= maxWidth) {
-                if (width >= 2) result.add(start until end)
+                if (width >= 1) result.add(start until end)
                 return
             }
             if (depth >= 32 || width < 5) return
