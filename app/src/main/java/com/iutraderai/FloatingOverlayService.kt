@@ -222,8 +222,10 @@ class FloatingOverlayService : Service() {
             ?: lines.getOrNull(3)?.substringAfter(" • ", "").orEmpty()
 
         val signal = when {
-            signalLine.startsWith("CALL", ignoreCase = true) -> "CALL • EXPERIMENTAL"
-            signalLine.startsWith("PUT", ignoreCase = true) -> "PUT • EXPERIMENTAL"
+            signalLine.startsWith("CALL", ignoreCase = true) ->
+                if (signalLine.contains("PRÉVIA", ignoreCase = true)) "CALL • PRÉVIA" else "CALL • EXPERIMENTAL"
+            signalLine.startsWith("PUT", ignoreCase = true) ->
+                if (signalLine.contains("PRÉVIA", ignoreCase = true)) "PUT • PRÉVIA" else "PUT • EXPERIMENTAL"
             else -> "AGUARDANDO"
         }
         signalValue.text = signal
