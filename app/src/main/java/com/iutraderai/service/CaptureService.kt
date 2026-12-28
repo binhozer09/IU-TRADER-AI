@@ -122,6 +122,7 @@ class CaptureService : Service() {
     private val consistency = ConsistencyTracker()
     private val sequenceTracker = CandleSequenceTracker()
     private val strengthSmoother = StrengthSmoother()
+    private val signalCycle = com.iutraderai.analysis.SignalCycleController()
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -472,6 +473,34 @@ class CaptureService : Service() {
                     listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando 8 candles detectados"),
                     "Sem dados atuais suficientes para estimar o próximo movimento.")
             }
+            if (calibrationDone != null) signalCycle.reset()
+            val signalEvent = if (!heldLastValid && predictorCandles.size >= 10) {
+                signalCycle.update(nextMove, predictorCandles, now)
+            } else null
+            signalEvent?.let { event ->
+                val direction = event.direction?.name ?: "—"
+                LogStore.log("sinal", when (event.type) {
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
+                        "previsão interna silenciosa iniciada: direção=\${direction} âncora=\${event.anchor} margem=\${event.threshold}"
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
+                        "previsão interna não confirmou: direção=\${direction} âncora=\${event.anchor} preço=\${event.price}"
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
+                        "previsão interna expirou sem confirmação: direção=\${direction} âncora=\${event.anchor} preço=\${event.price}"
+                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
+                        "sinal público por 3 segundos: direção=\${direction} âncora=\${event.anchor} preçoAtual=\${event.price}"
+                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
+                        "sinal público expirou; novo ciclo silencioso liberado"
+                    com.iutraderai.analysis.SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL ->
+                        "movimento interno confirmou, mas a análise atual não manteve a direção; nenhum sinal publicado"
+                })
+                when (event.type) {
+                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
+                        mainHandler.post { event.prediction?.let { overlay?.setNextMove(it) } }
+                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
+                        mainHandler.post { overlay?.clearNextMove() }
+                    else -> Unit
+                }
+            }
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading
@@ -493,7 +522,6 @@ class CaptureService : Service() {
             if (thumb !== bmp) bmp.recycle()
             mainHandler.post {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
-                overlay?.setNextMove(nextMove)
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
