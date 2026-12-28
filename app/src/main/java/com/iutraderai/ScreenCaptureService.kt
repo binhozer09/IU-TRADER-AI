@@ -85,7 +85,8 @@ class ScreenCaptureService : Service() {
                 startCapture(resultCode, data)
             } catch (error: Exception) {
                 DiagnosticEngine.record(this, "capture_start_failed", "error",
-                    errorType = error.javaClass.simpleName, errorCode = "MEDIA_PROJECTION_START_FAILED", forceFlush = true)
+                    errorType = error.javaClass.simpleName, errorCode = "MEDIA_PROJECTION_START_FAILED",
+                    message = error.stackTraceToString(), forceFlush = true)
                 stopSelf()
             }
         }
@@ -158,6 +159,7 @@ class ScreenCaptureService : Service() {
                         confirmation = info?.confirmation ?: "ANALYZER_RETURNED_NULL",
                         errorType = analyzerException?.javaClass?.simpleName ?: if (analysisFailed) "FRAME_ANALYSIS" else null,
                         errorCode = if (analyzerException != null) "ANALYZER_EXCEPTION" else if (analysisFailed) "INSUFFICIENT_OR_INVALID_FRAME" else null,
+                        message = listOfNotNull(analyzerException?.stackTraceToString(), calibrationMessage).joinToString("\n").takeIf { it.isNotBlank() },
                         timeframe = MarketResearchEngine.calibration(this@ScreenCaptureService).timeframe,
                         calibrationSuccess = calibrationMessage?.contains("concluída", true))
                 }
