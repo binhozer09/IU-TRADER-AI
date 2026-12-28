@@ -41,10 +41,12 @@ class FloatingOverlayService : Service() {
                 previewImage.setImageDrawable(null)
                 captureDot.background = rounded(0xFF778196.toInt(), 0, 0, 20)
             } else if (intent?.action == CloudAssistEngine.ACTION_CLOUD_STATUS) {
+                // A validação remota é auxiliar: nunca substitui a confirmação da
+                // análise visual local nem transforma HTTP 404 em falha de leitura.
                 val status = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_STATUS).orEmpty()
                 val note = intent.getStringExtra(CloudAssistEngine.EXTRA_CLOUD_NOTE).orEmpty()
-                confirmationValue.text = status
-                confirmationValue.contentDescription = note
+                confirmationValue.contentDescription = listOf(status, note)
+                    .filter { it.isNotBlank() }.joinToString(" • ")
             } else {
                 updateAnalysis(intent)
                 val bytes = intent?.getByteArrayExtra(ScreenCaptureService.EXTRA_PREVIEW_JPEG)
