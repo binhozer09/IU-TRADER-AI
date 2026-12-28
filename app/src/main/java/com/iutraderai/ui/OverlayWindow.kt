@@ -153,7 +153,7 @@ class OverlayWindow(
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         nextMoveText.apply {
-            text = "PRÓXIMO MOVIMENTO: AGUARDAR\\nQualidade: aguardando candles"
+            text = "PRÓXIMO MOVIMENTO: AGUARDAR\nQualidade: aguardando candles"
             textSize = 15f
             setTextColor(0xFFFFD54F.toInt())
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
@@ -196,7 +196,7 @@ class OverlayWindow(
         bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, nextMoveText, statusText, divider, btnCalibrate))
         // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
         // tempo real (pedido dele); so somem previa, detalhe e calibrar.
-        expandOnlyViews.addAll(listOf(preview, statusText, divider, btnCalibrate))
+        expandOnlyViews.addAll(listOf(preview, nextMoveText, statusText, divider, btnCalibrate))
 
         root.addView(tools); root.addView(header)
         bodyViews.forEach { root.addView(it) }
@@ -457,8 +457,8 @@ class OverlayWindow(
             com.iutraderai.analysis.NextMove.DESCER -> "PRÓXIMO MOVIMENTO: DESCER" to 0xFFF44336.toInt()
             com.iutraderai.analysis.NextMove.AGUARDAR -> "PRÓXIMO MOVIMENTO: AGUARDAR" to 0xFFFFD54F.toInt()
         }
-        nextMoveText.text = label + "\\nQualidade dos sinais: ${prediction.quality}/100\\n" +
-            prediction.reasons.joinToString(" • ") + "\\n" + prediction.detail
+        nextMoveText.text = label + "\nQualidade dos sinais: ${prediction.quality}/100\n" +
+            prediction.reasons.joinToString(" • ") + "\n" + prediction.detail
         nextMoveText.setTextColor(color)
     }
 
