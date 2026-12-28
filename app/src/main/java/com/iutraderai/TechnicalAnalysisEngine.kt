@@ -67,7 +67,7 @@ object TechnicalAnalysisEngine {
         val rsi = wilderRsi(closes)
         // Nos primeiros candles usa períodos proporcionais ao histórico disponível.
         // Ao atingir 34 candles, volta automaticamente aos períodos clássicos 12/26/9.
-        val fastPeriod = minOf(12, maxOf(5, closes.size / 3))
+        val fastPeriod = minOf(12, maxOf(5, (closes.size + 2) / 3))
         val slowPeriod = minOf(26, maxOf(fastPeriod + 3, closes.size - 5))
         val eFast = ema(closes, fastPeriod)
         val eSlow = ema(closes, slowPeriod)
