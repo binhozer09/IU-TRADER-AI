@@ -19,6 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 class MainActivity : Activity() {
+    companion object { @Volatile private var crashHandlerInstalled = false }
     private val captureRequest = 4102
     private lateinit var permissionStatus: TextView
     private lateinit var historyStatus: TextView
@@ -31,6 +32,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLogging()
         DiagnosticEngine.record(this, "app_opened", timeframe = MarketResearchEngine.calibration(this).timeframe)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -93,12 +95,14 @@ class MainActivity : Activity() {
         }
         content.addView(historyStatus)
         content.addView(actionButton("REGISTRAR ACERTO DO ÚLTIMO SINAL") {
+            DiagnosticEngine.record(this, "last_signal_marked_win")
             val ok=MarketResearchEngine.labelLatest(this,true)
             historyStatus.text=if(ok)"ACERTO registrado após o vencimento." else
                 "Nenhum sinal vencido disponível. Aguarde o período do sinal terminar."
             refreshHistory()
         },buttonParams())
         content.addView(actionButton("REGISTRAR ERRO DO ÚLTIMO SINAL") {
+            DiagnosticEngine.record(this, "last_signal_marked_loss")
             val ok=MarketResearchEngine.labelLatest(this,false)
             historyStatus.text=if(ok)"ERRO registrado após o vencimento." else
                 "Nenhum sinal vencido disponível. Aguarde o período do sinal terminar."
@@ -111,6 +115,22 @@ class MainActivity : Activity() {
         setContentView(root)
         refreshPermissionStatus()
         refreshHistory()
+    }
+
+    private fun installCrashLogging() {
+        synchronized(MainActivity::class.java) {
+            if (crashHandlerInstalled) return
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                runCatching {
+                    DiagnosticEngine.record(applicationContext, "uncaught_exception", "error",
+                        errorType = error.javaClass.simpleName, errorCode = thread.name,
+                        message = error.stackTraceToString(), forceFlush = true)
+                }
+                previous?.uncaughtException(thread, error)
+            }
+            crashHandlerInstalled = true
+        }
     }
 
     private fun handleLogsButton() {
