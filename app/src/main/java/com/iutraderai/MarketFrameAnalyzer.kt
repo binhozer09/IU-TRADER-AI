@@ -67,16 +67,24 @@ object MarketFrameAnalyzer {
                 return
             }
             if (depth >= 32 || width < 5) return
+            val prefix = IntArray(width)
+            val suffix = IntArray(width)
+            for (i in 0 until width) {
+                prefix[i] = max(if (i == 0) 0 else prefix[i - 1], density[start + i])
+            }
+            for (i in width - 1 downTo 0) {
+                suffix[i] = max(if (i == width - 1) 0 else suffix[i + 1], density[start + i])
+            }
             var valley = -1
             var valleyValue = Int.MAX_VALUE
-            for (i in (start + 2) until (end - 2)) {
-                val leftPeak = (start until i).maxOfOrNull { density[it] } ?: 0
-                val rightPeak = ((i + 1) until end).maxOfOrNull { density[it] } ?: 0
+            for (i in 2 until width - 2) {
+                val leftPeak = prefix[i - 1]
+                val rightPeak = suffix[i + 1]
                 val smallerPeak = minOf(leftPeak, rightPeak)
-                val value = density[i]
+                val value = density[start + i]
                 val allowed = max(threshold * 2, (smallerPeak * 0.55f).toInt())
                 if (smallerPeak > 0 && value <= allowed && value < valleyValue) {
-                    valley = i
+                    valley = start + i
                     valleyValue = value
                 }
             }
