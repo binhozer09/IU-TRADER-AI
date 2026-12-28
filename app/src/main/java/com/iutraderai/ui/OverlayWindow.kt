@@ -350,7 +350,8 @@ class OverlayWindow(
         areaH: Int,
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
-        signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR
+        signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR,
+        signalReason: String = "analisando confluência"
     ) {
         val (trendLabel, color) = when (trend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
@@ -383,7 +384,7 @@ class OverlayWindow(
         when (signal) {
             com.iutraderai.analysis.TradeSignal.COMPRA -> { signalText.text = "SINAL DE COMPRA — AGORA VOCÊ PODE COMPRAR"; signalText.setTextColor(0xFF4CAF50.toInt()) }
             com.iutraderai.analysis.TradeSignal.VENDA -> { signalText.text = "SINAL DE VENDA — AGORA VOCÊ PODE VENDER"; signalText.setTextColor(0xFFF44336.toInt()) }
-            else -> { signalText.text = "SINAL: AGUARDANDO CONFIRMAÇÃO"; signalText.setTextColor(0xFFFFD54F.toInt()) }
+            else -> { signalText.text = "SINAL: AGUARDANDO — $signalReason"; signalText.setTextColor(0xFFFFD54F.toInt()) }
         }
         statusText.text = "Leitura visual: $candleCount candles válidos; " +
             "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +

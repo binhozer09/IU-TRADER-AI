@@ -94,6 +94,7 @@ class CaptureService : Service() {
     private var pendingTradeSignalFrames = 0
     private var confirmedTradeSignal = TradeSignal.AGUARDAR
     private var lastLoggedTradeSignal = TradeSignal.AGUARDAR
+    private var signalReason = "iniciando análise"
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
     private var pendingResize: Runnable? = null
@@ -379,8 +380,14 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            val candidateSignal = if (!heldLastValid && !reading.provisional)
-                TradeSignalEngine.evaluate(det.candles, reading.trend) else TradeSignal.AGUARDAR
+            val decision = if (!heldLastValid && !reading.provisional)
+                TradeSignalEngine.evaluateDetailed(det.candles, reading.trend)
+            else com.iutraderai.analysis.TradeSignalDecision(
+                TradeSignal.AGUARDAR,
+                if (heldLastValid) "aguardando novo quadro válido" else "leitura provisória"
+            )
+            val candidateSignal = decision.signal
+            signalReason = decision.reason
             if (candidateSignal == TradeSignal.AGUARDAR) {
                 pendingTradeSignal = TradeSignal.AGUARDAR
                 pendingTradeSignalFrames = 0
@@ -408,6 +415,7 @@ class CaptureService : Service() {
                 "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
                 "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
                 "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} " +
+                "sinalCandidato=$candidateSignal motivoSinal=$signalReason " +
                 "exclusaoJanela=$exclude" +
                 if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "")
 
@@ -420,7 +428,7 @@ class CaptureService : Service() {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes, confirmedTradeSignal)
+                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason)
                 if (heldLastValid) overlay?.setStatus(
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")

@@ -98,45 +98,49 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
  * Identifica oportunidades somente quando tendência, médias, candle e
  * confluência apontam para o mesmo lado. Não é previsão nem garantia.
  */
+data class TradeSignalDecision(val signal: TradeSignal, val reason: String)
+
+/** Confirmação objetiva do sinal; RSI extremo não bloqueia momentum alinhado. */
 object TradeSignalEngine {
-    fun evaluate(candles: List<Candle>, trend: Trend): TradeSignal {
-        if (candles.size < 5 || (trend != Trend.ALTA && trend != Trend.BAIXA)) {
-            return TradeSignal.AGUARDAR
-        }
+    fun evaluate(candles: List<Candle>, trend: Trend): TradeSignal =
+        evaluateDetailed(candles, trend).signal
+
+    fun evaluateDetailed(candles: List<Candle>, trend: Trend): TradeSignalDecision {
+        fun wait(reason: String) = TradeSignalDecision(TradeSignal.AGUARDAR, reason)
+        if (candles.size < 10) return wait("aguardando 10 candles válidos")
+        if (trend != Trend.ALTA && trend != Trend.BAIXA) return wait("tendência ainda lateral")
         val score = Descriptive.score(candles)
         val strength = Descriptive.strength(score, trend)
-        if (strength != TrendStrength.MODERADA && strength != TrendStrength.FORTE) return TradeSignal.AGUARDAR
+        if (strength != TrendStrength.MODERADA && strength != TrendStrength.FORTE)
+            return wait("tendência ainda sem força suficiente")
         val closes = candles.map { it.close }
-        val emaFast = Indicators.ema(closes, 5) ?: return TradeSignal.AGUARDAR
-        val emaSlow = Indicators.ema(closes, 10) ?: return TradeSignal.AGUARDAR
-        val smaFast = Indicators.sma(closes, 5) ?: return TradeSignal.AGUARDAR
-        val smaSlow = Indicators.sma(closes, 10) ?: return TradeSignal.AGUARDAR
+        val emaFast = Indicators.ema(closes, 5) ?: return wait("calculando EMA")
+        val emaSlow = Indicators.ema(closes, 10) ?: return wait("calculando EMA")
+        val smaFast = Indicators.sma(closes, 5) ?: return wait("calculando SMA")
+        val smaSlow = Indicators.sma(closes, 10) ?: return wait("calculando SMA")
+        if (Indicators.isConsolidation(candles)) return wait("mercado em consolidação")
         val votes = Descriptive.votes(candles)
         val last = candles.last()
-        if (Indicators.isConsolidation(candles)) return TradeSignal.AGUARDAR
-
+        val rsi = Indicators.rsi(closes, minOf(14, closes.size - 1).coerceAtLeast(2))
+        val macd = Indicators.macd(closes)
         return when (trend) {
             Trend.ALTA -> {
-                val rsi = Indicators.rsi(closes, minOf(14, closes.size - 1).coerceAtLeast(2))
-                val macd = Indicators.macd(closes)
-                val aligned = emaFast > emaSlow && smaFast > smaSlow &&
-                    last.direction == CandleDirection.ALTA &&
-                    votes.alta >= 3 && votes.alta - votes.baixa >= 2 &&
-                    (rsi == null || rsi in 45.0..70.0) &&
-                    (macd == null || macd.histogram > 0.0)
-                if (aligned) TradeSignal.COMPRA else TradeSignal.AGUARDAR
+                if (emaFast <= emaSlow || smaFast <= smaSlow) return wait("aguardando alinhamento das médias para COMPRA")
+                if (last.direction != CandleDirection.ALTA) return wait("aguardando candle comprador")
+                if (votes.alta < 3 || votes.alta - votes.baixa < 1) return wait("confluência compradora ainda baixa (${votes.alta} confirmações)")
+                if (rsi != null && rsi < 50.0) return wait("momentum ainda não confirmou COMPRA")
+                if (macd != null && macd.histogram <= 0.0) return wait("aguardando MACD comprador")
+                TradeSignalDecision(TradeSignal.COMPRA, "confirmação compradora alinhada")
             }
             Trend.BAIXA -> {
-                val rsi = Indicators.rsi(closes, minOf(14, closes.size - 1).coerceAtLeast(2))
-                val macd = Indicators.macd(closes)
-                val aligned = emaFast < emaSlow && smaFast < smaSlow &&
-                    last.direction == CandleDirection.BAIXA &&
-                    votes.baixa >= 3 && votes.baixa - votes.alta >= 2 &&
-                    (rsi == null || rsi in 30.0..55.0) &&
-                    (macd == null || macd.histogram < 0.0)
-                if (aligned) TradeSignal.VENDA else TradeSignal.AGUARDAR
+                if (emaFast >= emaSlow || smaFast >= smaSlow) return wait("aguardando alinhamento das médias para VENDA")
+                if (last.direction != CandleDirection.BAIXA) return wait("aguardando candle vendedor")
+                if (votes.baixa < 3 || votes.baixa - votes.alta < 1) return wait("confluência vendedora ainda baixa (${votes.baixa} confirmações)")
+                if (rsi != null && rsi > 50.0) return wait("momentum ainda não confirmou VENDA")
+                if (macd != null && macd.histogram >= 0.0) return wait("aguardando MACD vendedor")
+                TradeSignalDecision(TradeSignal.VENDA, "confirmação vendedora alinhada")
             }
-            else -> TradeSignal.AGUARDAR
+            else -> wait("tendência lateral")
         }
     }
 }
