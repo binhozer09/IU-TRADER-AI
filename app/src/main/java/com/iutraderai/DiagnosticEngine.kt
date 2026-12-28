@@ -6,16 +6,12 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Background diagnostics. Only bounded technical counters/status values are sent.
- * Screen pixels, screenshots, account data, URLs, credentials and user identifiers
- * are intentionally excluded.
+ * Local-only technical diagnostics. No data is sent over the network.
  */
 object DiagnosticEngine {
     private const val PREFS = "iu_diagnostics"
     private const val QUEUE = "pending_events"
     private const val MAX_QUEUE = 120
-
-    }
     private val lock = Any()
 
     fun record(
