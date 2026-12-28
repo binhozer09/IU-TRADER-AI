@@ -60,6 +60,7 @@ class OverlayWindow(
     private val trendText = TextView(context)
     private val readingText = TextView(context)
     private val confirmText = TextView(context)
+    private val signalText = TextView(context)
     private val statusText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
@@ -148,6 +149,7 @@ class OverlayWindow(
         trendText.apply { text = "Tendência: Em avaliação"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
+        signalText.apply { text = "SINAL: AGUARDANDO CONFIRMAÇÃO"; textSize = 17f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD); setPadding(0, dp(8), 0, dp(8)) }
 
         statusText.setTextColor(0xFFC7D3E8.toInt())
         statusText.textSize = 11.5f
@@ -178,7 +180,7 @@ class OverlayWindow(
         val rowTrend = row("\u2197", trendText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
-        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, statusText, divider, btnCalibrate))
+        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, signalText, statusText, divider, btnCalibrate))
         // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
         // tempo real (pedido dele); so somem previa, detalhe e calibrar.
         expandOnlyViews.addAll(listOf(preview, statusText, divider, btnCalibrate))
@@ -347,7 +349,8 @@ class OverlayWindow(
         areaW: Int,
         areaH: Int,
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
-        votes: com.iutraderai.analysis.ConfluenceVotes? = null
+        votes: com.iutraderai.analysis.ConfluenceVotes? = null,
+        signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR
     ) {
         val (trendLabel, color) = when (trend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
@@ -377,6 +380,11 @@ class OverlayWindow(
         }
         confirmText.text = "Confirmação: $quality ($candleCount candles)" +
             (votes?.let { " • ${it.alta} alta / ${it.baixa} baixa / ${it.lateral} lateral" } ?: "")
+        when (signal) {
+            com.iutraderai.analysis.TradeSignal.COMPRA -> { signalText.text = "SINAL DE COMPRA — AGORA VOCÊ PODE COMPRAR"; signalText.setTextColor(0xFF4CAF50.toInt()) }
+            com.iutraderai.analysis.TradeSignal.VENDA -> { signalText.text = "SINAL DE VENDA — AGORA VOCÊ PODE VENDER"; signalText.setTextColor(0xFFF44336.toInt()) }
+            else -> { signalText.text = "SINAL: AGUARDANDO CONFIRMAÇÃO"; signalText.setTextColor(0xFFFFD54F.toInt()) }
+        }
         statusText.text = "Leitura visual: $candleCount candles válidos; " +
             "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +
             "em área ${areaW}x${areaH}."
