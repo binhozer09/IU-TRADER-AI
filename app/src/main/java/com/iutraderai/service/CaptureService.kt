@@ -481,7 +481,7 @@ class CaptureService : Service() {
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
                 signalCycle.update(internalMove, nextMove, predictorCandles, now)
             } else null
-            val analysisStage = signalCycle.progressMessage(internalMove)
+            val analysisStage = signalCycle.progressMessage(internalMove, now)
             if (analysisStage != null) {
                 mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
             }
