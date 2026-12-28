@@ -147,7 +147,7 @@ class ScreenCaptureService : Service() {
                 val activeCount = Regex("(\\d+) colunas coloridas").find(diagnosticDetail)?.groupValues?.getOrNull(1)?.toIntOrNull()
                 val region = Regex("área (\\d+)×(\\d+)").find(diagnosticDetail)
                 val analysisFailed = analyzerException != null || info == null || info.confirmation.contains("falha", true) || info.confirmation.contains("inválid", true)
-                if (frameCount % 1L == 0L || analysisFailed || calibrationMessage != null) {
+                if (frameCount % 5L == 0L || analysisFailed || calibrationMessage != null) {
                     DiagnosticEngine.record(this@ScreenCaptureService,
                         if (analysisFailed) "frame_analysis_error" else "frame_analysis",
                         if (analysisFailed) "warning" else "info",
@@ -159,7 +159,9 @@ class ScreenCaptureService : Service() {
                         confirmation = info?.confirmation ?: "ANALYZER_RETURNED_NULL",
                         errorType = analyzerException?.javaClass?.simpleName ?: if (analysisFailed) "FRAME_ANALYSIS" else null,
                         errorCode = if (analyzerException != null) "ANALYZER_EXCEPTION" else if (analysisFailed) "INSUFFICIENT_OR_INVALID_FRAME" else null,
-                        message = listOfNotNull(analyzerException?.stackTraceToString(), calibrationMessage).joinToString("\n").takeIf { it.isNotBlank() },
+                        message = listOfNotNull(diagnosticDetail.takeIf { it.isNotBlank() },
+                            analyzerException?.stackTraceToString(), calibrationMessage)
+                            .joinToString("\n").takeIf { it.isNotBlank() }?.take(3000),
                         timeframe = MarketResearchEngine.calibration(this@ScreenCaptureService).timeframe,
                         calibrationSuccess = calibrationMessage?.contains("concluída", true))
                 }
