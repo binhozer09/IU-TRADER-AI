@@ -36,7 +36,8 @@ class SignalCycleController(
 
     @Synchronized
     fun update(
-        prediction: NextMovePrediction,
+        internalPrediction: NextMovePrediction,
+        currentPrediction: NextMovePrediction,
         candles: List<Candle>,
         now: Long
     ): Event? {
@@ -51,13 +52,13 @@ class SignalCycleController(
         if (!price.isFinite()) return null
         val active = candidate
         if (active == null) {
-            if (prediction.direction == NextMove.AGUARDAR) return null
+            if (internalPrediction.direction == NextMove.AGUARDAR) return null
             val avgRange = candles.takeLast(12)
                 .map { (it.high - it.low).coerceAtLeast(0.0001) }
                 .average().coerceAtLeast(0.0001)
             val threshold = max(avgRange * 0.08, 0.001)
-            candidate = Candidate(prediction.direction, price, threshold, now)
-            return Event(EventType.CANDIDATE_STARTED, prediction.direction, price, price, threshold)
+            candidate = Candidate(internalPrediction.direction, price, threshold, now)
+            return Event(EventType.CANDIDATE_STARTED, internalPrediction.direction, price, price, threshold)
         }
 
         if (now - active.startedAt >= validationTimeoutMs) {
@@ -83,12 +84,17 @@ class SignalCycleController(
 
         candidate = null
         // A leitura atual precisa continuar confirmando a direção original.
-        if (prediction.direction != active.direction) {
+        if (currentPrediction.direction != active.direction) {
             return Event(EventType.VALIDATED_WITHOUT_SIGNAL, active.direction, active.anchor, price, active.threshold)
         }
         publicUntil = now + publicSignalDurationMs
-        return Event(EventType.SIGNAL_PUBLISHED, active.direction, active.anchor, price, active.threshold, prediction)
+        return Event(EventType.SIGNAL_PUBLISHED, active.direction, active.anchor, price, active.threshold, currentPrediction)
     }
+
+    /** Compatibilidade para chamadas antigas e testes. */
+    @Synchronized
+    fun update(prediction: NextMovePrediction, candles: List<Candle>, now: Long): Event? =
+        update(prediction, prediction, candles, now)
 
     @Synchronized
     fun reset() {
