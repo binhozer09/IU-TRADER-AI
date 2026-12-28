@@ -27,6 +27,7 @@ import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.FrameBuffer
+import com.iutraderai.analysis.NextMovePredictor
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.TrendStabilizer
@@ -380,6 +381,8 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
+            val nextMove = if (heldLastValid) NextMovePredictor.evaluate(emptyList())
+                else NextMovePredictor.evaluate(det.candles, reading)
             val decision = if (!heldLastValid && !reading.provisional)
                 TradeSignalEngine.evaluateDetailed(det.candles, reading.trend)
             else com.iutraderai.analysis.TradeSignalDecision(
@@ -416,6 +419,7 @@ class CaptureService : Service() {
                 "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
                 "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} " +
                 "sinalCandidato=$candidateSignal motivoSinal=$signalReason " +
+                "proximoMovimento=${nextMove.direction} qualidade=${nextMove.quality} motivos=${nextMove.reasons} " +
                 "exclusaoJanela=$exclude" +
                 if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "")
 
@@ -432,6 +436,7 @@ class CaptureService : Service() {
                 if (heldLastValid) overlay?.setStatus(
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")
+                overlay?.setNextMove(nextMove)
                 overlay?.setPreview(thumb)
             }
         } catch (t: Throwable) {
