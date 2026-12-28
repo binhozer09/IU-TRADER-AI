@@ -38,6 +38,9 @@ data class DetectionResult(
 
 enum class Trend { ALTA, BAIXA, LATERAL, INSUFICIENTE }
 
+/** Sinal técnico confirmado por confluência; não garante movimento futuro. */
+enum class TradeSignal { AGUARDAR, COMPRA, VENDA }
+
 data class IndicatorSet(
     val smaFast: Double?,
     val smaSlow: Double?,
@@ -72,7 +75,8 @@ data class Reading(
     val summary: String,
     val strength: TrendStrength = TrendStrength.INDEFINIDA,
     val confluenceVotes: ConfluenceVotes? = null,
-    val score: Double = 0.0
+    val score: Double = 0.0,
+    val signal: TradeSignal = TradeSignal.AGUARDAR
 )
 
 data class BacktestResult(
