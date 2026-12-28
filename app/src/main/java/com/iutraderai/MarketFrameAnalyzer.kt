@@ -203,7 +203,10 @@ object MarketFrameAnalyzer {
         val active=BooleanArray(rw){green[it]+red[it]>=threshold}
         val candles=mutableListOf<TechnicalAnalysisEngine.Candle>()
         val density=IntArray(rw){green[it]+red[it]}
-        val maxWidth=max(18,rw/10)
+        // Barras/candles ocupam uma fração pequena da largura do gráfico.
+        // O limite anterior (10% da área) agrupava várias velas em um único bloco
+        // e fazia 951 colunas coloridas virarem apenas 2–3 candles.
+        val maxWidth=max(8, minOf(18, rw/55))
         val segments=mutableListOf<IntRange>()
         var col=0
         while(col<rw){
@@ -212,15 +215,19 @@ object MarketFrameAnalyzer {
             while(col<rw&&active[col])col++
             segments.addAll(splitColumnRunForCandles(density,from,col,maxWidth,threshold))
         }
+        var rejectedSegments = 0
         for(segment in segments){
             val from=segment.first
             val end=segment.last+1
+            val width=end-from
+            // Ignora ruído de 1 pixel e blocos ainda largos demais para representar
+            // uma vela individual; não os transforma artificialmente em OHLC.
+            if(width < 2 || width > maxWidth) { rejectedSegments++; continue }
             var gc=0;var rc=0;var hi=y1;var lo=y0
             for(cx in from until end){
                 gc+=green[cx];rc+=red[cx];hi=minOf(hi,top[cx]);lo=maxOf(lo,bottom[cx])
             }
-            val width=end-from
-            if(gc+rc<threshold*2 || lo<=hi)continue
+            if(gc+rc<threshold*2 || lo<=hi) { rejectedSegments++; continue }
             val rows=IntArray(rh)
             for(cx in from until end){
                 var cy=y0
@@ -253,14 +260,14 @@ object MarketFrameAnalyzer {
         }
         if(candles.size<3)return FrameInfo(image.width,image.height,samples,(lum/samples).toInt(),
             "AGUARDANDO","Em avaliação","Leitura insuficiente",
-            "Leitura visual: ${candles.size} candles válidos; são necessários pelo menos 3 para estimar a tendência provisória. ${active.count { it }} colunas coloridas em área ${rw}×${rh}.")
+            "Leitura visual: ${candles.size} candles válidos; são necessários pelo menos 3 para estimar a tendência provisória. ${active.count { it }} colunas coloridas, ${segments.size} segmentos candidatos, ${rejectedSegments} rejeitados (largura máxima ${maxWidth}px) em área ${rw}×${rh}.")
         // Mesmo com apenas 3 ou 4 candles, alimenta o histórico e publica uma
         // tendência provisória. O sinal continua bloqueado até haver 5 candles válidos.
         val rolling=MarketResearchEngine.updateRollingCandles(context,candles)
         if(rolling.size<TechnicalAnalysisEngine.MIN_CANDLES)return FrameInfo(image.width,image.height,
             samples,(lum/samples).toInt(),"AGUARDANDO",previewTrend(rolling),
             "Aquecimento do histórico: ${rolling.size}/${TechnicalAnalysisEngine.MIN_CANDLES}",
-            "Tendência provisória calculada com ${rolling.size} candles. Indicadores e confirmação aguardam pelo menos ${TechnicalAnalysisEngine.MIN_CANDLES} candles válidos; sinal permanece bloqueado para evitar entrada sem dados suficientes. Leitura visual: ${candles.size} candles; ${active.count { it }} colunas coloridas em área ${rw}×${rh}.")
+            "Tendência provisória calculada com ${rolling.size} candles. Indicadores e confirmação aguardam pelo menos ${TechnicalAnalysisEngine.MIN_CANDLES} candles válidos; sinal permanece bloqueado para evitar entrada sem dados suficientes. Leitura visual: ${candles.size} candles válidos de ${segments.size} segmentos candidatos; ${active.count { it }} colunas coloridas, ${rejectedSegments} segmentos rejeitados (limite ${maxWidth}px) em área ${rw}×${rh}.")
         val base=TechnicalAnalysisEngine.analyze(rolling.takeLast(200))
         val levels=MarketResearchEngine.applyLevelFilter(rolling,base)
         val final=MarketResearchEngine.applyAdaptiveFilter(context,levels)
