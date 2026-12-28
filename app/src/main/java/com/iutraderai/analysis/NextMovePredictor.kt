@@ -13,110 +13,172 @@ data class NextMovePrediction(
     val detail: String
 )
 
-/** Integra candles fechados com a leitura do motor Expert/TwoScale da 1.7. */
+/**
+ * Estimativa direcional baseada nos candles visíveis.
+ * O candle em formação nunca decide sozinho; RSI extremo não é gatilho
+ * de reversão; movimentos contra a tendência exigem confirmação estrutural.
+ */
 object NextMovePredictor {
-    private const val MIN_CANDLES = 8
+    private const val MIN_CLOSED_CANDLES = 10
 
     fun evaluate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction {
-        if (candles.size < MIN_CANDLES) return NextMovePrediction(
-            NextMove.AGUARDAR, 0, listOf("Aguardando pelo menos $MIN_CANDLES candles fechados válidos"),
-            "Dados insuficientes para avaliar o próximo movimento."
+        val deduped = CandleDedup.dedupe(candles).first
+        val (closed, forming) = ClosedCandles.split(deduped)
+        val valid = closed.filter { c ->
+            c.high >= c.low && c.open.isFinite() && c.close.isFinite() &&
+                c.high.isFinite() && c.low.isFinite() && c.high - c.low > 0.000001
+        }
+        if (valid.size < MIN_CLOSED_CANDLES) return waiting(
+            "Aguardando pelo menos $MIN_CLOSED_CANDLES candles fechados válidos; encontrados ${valid.size}."
         )
 
-        val recent = candles.takeLast(12)
-        val last = recent.last()
-        val avgRange = recent.map { max(it.high - it.low, 0.0001) }.average().coerceAtLeast(0.0001)
-        val momentum = ((recent.last().close - recent.first().close) /
-            (avgRange * (recent.size - 1))).coerceIn(-1.0, 1.0)
-
-        val weightedBodies = recent.takeLast(5).mapIndexed { index, candle ->
-            val range = max(candle.high - candle.low, 0.0001)
-            ((candle.close - candle.open) / range).coerceIn(-1.0, 1.0) * (index + 1)
-        }
-        val bodyMomentum = (weightedBodies.sum() / 15.0).coerceIn(-1.0, 1.0)
-
-        val candleRange = max(last.high - last.low, 0.0001)
-        val upperWick = (last.high - max(last.open, last.close)).coerceAtLeast(0.0) / candleRange
-        val lowerWick = (minOf(last.open, last.close) - last.low).coerceAtLeast(0.0) / candleRange
-        val closePosition = ((last.close - last.low) / candleRange).coerceIn(0.0, 1.0)
-        var rejection = 0.0
-        if (lowerWick >= 0.42 && closePosition >= 0.62) rejection += 0.65
-        if (upperWick >= 0.42 && closePosition <= 0.38) rejection -= 0.65
-
-        val previous = recent[recent.lastIndex - 1]
-        val previousRange = max(previous.high - previous.low, 0.0001)
-        val lastBody = abs(last.close - last.open) / candleRange
-        val previousBody = abs(previous.close - previous.open) / previousRange
-        if (last.direction != previous.direction && lastBody > previousBody * 1.15) {
-            rejection += if (last.direction == CandleDirection.ALTA) 0.25 else -0.25
-        }
+        val recent = valid.takeLast(24)
+        val avgRange = recent.map { (it.high - it.low).coerceAtLeast(0.0001) }
+            .average().coerceAtLeast(0.0001)
+        val closes = recent.map { it.close }
+        val short = normalizedMove(closes, 4, avgRange)
+        val medium = normalizedMove(closes, 8, avgRange)
+        val long = normalizedMove(closes, minOf(16, closes.size - 1), avgRange)
+        val bodyPressure = bodyPressure(recent.takeLast(8))
+        val structure = structureDirection(recent)
+        val acceleration = (short - normalizedMove(closes.dropLast(4), 4, avgRange))
+            .coerceIn(-1.0, 1.0)
+        val breakout = breakoutDirection(recent, avgRange)
+        val formingPressure = forming?.let { formingSignal(it) } ?: 0.0
 
         val indicators = reading?.indicators
-        var indicatorVote = 0.0
+        var indicator = 0.0
         if (indicators != null) {
             val fast = indicators.emaFast
             val slow = indicators.emaSlow
-            if (fast != null && slow != null && abs(fast - slow) > avgRange * 0.03) {
-                indicatorVote += if (fast > slow) 0.35 else -0.35
+            if (fast != null && slow != null)
+                indicator += ((fast - slow) / (avgRange * 2.5)).coerceIn(-1.0, 1.0) * 0.45
+            // RSI extremo mede força; não significa reversão automática.
+            indicators.rsi?.let { rsi ->
+                indicator += ((rsi - 50.0) / 35.0).coerceIn(-1.0, 1.0) * 0.20
             }
-            indicators.macdHistogram?.let { indicatorVote += if (it > 0) 0.15 else if (it < 0) -0.15 else 0.0 }
-            indicators.rsi?.let {
-                if (it <= 30.0) indicatorVote += 0.15
-                if (it >= 70.0) indicatorVote -= 0.15
+            indicators.macdHistogram?.let { hist ->
+                indicator += (hist / (avgRange * 1.5)).coerceIn(-1.0, 1.0) * 0.35
             }
         }
+        indicator = indicator.coerceIn(-1.0, 1.0)
+        val expert = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
+        val trend = reading?.trend ?: inferTrend(short, medium, long, structure)
 
-        // A pontuação/tendência abaixo vêm do Expert + TwoScale da versão 1.7.
-        val expertScore = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
-        val trendVote = when (reading?.trend) {
-            Trend.ALTA -> 0.20
-            Trend.BAIXA -> -0.20
-            else -> 0.0
-        }
-        val lateralPenalty = if (reading?.regime == MarketRegime.LATERAL) 0.78 else 1.0
-        val score = ((momentum * 0.22) + (bodyMomentum * 0.22) +
-            (rejection.coerceIn(-1.0, 1.0) * 0.12) +
-            (indicatorVote.coerceIn(-0.6, 0.6) * 0.10) +
-            (expertScore * 0.26) + (trendVote * 0.08))
-            .coerceIn(-1.0, 1.0) * lateralPenalty
+        var score = (
+            short * 0.18 + medium * 0.17 + long * 0.13 +
+            bodyPressure * 0.14 + structure * 0.13 + acceleration * 0.08 +
+            breakout * 0.07 + formingPressure * 0.03 + indicator * 0.04 +
+            expert * 0.03
+        ).coerceIn(-1.0, 1.0)
 
+        val strongUp = trend == Trend.ALTA && medium > 0.08 && long > 0.10 && structure > -0.10
+        val strongDown = trend == Trend.BAIXA && medium < -0.08 && long < -0.10 && structure < 0.10
+        // Contra-tendência só é aceita quando há quebra + perda de força
+        // em vários horizontes, não por um pavio ou candle isolado.
+        val confirmedBearBreak = short < -0.28 && medium < -0.12 &&
+            acceleration < -0.12 && breakout < -0.20 && structure < -0.12
+        val confirmedBullBreak = short > 0.28 && medium > 0.12 &&
+            acceleration > 0.12 && breakout > 0.20 && structure > 0.12
+        if (strongUp && !confirmedBearBreak) score = max(score, 0.18)
+        if (strongDown && !confirmedBullBreak) score = minOf(score, -0.18)
+
+        val factors = listOf(short, medium, long, bodyPressure, structure, acceleration, breakout)
+        val upVotes = factors.count { it > 0.10 }
+        val downVotes = factors.count { it < -0.10 }
         val reasons = mutableListOf<String>()
-        reasons += when {
-            momentum > 0.18 -> "Momentum recente aponta para cima"
-            momentum < -0.18 -> "Momentum recente aponta para baixo"
-            else -> "Momentum sem direção dominante"
-        }
-        reasons += when {
-            bodyMomentum > 0.18 -> "Candles recentes mostram pressão compradora"
-            bodyMomentum < -0.18 -> "Candles recentes mostram pressão vendedora"
-            else -> "Força dos candles recentes está equilibrada"
-        }
-        if (reading != null) {
-            reasons += "Motor Expert: ${reading.trend.name} (força ${reading.strength.name.lowercase()})"
-            indicators?.rsi?.let { reasons += "RSI: ${"%.0f".format(it)}" }
-        }
-        if (rejection > 0.25) reasons += "Pavio inferior indica rejeição de preços baixos"
-        if (rejection < -0.25) reasons += "Pavio superior indica rejeição de preços altos"
+        reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
+        reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
+        reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
+        if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
+        indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
+        reasons += "Tendência de contexto: ${trend.name}"
 
-        val confidence = reading?.confidence ?: 0.0
+        val conflictsWithUp = trend == Trend.ALTA && !confirmedBearBreak
+        val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
         val direction = when {
-            abs(score) < 0.30 -> NextMove.AGUARDAR
-            reading != null && confidence < 0.28 -> NextMove.AGUARDAR
-            reading?.regime == MarketRegime.LATERAL && abs(score) < 0.43 -> NextMove.AGUARDAR
-            score >= 0.30 -> NextMove.SUBIR
-            score <= -0.30 -> NextMove.DESCER
+            score >= 0.24 && upVotes >= 4 && !conflictsWithDown -> NextMove.SUBIR
+            score <= -0.24 && downVotes >= 4 && !conflictsWithUp -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
-        val quality = if (direction == NextMove.AGUARDAR) {
-            (30 + abs(score) * 30).toInt().coerceIn(30, 55)
-        } else {
-            (48 + abs(score) * 28 + confidence * 9).toInt().coerceIn(48, 82)
+        val agreement = max(upVotes, downVotes) / 7.0
+        val quality = when (direction) {
+            NextMove.AGUARDAR -> (35 + abs(score) * 22 + agreement * 8).toInt().coerceIn(35, 58)
+            else -> (52 + abs(score) * 22 + agreement * 10).toInt().coerceIn(52, 84)
         }
         val detail = when (direction) {
-            NextMove.SUBIR -> "O conjunto de sinais favorece alta. Aguarde confirmação do movimento."
-            NextMove.DESCER -> "O conjunto de sinais favorece baixa. Aguarde confirmação do movimento."
-            NextMove.AGUARDAR -> "Sinais mistos, fracos ou mercado lateral. Melhor aguardar."
+            NextMove.SUBIR -> "Os horizontes e a pressão compradora estão alinhados. É uma estimativa, não garantia de alta."
+            NextMove.DESCER -> "Os horizontes e a pressão vendedora estão alinhados, com confirmação além de um candle isolado. É uma estimativa, não garantia de queda."
+            NextMove.AGUARDAR -> "Os sinais ainda não confirmam uma direção com concordância suficiente. Melhor aguardar."
         }
-        return NextMovePrediction(direction, quality, reasons.take(4), detail)
+        return NextMovePrediction(direction, quality, reasons.take(6), detail)
     }
+
+    private fun normalizedMove(values: List<Double>, bars: Int, avgRange: Double): Double {
+        if (values.size < 2) return 0.0
+        val n = minOf(bars, values.size - 1)
+        return ((values.last() - values[values.size - 1 - n]) /
+            (avgRange * n * 0.85)).coerceIn(-1.0, 1.0)
+    }
+
+    private fun bodyPressure(candles: List<Candle>): Double {
+        if (candles.isEmpty()) return 0.0
+        var weighted = 0.0
+        var totalWeight = 0.0
+        candles.forEachIndexed { index, c ->
+            val range = (c.high - c.low).coerceAtLeast(0.0001)
+            val body = ((c.close - c.open) / range).coerceIn(-1.0, 1.0)
+            val weight = 0.65 + 0.35 * (index + 1) / candles.size
+            weighted += body * weight
+            totalWeight += weight
+        }
+        return if (totalWeight == 0.0) 0.0 else (weighted / totalWeight).coerceIn(-1.0, 1.0)
+    }
+
+    private fun structureDirection(candles: List<Candle>): Double {
+        if (candles.size < 6) return 0.0
+        val half = candles.size / 2
+        val first = candles.take(half)
+        val last = candles.takeLast(half)
+        val highShift = last.maxOf { it.high } - first.maxOf { it.high }
+        val lowShift = last.minOf { it.low } - first.minOf { it.low }
+        val scale = candles.map { it.high - it.low }.average().coerceAtLeast(0.0001) * 5.0
+        return ((highShift + lowShift) / (2.0 * scale)).coerceIn(-1.0, 1.0)
+    }
+
+    private fun breakoutDirection(candles: List<Candle>, avgRange: Double): Double {
+        if (candles.size < 7) return 0.0
+        val last = candles.last()
+        val prior = candles.dropLast(1).takeLast(6)
+        val body = abs(last.close - last.open)
+        val conviction = (body / (avgRange * 0.75)).coerceIn(0.0, 1.0)
+        return when {
+            last.close > prior.maxOf { it.high } && last.close > last.open -> conviction
+            last.close < prior.minOf { it.low } && last.close < last.open -> -conviction
+            else -> 0.0
+        }
+    }
+
+    private fun formingSignal(candle: FormingInfo): Double {
+        val direction = when (candle.direction) {
+            CandleDirection.ALTA -> 1.0
+            CandleDirection.BAIXA -> -1.0
+            CandleDirection.NEUTRO -> 0.0
+        }
+        return (direction * candle.bodyFraction.coerceIn(0.0, 1.0)).coerceIn(-1.0, 1.0)
+    }
+
+    private fun inferTrend(short: Double, medium: Double, long: Double, structure: Double): Trend =
+        when {
+            short > 0.12 && medium > 0.08 && (long > 0.04 || structure > 0.12) -> Trend.ALTA
+            short < -0.12 && medium < -0.08 && (long < -0.04 || structure < -0.12) -> Trend.BAIXA
+            else -> Trend.LATERAL
+        }
+
+    private fun waiting(message: String) = NextMovePrediction(
+        NextMove.AGUARDAR, 0, listOf(message),
+        "Dados insuficientes ou inválidos para estimar o próximo movimento."
+    )
+
+    private fun fmt(value: Double) = "%.2f".format(value)
 }
