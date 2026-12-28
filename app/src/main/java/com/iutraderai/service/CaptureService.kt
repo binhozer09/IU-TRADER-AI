@@ -93,6 +93,7 @@ class CaptureService : Service() {
     private var pendingTradeSignal = TradeSignal.AGUARDAR
     private var pendingTradeSignalFrames = 0
     private var confirmedTradeSignal = TradeSignal.AGUARDAR
+    private var lastLoggedTradeSignal = TradeSignal.AGUARDAR
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
     private var pendingResize: Runnable? = null
@@ -384,6 +385,7 @@ class CaptureService : Service() {
                 pendingTradeSignal = TradeSignal.AGUARDAR
                 pendingTradeSignalFrames = 0
                 confirmedTradeSignal = TradeSignal.AGUARDAR
+                lastLoggedTradeSignal = TradeSignal.AGUARDAR
             } else if (candidateSignal == pendingTradeSignal) {
                 pendingTradeSignalFrames++
                 if (pendingTradeSignalFrames >= 3) confirmedTradeSignal = candidateSignal
@@ -392,8 +394,9 @@ class CaptureService : Service() {
                 pendingTradeSignalFrames = 1
                 confirmedTradeSignal = TradeSignal.AGUARDAR
             }
-            if (confirmedTradeSignal != TradeSignal.AGUARDAR) {
+            if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
                 LogStore.log("sinal", "sinal confirmado=$confirmedTradeSignal após $pendingTradeSignalFrames quadros consecutivos")
+                lastLoggedTradeSignal = confirmedTradeSignal
             }
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
