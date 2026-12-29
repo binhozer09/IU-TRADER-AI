@@ -45,6 +45,7 @@ import com.iutraderai.analysis.SceneChangeDetector
 import com.iutraderai.analysis.SceneSignatures
 import com.iutraderai.analysis.SmarterAnalyzer
 import com.iutraderai.analysis.TrendStabilizer
+import com.iutraderai.analysis.Trend
 import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
 import com.iutraderai.ui.OverlayWindow
