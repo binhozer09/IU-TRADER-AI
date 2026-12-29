@@ -460,8 +460,20 @@ object CandleDetector {
             else -> CandleDirection.NEUTRO
         }
         fun norm(y: Int) = (region.bottom - 1 - y).toDouble() / max(1, region.height - 1)
-        val openY = if (dir == CandleDirection.ALTA) bodyBottom else bodyTop
-        val closeY = if (dir == CandleDirection.ALTA) bodyTop else bodyBottom
+        // Candle neutro/doji não deve ser forçado artificialmente para baixa.
+        // Mantém abertura e fechamento no centro do corpo quando as cores
+        // não permitem determinar uma direção confiável.
+        val bodyMid = (bodyTop + bodyBottom) / 2
+        val openY = when (dir) {
+            CandleDirection.ALTA -> bodyBottom
+            CandleDirection.BAIXA -> bodyTop
+            CandleDirection.NEUTRO -> bodyMid
+        }
+        val closeY = when (dir) {
+            CandleDirection.ALTA -> bodyTop
+            CandleDirection.BAIXA -> bodyBottom
+            CandleDirection.NEUTRO -> bodyMid
+        }
         return Candle(
             centerX = (gl + gr) / 2, widthPx = gw, direction = dir,
             open = norm(openY), high = norm(wickTop), low = norm(wickBottom),
