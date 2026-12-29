@@ -65,7 +65,8 @@ class SignalCycleController(
             if (currentPrediction.direction != NextMove.AGUARDAR) {
                 approvedAt = 0L
                 publicUntil = now + publicSignalDurationMs
-                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, anchor = price, price = price, prediction = currentPrediction)
+                val publishedPrice = livePrice ?: candles.lastOrNull()?.close
+                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, anchor = publishedPrice, price = publishedPrice, prediction = currentPrediction)
             }
             if (elapsed >= userForecastWaitMs) {
                 approvedAt = 0L
