@@ -112,13 +112,13 @@ class OverlayWindow(
     init {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
-        // Visual igual ao print do usuario: fundo azul-marinho escuro,
-        // borda verde-azulada, cantos bem arredondados.
+        // 1.35 (só aparência): fundo preto, borda roxa neon e
+        // cartões coloridos, como a imagem de referência dele.
         root.background = GradientDrawable().apply {
-            setColor(0xF20A1626.toInt()); cornerRadius = dp(24).toFloat()
-            setStroke(dp(2), 0xFF00C2A8.toInt())
+            setColor(0xF5050510.toInt()); cornerRadius = dp(22).toFloat()
+            setStroke(dp(2), 0xFF9D4DFF.toInt())
         }
-        root.setPadding(dp(16), dp(12), dp(16), dp(14))
+        root.setPadding(dp(12), dp(8), dp(12), dp(12))
         // Largura fixa: sem isso o texto longo estica a janela e ela cobre
         // o grafico (print dele: ~67% da largura em paisagem).
         params.width = dp(OverlayGeometry.widthDp(false, screenWidthDp()))
@@ -128,17 +128,35 @@ class OverlayWindow(
             if (bold) setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
         }
 
+        fun card(view: android.view.View, fill: Int, stroke: Int): LinearLayout =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(fill); cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), stroke)
+                }
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6) }
+                addView(view)
+            }
+
         // Cabecalho: titulo + ANALISANDO a esquerda, previa no canto direito.
         val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleText = text("IU TRADER AI", 21f, Color.WHITE, true)
+        titleText = text("IU TRADER AI", 22f, Color.WHITE, true).apply { setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC) }
         titleCol.addView(titleText)
-        titleCol.addView(text("\u25CF ANALISANDO", 13f, 0xFF00E676.toInt(), true))
+        titleCol.addView(text("\u25CF ANALISANDO", 13f, 0xFFB65CFF.toInt(), true))
         preview.scaleType = ImageView.ScaleType.CENTER_CROP
-        preview.setBackgroundColor(Color.BLACK)
+        preview.background = GradientDrawable().apply {
+            setColor(Color.BLACK); cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), 0xFF9D4DFF.toInt())
+        }
         preview.layoutParams = LinearLayout.LayoutParams(dp(84), dp(52))
         header.addView(titleCol); header.addView(preview)
 
@@ -148,11 +166,15 @@ class OverlayWindow(
             gravity = Gravity.END
         }
         btnMin = Button(context).apply {
-            text = "\u2014"; textSize = 11f; setOnClickListener { toggleMinimize() }
+            text = "\u2014"; textSize = 11f; setTextColor(0xFFB65CFF.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { toggleMinimize() }
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(28))
         }
         val btnClose = Button(context).apply {
-            text = "\u2715"; textSize = 11f; setOnClickListener {
+            text = "\u2715"; textSize = 11f; setTextColor(0xFFB65CFF.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener {
                 onClose()
             }
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(28))
@@ -164,7 +186,7 @@ class OverlayWindow(
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(0, dp(7), 0, dp(7))
             }
-            r.addView(text(icon, 17f, 0xFF00E5C0.toInt(), true).apply {
+            r.addView(text(icon, 17f, 0xFF4FC3F7.toInt(), true).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(34), LinearLayout.LayoutParams.WRAP_CONTENT)
             })
             value.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -180,20 +202,19 @@ class OverlayWindow(
             setTextColor(0xFFFFD54F.toInt())
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             setPadding(0, dp(10), 0, dp(10))
-            setBackgroundColor(0x332A3648)
         }
 
         // Mantém Tendência e Leitura em tempo real; remove confirmação,
         // detalhes técnicos e botão de calibragem.
-        bodyViews.add(row("↗", trendText))
-        bodyViews.add(row("◎", readingText))
+        bodyViews.add(card(row("↗", trendText), 0xE6051A33.toInt(), 0xFF1E88E5.toInt()))
+        bodyViews.add(card(row("◎", readingText), 0xE6052410.toInt(), 0xFF00C853.toInt()))
         detailText.apply {
             text = "Detalhe: aguardando"; textSize = 13f
             setTextColor(0xFFB0BEC5.toInt())
             setPadding(dp(34), dp(2), 0, dp(6))
         }
-        bodyViews.add(detailText)
-        bodyViews.add(nextMoveText)
+        bodyViews.add(card(detailText, 0xE62A1A05.toInt(), 0xFFFF9100.toInt()))
+        bodyViews.add(card(nextMoveText, 0xE605222A.toInt(), 0xFF00B8D4.toInt()))
         accuracyText.apply {
             text = "BOT  •  Acertos: 0   Erros: 0"
             textSize = 14f
@@ -201,7 +222,7 @@ class OverlayWindow(
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             setPadding(0, dp(8), 0, dp(2))
         }
-        bodyViews.add(accuracyText)
+        bodyViews.add(card(accuracyText, 0xE61A0A2E.toInt(), 0xFF9D4DFF.toInt()))
         expandOnlyViews.add(preview)
 
         root.addView(tools); root.addView(header)
