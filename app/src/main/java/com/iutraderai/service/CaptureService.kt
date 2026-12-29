@@ -552,8 +552,11 @@ class CaptureService : Service() {
                 livePriceLine?.let { movementReferencePrice = it.normalizedPrice }
                 movementLastChangedAt = 0L
             }
+            // O BOT recebe a tendência geral (Reading) e o movimento atual em cada quadro.
+            // Se a linha de preço ainda não forneceu direção, usa a direção visual dos candles.
+            val movementForBot = currentMovementDirection ?: liveDirection
             val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
+                NextMovePredictor.evaluateForCandidate(predictorCandles, reading, movementForBot)
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
                     listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
@@ -562,7 +565,7 @@ class CaptureService : Service() {
             val internalMove = alignWithLiveDirection(internalMoveRaw)
             // Nova leitura mais exigente no preço atual, antes de publicar.
             val nextMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluate(predictorCandles, reading)
+                NextMovePredictor.evaluate(predictorCandles, reading, movementForBot)
             } else internalMove
             val nextMove = alignWithLiveDirection(nextMoveRaw)
             if (calibrationDone != null) signalCycle.reset()
