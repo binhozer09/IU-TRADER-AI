@@ -34,6 +34,7 @@ import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.DetailedTrendDisplay
+import com.iutraderai.analysis.PriceLineDisplay
 import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.Reading
@@ -141,6 +142,10 @@ class CaptureService : Service() {
     // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
     private var movementReferencePrice: Double? = null
     private var currentMovementDirection: CandleDirection? = null
+    // 1.30: leitura da linha de preço SÓ pra exibição na janelinha
+    // (igual ao detalhe de tendência). Não alimenta o bot nem muda
+    // tendência geral/movimento atual.
+    private val priceLineDisplay = PriceLineDisplay()
     private var movementLastChangedAt = 0L
 
     // 1.27: placar só muda depois que os 30s terminam. Resultado que
@@ -457,6 +462,11 @@ class CaptureService : Service() {
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
             val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h, det.chartRegion, exclude)
+            // Só exibição: registra a posição da linha pra descrever
+            // na janelinha. Não entra em tendência/movimento/bot.
+            livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
+                if (h > 0) priceLineDisplay.onSample(now, line.y.toDouble() / h)
+            }
             // Movimento atual calculado já no começo do quadro, direto da
             // linha de preço, sem esperar cena/análise/refinos (1.20).
             livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
@@ -682,7 +692,8 @@ class CaptureService : Service() {
                     reading.detailLine(),
                     currentMovementDirection,
                     // Só exibição na janelinha; NÃO vai pro bot.
-                    DetailedTrendDisplay.describe(dedupedCandles))
+                    DetailedTrendDisplay.describe(dedupedCandles) + "\n" +
+                        priceLineDisplay.describe(now))
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
