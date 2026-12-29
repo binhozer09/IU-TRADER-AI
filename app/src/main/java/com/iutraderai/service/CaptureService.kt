@@ -620,9 +620,7 @@ class CaptureService : Service() {
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
                 }
-                // Não exibe aviso pedindo para mover a janela: a leitura anterior
-                // é mantida silenciosamente quando o overlay cobre parte do gráfico.
-                overlay?.setPreview(thumb)
+                // O espelhinho já foi atualizado no início do processamento do quadro.
             }
         } catch (t: Throwable) {
             LogStore.logError("captura", "erro processando quadro", t)
