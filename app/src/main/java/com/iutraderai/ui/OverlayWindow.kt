@@ -64,6 +64,7 @@ class OverlayWindow(
     private val readingText = TextView(context)
     private val nextMoveText = TextView(context)
     private val detailText = TextView(context)
+    private val indicatorsText = TextView(context)
     private val accuracyText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
@@ -208,6 +209,12 @@ class OverlayWindow(
         // detalhes técnicos e botão de calibragem.
         bodyViews.add(card(row("↗", trendText), 0xE6051A33.toInt(), 0xFF1E88E5.toInt()))
         bodyViews.add(card(row("◎", readingText), 0xE6052410.toInt(), 0xFF00C853.toInt()))
+        indicatorsText.apply {
+            text = "Indicadores: aguardando"; textSize = 13f
+            setTextColor(0xFFE1F5FE.toInt())
+            setPadding(dp(34), dp(2), 0, dp(6))
+        }
+        bodyViews.add(card(indicatorsText, 0xE6051A33.toInt(), 0xFF7C4DFF.toInt()))
         detailText.apply {
             text = "Detalhe: aguardando"; textSize = 13f
             setTextColor(0xFFB0BEC5.toInt())
@@ -721,6 +728,34 @@ class OverlayWindow(
         }
         readingText.text = "Movimento atual: $movementLabel"
         readingText.setTextColor(movementColor)
+        // 1.36: indicadores só de exibição, com valores reais já
+        // calculados (força, votos de confluência, qualidade da
+        // leitura e nº de candles). Nada inventado, nada vai pro bot.
+        fun bar(filled: Int, total: Int = 10): String {
+            val f = filled.coerceIn(0, total)
+            return "█".repeat(f) + "░".repeat(total - f)
+        }
+        val strengthFilled = when (strength) {
+            com.iutraderai.analysis.TrendStrength.FORTE -> 10
+            com.iutraderai.analysis.TrendStrength.MODERADA -> 6
+            com.iutraderai.analysis.TrendStrength.FRACA -> 3
+            com.iutraderai.analysis.TrendStrength.INDEFINIDA -> 0
+        }
+        val strengthName = when (strength) {
+            com.iutraderai.analysis.TrendStrength.FORTE -> "muito forte"
+            com.iutraderai.analysis.TrendStrength.MODERADA -> "moderada"
+            com.iutraderai.analysis.TrendStrength.FRACA -> "fraca"
+            com.iutraderai.analysis.TrendStrength.INDEFINIDA -> "indefinida"
+        }
+        val confLine = votes?.let {
+            "Confluência ↑${it.alta} ↓${it.baixa} ↔${it.lateral}"
+        } ?: "Confluência —"
+        val qualityLine = if (confidence >= 0.0) {
+            val pct = (confidence.coerceIn(0.0, 1.0) * 100).toInt()
+            "Qualidade ${bar(pct / 10)} $pct%"
+        } else "Qualidade —"
+        indicatorsText.text = "Força ${bar(strengthFilled)} $strengthName\n" +
+            "$confLine • $candleCount candles\n$qualityLine"
         // Linha de detalhe só pra exibição; não alimenta o bot.
         if (detailDisplay.isNotEmpty() && detailText.text.toString() != detailDisplay) {
             detailText.text = detailDisplay
