@@ -511,26 +511,6 @@ class CaptureService : Service() {
             val liveDirection = reading.forming?.direction
                 ?.takeIf { it != CandleDirection.NEUTRO }
                 ?: recentDirectional
-            fun alignWithLiveDirection(prediction: NextMovePrediction): NextMovePrediction {
-                // Sem direção visual confiável, não bloqueia a previsão
-                // calculada pelos horizontes, estrutura e indicadores.
-                val confirmedDirection = when (liveDirection) {
-                    CandleDirection.ALTA -> NextMove.SUBIR
-                    CandleDirection.BAIXA -> NextMove.DESCER
-                    else -> null
-                }
-                if (prediction.direction == NextMove.AGUARDAR ||
-                    confirmedDirection == null ||
-                    prediction.direction == confirmedDirection) return prediction
-                val liveLabel = if (liveDirection == CandleDirection.ALTA)
-                    "ALTA / SUBINDO" else "BAIXA / DESCENDO"
-                return prediction.copy(
-                    direction = NextMove.AGUARDAR,
-                    quality = minOf(prediction.quality, 58),
-                    reasons = (prediction.reasons + "Sinal contrário ao movimento visual recente ($liveLabel); aguardando confirmação.") .take(6),
-                    detail = "A previsão foi pausada porque o movimento visual recente aponta para o lado oposto."
-                )
-            }
             // Leitura visual separada do BOT: compara a posição da linha de preço
             // entre quadros. Não reutiliza liveDirection nem interfere nas decisões.
             livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
@@ -567,15 +547,18 @@ class CaptureService : Service() {
                     listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
                     "A hipótese silenciosa ainda não tem dados suficientes.")
             }
-            val internalMove = alignWithLiveDirection(internalMoveRaw)
+            val internalMove = internalMoveRaw
             // Nova leitura mais exigente no preço atual, antes de publicar.
             val nextMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluate(predictorCandles, reading)
             } else internalMove
-            val nextMove = alignWithLiveDirection(nextMoveRaw)
+            val nextMove = nextMoveRaw
             if (calibrationDone != null) signalCycle.reset()
+            // O ciclo continua mesmo quando a linha de preço não é detectada:
+            // usa o fechamento do último candle como referência de validação.
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
-                livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
+                signalCycle.update(internalMove, nextMove, predictorCandles, now,
+                    livePriceLine?.normalizedPrice)
             } else null
             if (activeMarkerUntil > now) {
                 // A marcação pertence ao candle escolhido na entrada.
@@ -641,7 +624,10 @@ class CaptureService : Service() {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
                         mainHandler.post { overlay?.showCycleResult("TEMPO ENCERRADO\nO movimento não confirmou em 30 segundos.") }
                     com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
-                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\nAgora gerando sua previsão.", 1_000L) }
+                        mainHandler.post {
+                            val label = if (event.direction == NextMove.SUBIR) "COMPRA / SUBIDA" else "VENDA / DESCIDA"
+                            overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\n$label — gerando sua previsão.", 1_000L)
+                        }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
                         mainHandler.post { event.prediction?.let { overlay?.setNextMove(it) } }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
