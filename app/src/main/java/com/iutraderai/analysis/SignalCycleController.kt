@@ -65,7 +65,7 @@ class SignalCycleController(
             if (currentPrediction.direction != NextMove.AGUARDAR) {
                 approvedAt = 0L
                 publicUntil = now + publicSignalDurationMs
-                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, prediction = currentPrediction)
+                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, anchor = price, price = price, prediction = currentPrediction)
             }
             if (elapsed >= userForecastWaitMs) {
                 approvedAt = 0L
