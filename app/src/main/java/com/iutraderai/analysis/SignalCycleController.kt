@@ -154,6 +154,10 @@ class SignalCycleController(
         return Event(EventType.BOT_APPROVED, active.direction, active.anchor, price, active.threshold)
     }
 
+    /** Informa se há uma hipótese ativa que precisa do relógio independente dos quadros. */
+    @Synchronized
+    fun hasActiveCandidate(): Boolean = candidate != null
+
     /** Coordenada normalizada atual da âncora, recalculada após zoom/escala. */
     @Synchronized
     fun markerAnchor(livePrice: Double, candles: List<Candle>): Double? {
