@@ -120,9 +120,7 @@ class SignalCycleController(
         if (active.direction == NextMove.SUBIR && price > active.bestPrice) active.bestPrice = price
         if (active.direction == NextMove.DESCER && price < active.bestPrice) active.bestPrice = price
 
-        // Encerra quando a contagem entra no último segundo visível.
-        // Assim o texto "1s" nunca fica preso aguardando o próximo ciclo.
-        if (now - active.startedAt >= (validationTimeoutMs - 1_000L).coerceAtLeast(0L)) {
+        if (now - active.startedAt >= validationTimeoutMs) {
             candidate = null
             retryAfter = now + retryCooldownMs
             // No encerramento, considera também o deslocamento líquido
@@ -155,10 +153,6 @@ class SignalCycleController(
         approvedAt = now
         return Event(EventType.BOT_APPROVED, active.direction, active.anchor, price, active.threshold)
     }
-
-    /** Informa se há uma hipótese ativa que precisa do relógio independente dos quadros. */
-    @Synchronized
-    fun hasActiveCandidate(): Boolean = candidate != null
 
     /** Coordenada normalizada atual da âncora, recalculada após zoom/escala. */
     @Synchronized
