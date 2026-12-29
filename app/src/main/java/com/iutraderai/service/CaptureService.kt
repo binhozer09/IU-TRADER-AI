@@ -496,26 +496,40 @@ class CaptureService : Service() {
             // confirma a mesma direção. Se o movimento atual estiver neutro
             // ou contrário, a hipótese vira AGUARDAR antes de entrar no ciclo.
             // Isso impede exibir VENDA enquanto a leitura atual está neutra/subindo.
-            val liveDirection = reading.forming?.direction ?: det.candles.lastOrNull()?.direction
+            // Se o candle em formação estiver neutro (cores equilibradas na
+            // captura), usa o candle direcional mais recente entre os cinco
+            // últimos. Um único candle neutro não apaga a leitura do gráfico.
+            val recentDirectional = predictorCandles.asReversed()
+                .take(5)
+                .firstOrNull { it.direction != CandleDirection.NEUTRO }
+                ?.direction
+            val liveDirection = reading.forming?.direction
+                ?.takeIf { it != CandleDirection.NEUTRO }
+                ?: recentDirectional
             fun alignWithLiveDirection(prediction: NextMovePrediction): NextMovePrediction {
+                // Sem direção visual confiável, não bloqueia a previsão
+                // calculada pelos horizontes, estrutura e indicadores.
                 val confirmedDirection = when (liveDirection) {
                     CandleDirection.ALTA -> NextMove.SUBIR
                     CandleDirection.BAIXA -> NextMove.DESCER
-                    CandleDirection.NEUTRO, null -> NextMove.AGUARDAR
+                    else -> null
                 }
                 if (prediction.direction == NextMove.AGUARDAR ||
+                    confirmedDirection == null ||
                     prediction.direction == confirmedDirection) return prediction
-                val liveLabel = when (liveDirection) {
-                    CandleDirection.ALTA -> "ALTA / SUBINDO"
-                    CandleDirection.BAIXA -> "BAIXA / DESCENDO"
-                    CandleDirection.NEUTRO, null -> "SEM DIREÇÃO"
-                }
+                val liveLabel = if (liveDirection == CandleDirection.ALTA)
+                    "ALTA / SUBINDO" else "BAIXA / DESCENDO"
                 return prediction.copy(
                     direction = NextMove.AGUARDAR,
                     quality = minOf(prediction.quality, 58),
-                    reasons = (prediction.reasons + "Sinal bloqueado: movimento atual $liveLabel não confirma a direção prevista.") .take(6),
-                    detail = "A previsão não foi liberada porque o movimento atual não confirma a mesma direção. Aguardar confirmação."
+                    reasons = (prediction.reasons + "Sinal contrário ao movimento visual recente ($liveLabel); aguardando confirmação.") .take(6),
+                    detail = "A previsão foi pausada porque o movimento visual recente aponta para o lado oposto."
                 )
+            }
+            val displayedDirection = liveDirection ?: when (reading.trend) {
+                Trend.ALTA -> CandleDirection.ALTA
+                Trend.BAIXA -> CandleDirection.BAIXA
+                else -> null
             }
             val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
@@ -633,7 +647,7 @@ class CaptureService : Service() {
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
                     reading.detailLine(),
-                    reading.forming?.direction ?: det.candles.lastOrNull()?.direction)
+                    displayedDirection)
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
