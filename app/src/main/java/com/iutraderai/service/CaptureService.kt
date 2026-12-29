@@ -33,6 +33,7 @@ import com.iutraderai.analysis.CandleSequenceTracker
 import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
+import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.NextMove
