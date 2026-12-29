@@ -587,15 +587,10 @@ class OverlayWindow(
         trendText.setTextColor(trendColor)
 
         val (movementLabel, movementColor) = when (currentDirection) {
-            com.iutraderai.analysis.CandleDirection.ALTA -> "ALTA / SUBINDO" to 0xFF4CAF50.toInt()
-            com.iutraderai.analysis.CandleDirection.BAIXA -> "BAIXA / DESCENDO" to 0xFFF44336.toInt()
-            com.iutraderai.analysis.CandleDirection.NEUTRO -> "SEM DIREÇÃO" to 0xFFFFD54F.toInt()
-            null -> when (trend) {
-                com.iutraderai.analysis.Trend.ALTA -> "ALTA" to 0xFF4CAF50.toInt()
-                com.iutraderai.analysis.Trend.BAIXA -> "BAIXA" to 0xFFF44336.toInt()
-                com.iutraderai.analysis.Trend.LATERAL -> "LATERAL" to 0xFFFFD54F.toInt()
-                com.iutraderai.analysis.Trend.INSUFICIENTE -> "AGUARDANDO LEITURA" to 0xFFFFD54F.toInt()
-            }
+            com.iutraderai.analysis.CandleDirection.ALTA -> "SUBINDO" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.CandleDirection.BAIXA -> "DESCENDO" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.CandleDirection.NEUTRO -> "SEM MOVIMENTO" to 0xFFFFD54F.toInt()
+            null -> "AGUARDANDO MOVIMENTO" to 0xFFFFD54F.toInt()
         }
         readingText.text = "Movimento atual: $movementLabel"
         readingText.setTextColor(movementColor)
