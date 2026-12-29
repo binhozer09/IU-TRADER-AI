@@ -20,7 +20,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.iutraderai.analysis.RectPx
-import com.iutraderai.log.LogStore
 
 /** Geometria pura (testável): mantém a janela dentro da tela atual. */
 object OverlayGeometry {
@@ -154,7 +153,6 @@ class OverlayWindow(
         }
         val btnClose = Button(context).apply {
             text = "\u2715"; textSize = 11f; setOnClickListener {
-                LogStore.log("overlay", "botao fechar tocado pelo usuario")
                 onClose()
             }
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(28))
@@ -267,7 +265,6 @@ class OverlayWindow(
         } catch (t: Throwable) {
             // View removida pelo sistema: marca para a vigia reexibir.
             added = false
-            LogStore.logError("overlay", "updateViewLayout falhou ($reason); janela sera reexibida pela vigia", t)
         }
     }
 
@@ -281,7 +278,6 @@ class OverlayWindow(
         val oldX = params.x; val oldY = params.y
         clampToScreen()
         if (params.x != oldX || params.y != oldY) {
-            LogStore.log("overlay", "reposicionada para dentro da tela ($reason): ($oldX,$oldY) -> (${params.x},${params.y}) tela=${screenSize()}")
             updateLayout(reason)
         } else {
             refreshCachedBounds()
@@ -298,12 +294,10 @@ class OverlayWindow(
                 try { wm.removeViewImmediate(root) } catch (_: Throwable) { }
             }
             wm.addView(root, params); added = true
-            LogStore.log("overlay", "janela flutuante exibida em (${params.x},${params.y}) tela=${screenSize()}")
             root.post { refreshCachedBounds() }
             true
         } catch (t: Throwable) {
             added = false
-            LogStore.logError("overlay", "falha ao exibir janela flutuante (permissao de sobreposicao?)", t)
             false
         }
     }
@@ -311,9 +305,7 @@ class OverlayWindow(
     fun hide(reason: String) {
         clearBotMarker(force = true)
         if (!added) return
-        LogStore.log("overlay", "removendo janela flutuante: $reason")
         try { wm.removeView(root) } catch (t: Throwable) {
-            LogStore.logError("overlay", "falha ao remover janela ($reason)", t)
         }
         added = false
     }
@@ -333,7 +325,6 @@ class OverlayWindow(
         params.width = (OverlayGeometry.widthDp(minimized, screenWidthDp()) * density).toInt()
         titleText.textSize = if (minimized) 16f else 21f
         btnMin.text = if (minimized) "\u2922" else "\u2014"
-        LogStore.log("overlay", if (minimized) "minimizada; sinal e etapa da análise permanecem visíveis" else "expandida")
         updateLayout("minimizar/restaurar")
         root.post { ensureVisible("minimizar/restaurar") }
     }
@@ -483,7 +474,6 @@ class OverlayWindow(
             startMarkerTick(generation)
             renderProgressCountdown()
         } catch (t: Throwable) {
-            LogStore.logError("marcador", "falha ao desenhar linha roxa", t)
             if (generation == botMarkerGeneration) clearBotMarker(force = true)
         }
     }

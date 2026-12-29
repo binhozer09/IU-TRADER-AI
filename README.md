@@ -19,8 +19,6 @@ Java 17) de análise visual de gráficos a partir da captura real da tela.
 - Janela flutuante arrastável, minimizável e fechável, sem bloquear os
   controles da plataforma; prévia da captura completa, na proporção real
   do quadro, sem corte e sem faixas pretas desproporcionais.
-- Botão único GERAR LOGS → COPIAR LOGS na tela principal; logs locais
-  completos, nada sai do aparelho.
 - Totalmente offline: o manifesto não pede permissão de INTERNET.
 
 ## O que não faz

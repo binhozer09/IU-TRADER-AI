@@ -48,7 +48,6 @@ import com.iutraderai.analysis.SceneSignatures
 import com.iutraderai.analysis.SmarterAnalyzer
 import com.iutraderai.analysis.TrendStabilizer
 import com.iutraderai.analysis.Trend
-import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
 import com.iutraderai.ui.OverlayWindow
 
@@ -68,16 +67,11 @@ import com.iutraderai.ui.OverlayWindow
  * - Mudanças de display são filtradas (só display padrão) e com debounce,
  *   para a animação de rotação não disparar recriações em cascata.
  * - Vigia periódica: se a janela for removida pelo sistema ou ficar fora
- *   da tela na nova orientação, ela é reposicionada/reexibida e o motivo
- *   vai para o log.
+ *   da tela na nova orientação, ela é reposicionada/reexibida.
  * - Se o sistema encerrar a MediaProjection, a janela NÃO some: fica
- *   visível avisando o motivo (registrado em log); só fecha pelo botão X
- *   ou pelo PARAR CAPTURA.
+ *   visível avisando o motivo; só fecha pelo botão X ou pelo PARAR CAPTURA.
  * - onTaskRemoved não encerra nada (stopWithTask=false no manifest) e
  *   wake lock parcial durante a captura contra limpeza agressiva (MIUI).
- * - Todo fechamento (janela/serviço/projeção) registra o motivo no
- *   LogStore, visível em GERAR LOGS -> COPIAR LOGS, inclusive após
- *   morte do processo (logs recarregados do arquivo).
  */
 class CaptureService : Service() {
 
@@ -186,7 +180,6 @@ class CaptureService : Service() {
             com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> botWrongCount++
             else -> return
         }
-        LogStore.log("precisao-bot", "acertos=$botCorrectCount erros=$botWrongCount resultado=$type")
         mainHandler.post { overlay?.setBotAccuracy(botCorrectCount, botWrongCount) }
     }
 
@@ -207,23 +200,19 @@ class CaptureService : Service() {
                 val ov = overlay
                 if (ov != null) {
                     if (!Settings.canDrawOverlays(this@CaptureService)) {
-                        LogStore.logError("overlay", "permissao de sobreposicao revogada; janela nao pode ficar visivel", null)
                     } else if (!ov.isAttached()) {
-                        LogStore.log("overlay", "vigia: janela nao estava anexada (removida pelo sistema?); reexibindo")
                         ov.show()
                     } else {
                         ov.ensureVisible("vigia")
                     }
                 }
             } catch (t: Throwable) {
-                LogStore.logError("overlay", "erro na vigia da janela", t)
             }
             // Analise parou? Registra o motivo provavel uma vez por episodio.
             if (projectionAlive && lastProcessedAt > 0) {
                 val idle = System.currentTimeMillis() - lastProcessedAt
                 if (idle > 6000 && !stallLogged) {
                     stallLogged = true
-                    LogStore.log("analise", "sem quadro novo ha ${idle}ms (tela estatica, captura pausada pelo sistema ou projecao morta); ultima leitura valida mantida na janela, quadros=$frameCount")
                 }
             }
             mainHandler.postDelayed(this, 2500)
@@ -233,9 +222,7 @@ class CaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        LogStore.init(filesDir)
         if (intent?.action == ACTION_STOP) {
-            LogStore.log("captura", "ACTION_STOP recebido")
             stopCapture("parada pelo usuário (PARAR CAPTURA)")
             return START_NOT_STICKY
         }
@@ -244,19 +231,16 @@ class CaptureService : Service() {
         try {
             startForegroundWithNotification("Captura de tela ativa para análise do gráfico")
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha no startForeground mediaProjection", t)
         }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33)
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
         else @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_RESULT_DATA)
         if (data == null) {
-            LogStore.logError("captura", "sem dados de autorização MediaProjection (intent=${intent?.action} flags=$flags); encerrando", null)
             stopCapture("sem autorização de captura")
             return START_NOT_STICKY
         }
         if (projectionAlive) {
-            LogStore.log("captura", "nova autorização recebida com captura já ativa; reiniciando captura limpa")
             teardownProjection("reinício com nova autorização")
         }
         stopped = false
@@ -271,7 +255,6 @@ class CaptureService : Service() {
                     // na barra, outro app capturou, MIUI). NÃO some com a
                     // janela: avisa nela e registra o motivo.
                     if (stopped) return
-                    LogStore.log("captura", "MediaProjection encerrada pelo sistema; janela mantida visivel com aviso")
                     projectionAlive = false
                     running = false
                     lastSummary = "Captura encerrada pelo sistema. Inicie a captura de novo no app."
@@ -312,11 +295,9 @@ class CaptureService : Service() {
             mainHandler.postDelayed(watchdog, 2500)
             projectionAlive = true
             running = true
-            LogStore.log("captura", "iniciada em ${w}x$h (paisagem=${w > h}) dpi=$densityDpi sdk=${Build.VERSION.SDK_INT}")
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao iniciar captura", t)
             mainHandler.post {
-                overlay?.setStatus("Falha ao iniciar a captura: ${t.message}\nVeja GERAR LOGS no app.")
+                overlay?.setStatus("Falha ao iniciar a captura: ${t.message}")
             }
             // Mantém janela/serviço para o usuário ver o erro; não some.
             running = false
@@ -327,19 +308,16 @@ class CaptureService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        LogStore.log("captura", "onConfigurationChanged orientacao=${newConfig.orientation} (1=retrato 2=paisagem)")
         scheduleResizeCheck("configChanged")
         mainHandler.postDelayed({ overlay?.ensureVisible("rotação") }, 350)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Não encerra: a janela e a captura continuam com o app fora dos recentes.
-        LogStore.log("captura", "onTaskRemoved: tarefa removida dos recentes; captura e janela mantidas")
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onTrimMemory(level: Int) {
-        LogStore.log("captura", "onTrimMemory level=$level (capturaAtiva=$projectionAlive)")
         super.onTrimMemory(level)
     }
 
@@ -350,7 +328,6 @@ class CaptureService : Service() {
      * (manual ou mudanca detectada) vai para o log.
      */
     private fun requestCalibration(reason: String, auto: Boolean) {
-        LogStore.log("calibragem", "solicitada: motivo=$reason automatica=$auto")
         pendingCalibration = reason
         pendingCalibrationAuto = auto
         lastValidReading = null; lastValidCandles = 0; lastValidAt = 0
@@ -370,7 +347,6 @@ class CaptureService : Service() {
             if (stopped || !projectionAlive) return@Runnable
             val (w, h) = realDisplaySize()
             if (w != captureW || h != captureH) {
-                LogStore.log("captura", "rotação/mudança de display ($reason): ${captureW}x$captureH -> ${w}x$h; redimensionando VirtualDisplay (sem recriar)")
                 handler?.post { createOrResizeDisplay(w, h, reason) }
             }
             overlay?.ensureVisible("rotação ($reason)")
@@ -391,7 +367,6 @@ class CaptureService : Service() {
             if (p.x > 0 && p.y > 0) p.x to p.y
             else resources.displayMetrics.widthPixels to resources.displayMetrics.heightPixels
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao ler tamanho real do display", t)
             resources.displayMetrics.widthPixels to resources.displayMetrics.heightPixels
         }
     }
@@ -413,20 +388,17 @@ class CaptureService : Service() {
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     reader.surface, null, handler
                 ) ?: throw IllegalStateException("createVirtualDisplay retornou null (projeção morta?)")
-                LogStore.log("captura", "VirtualDisplay criado ${w}x$h dpi=$densityDpi ($reason)")
             } else {
                 vd.resize(w, h, densityDpi)
                 vd.surface = reader.surface
-                LogStore.log("captura", "VirtualDisplay redimensionado para ${w}x$h dpi=$densityDpi ($reason)")
             }
             val old = imageReader
             imageReader = reader
             captureW = w; captureH = h
             try { old?.close() } catch (_: Throwable) { }
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao criar/redimensionar VirtualDisplay ${w}x$h ($reason); janela mantida", t)
             mainHandler.post {
-                overlay?.setStatus("Erro ao ajustar captura ${w}x$h: ${t.message}\nVeja GERAR LOGS no app.")
+                overlay?.setStatus("Erro ao ajustar captura ${w}x$h: ${t.message}")
                 overlay?.ensureVisible("erro de redimensionamento")
             }
         }
@@ -438,7 +410,7 @@ class CaptureService : Service() {
             return
         }
         val image = try { reader.acquireLatestImage() } catch (t: Throwable) {
-            LogStore.logError("captura", "acquireLatestImage falhou", t); null
+             null
         } ?: return
         try {
             frameCount++
@@ -453,11 +425,10 @@ class CaptureService : Service() {
             lastFrameAt = now; lastProcessedAt = now
 
             val plane = image.planes.firstOrNull()
-            if (plane == null) { LogStore.logError("captura", "quadro sem planos", null); return }
+            if (plane == null) {  return }
             val w = image.width; val h = image.height
             val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride,
                 reuse = reusablePixels) { msg ->
-                    LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
                 } ?: return
             reusablePixels = frame.pixels
 
@@ -496,16 +467,13 @@ class CaptureService : Service() {
                 pendingCalibration = null
                 sceneDetector.markCalibrated(signature, now)
                 calibrationDone = pending to pendingCalibrationAuto
-                LogStore.log("calibragem", "concluida: motivo=$pending automatica=$pendingCalibrationAuto regiao=${det.chartRegion} candles=${det.candles.size} colunasColoridas=${det.coloredColumns}")
             } else {
                 val change = sceneDetector.observe(signature, now)
                 if (change != null) {
-                    LogStore.log("calibragem", "mudanca brusca de grafico/timeframe detectada: $change; recalibrando sozinho")
                     lastValidReading = null; lastValidCandles = 0; lastValidAt = 0
                     stabilizer.reset(); readingStability.reset(); smarter.reset()
         consistency.reset(); sequenceTracker.reset(); strengthSmoother.reset()
                     calibrationDone = "mudanca detectada ($change)" to true
-                    LogStore.log("calibragem", "concluida: motivo=mudanca detectada automatica=true regiao=${det.chartRegion} candles=${det.candles.size}")
                     mainHandler.post { overlay?.showCalibrating(auto = true) }
                 }
             }
@@ -602,22 +570,6 @@ class CaptureService : Service() {
             signalEvent?.let { event ->
                 recordBotAccuracy(event.type)
                 val direction = event.direction?.name ?: "—"
-                LogStore.log("sinal", when (event.type) {
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
-                        "previsão interna silenciosa iniciada: direção=${direction} âncora=${event.anchor} margem=${event.threshold}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
-                        "previsão interna não confirmou: direção=${direction} âncora=${event.anchor} preço=${event.price}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
-                        "previsão interna expirou sem confirmação: direção=${direction} âncora=${event.anchor} preço=${event.price}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
-                        "previsão interna aprovada; iniciando uma nova previsão para o usuário"
-                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
-                        "sinal público por 3 segundos: direção=${direction} âncora=${event.anchor} preçoAtual=${event.price}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
-                        "sinal público expirou; novo ciclo silencioso liberado"
-                    com.iutraderai.analysis.SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL ->
-                        "movimento interno confirmou, mas a análise atual não manteve a direção; nenhum sinal publicado"
-                })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
                         // TRAVA (1.22): se já há linha congelada nos 30s, um
@@ -743,7 +695,6 @@ class CaptureService : Service() {
                 overlay?.setPreview(thumb)
             }
         } catch (t: Throwable) {
-            LogStore.logError("captura", "erro processando quadro", t)
         } finally {
             image.close()
         }
@@ -757,9 +708,7 @@ class CaptureService : Service() {
                 setReferenceCounted(false)
                 acquire(4 * 60 * 60 * 1000L)
             }
-            LogStore.log("captura", "wake lock parcial adquirido")
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao adquirir wake lock", t)
         }
     }
 
@@ -786,10 +735,8 @@ class CaptureService : Service() {
     }
 
     private fun teardownProjection(reason: String) {
-        LogStore.log("captura", "desmontando projeção ($reason); quadros recebidos=$frameCount")
         projectionAlive = false
         try { virtualDisplay?.release() } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao liberar VirtualDisplay", t)
         }
         try { imageReader?.close() } catch (_: Throwable) { }
         try { projection?.stop() } catch (_: Throwable) { }
@@ -799,11 +746,9 @@ class CaptureService : Service() {
 
     private fun stopCapture(reason: String) {
         if (stopped) {
-            LogStore.log("captura", "stopCapture ignorado (já parado): $reason")
             return
         }
         stopped = true; running = false
-        LogStore.log("captura", "parando tudo ($reason); quadros recebidos=$frameCount")
         mainHandler.removeCallbacks(watchdog)
         pendingResize?.let { mainHandler.removeCallbacks(it) }
         try { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
@@ -819,7 +764,6 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
-        LogStore.log("captura", "onDestroy do serviço (stopped=$stopped projecaoAtiva=$projectionAlive)")
         if (!stopped) stopCapture("serviço destruído pelo sistema")
         super.onDestroy()
     }
