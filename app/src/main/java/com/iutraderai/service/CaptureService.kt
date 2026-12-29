@@ -523,16 +523,16 @@ class CaptureService : Service() {
                 livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
             } else null
             if (activeMarkerUntil > now) {
-                // Primeiro usa o preço absoluto lido no momento da entrada.
-                // Se o eixo não estiver legível, reencontra o candle original
-                // pela assinatura visual (corpo, pavios e candles vizinhos).
-                val priceMappedY = activeMarkerPrice?.let { priceScale?.yFor(it)?.toInt() }
+                // A marcação pertence ao candle escolhido na entrada.
+                // Não prioriza a escala de preço: isso prende a linha ao
+                // preço fixo, não à identidade do candle.
                 val candleMappedY = activeMarkerAnchor?.let {
                     CandleAnchorTracker.locate(it, det.candles)
                 }
-                val mappedY = priceMappedY ?: candleMappedY
-                if (mappedY != null) {
-                    mainHandler.post { overlay?.updateBotMarkerAtY(mappedY.toFloat(), det.chartRegion, w, h) }
+                if (candleMappedY != null) {
+                    mainHandler.post { overlay?.updateBotMarkerAtY(candleMappedY.toFloat(), det.chartRegion, w, h) }
+                } else if (frameCount % 10L == 0L) {
+                    LogStore.log("ancora-candle", "candle original não identificado com segurança; mantendo última posição válida sem trocar por candle parecido")
                 }
             } else if (activeMarkerUntil != 0L) {
                 activeMarkerUntil = 0L
@@ -566,16 +566,21 @@ class CaptureService : Service() {
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
                         val entryY = livePriceLine?.y
+                        // A linha só nasce quando a entrada cruza um candle
+                        // detectado. Sem identidade confirmada, não desenha
+                        // uma linha solta que possa saltar para outro candle.
                         activeMarkerAnchor = entryY?.let {
                             CandleAnchorTracker.capture(predictorCandles, it)
                         }
-                        // O preço é fixado apenas neste quadro. Nunca tenta
-                        // deduzi-lo depois usando uma coordenada Y já deslocada pelo zoom.
-                        activeMarkerPrice = entryY?.let { priceScale?.priceAt(it.toFloat()) }
-                        activeMarkerUntil = now + 30_000L
-                        LogStore.log("ancora-candle", "entrada registrada: y=$entryY preçoOCR=$activeMarkerPrice assinaturaCandle=${activeMarkerAnchor != null} candles=${predictorCandles.size}")
+                        activeMarkerPrice = null
+                        activeMarkerUntil = if (activeMarkerAnchor != null) now + 30_000L else 0L
+                        LogStore.log("ancora-candle", "entrada registrada: y=$entryY âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
                         mainHandler.post {
-                            entryY?.let { overlay?.showBotMarkerAtY(it, det.chartRegion, 30_000L, w, h) }
+                            if (entryY != null && activeMarkerAnchor != null) {
+                                overlay?.showBotMarkerAtY(entryY, det.chartRegion, 30_000L, w, h)
+                            } else {
+                                overlay?.clearBotMarker()
+                            }
                         }
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
