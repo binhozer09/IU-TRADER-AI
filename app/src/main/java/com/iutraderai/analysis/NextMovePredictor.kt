@@ -22,16 +22,21 @@ object NextMovePredictor {
     private const val MIN_CLOSED_CANDLES = 8
 
     /** Análise mais sensível usada apenas para criar a hipótese silenciosa. */
-    fun evaluateForCandidate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
-        evaluateInternal(candles, reading, candidateMode = true)
+    fun evaluateForCandidate(
+        candles: List<Candle>, reading: Reading? = null,
+        currentMovement: CandleDirection? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, currentMovement, candidateMode = true)
 
     /** Análise mais exigente usada novamente antes de liberar o sinal público. */
-    fun evaluate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
-        evaluateInternal(candles, reading, candidateMode = false)
+    fun evaluate(
+        candles: List<Candle>, reading: Reading? = null,
+        currentMovement: CandleDirection? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, currentMovement, candidateMode = false)
 
     private fun evaluateInternal(
         candles: List<Candle>,
         reading: Reading?,
+        currentMovement: CandleDirection?,
         candidateMode: Boolean
     ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
@@ -75,6 +80,12 @@ object NextMovePredictor {
         }
         indicator = indicator.coerceIn(-1.0, 1.0)
         val expert = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
+        // Movimento atual medido em tempo real pela linha de preço.
+        val liveMovement = when (currentMovement) {
+            CandleDirection.ALTA -> 1.0
+            CandleDirection.BAIXA -> -1.0
+            else -> 0.0
+        }
         val trend = reading?.trend ?: inferTrend(short, medium, long, structure)
 
         // O BOT avalia SUBIR e DESCER em paralelo. A tendência do Expert 1.7
@@ -90,14 +101,14 @@ object NextMovePredictor {
             short * 0.17 + medium * 0.16 + long * 0.10 +
             bodyPressure * 0.15 + structure * 0.12 + acceleration * 0.12 +
             breakout * 0.09 + formingPressure * 0.05 + indicator * 0.08 +
-            expert * 0.10 + trendContext
+            expert * 0.10 + trendContext + liveMovement * 0.12
         ).coerceIn(-1.0, 1.0)
 
         // Votos independentes para cada lado: indicadores e contexto expert
         // também participam, com o mesmo limiar positivo/negativo.
         val factors = listOf(
             short, medium, long, bodyPressure, structure, acceleration,
-            breakout, indicator, expert, formingPressure
+            breakout, indicator, expert, formingPressure, liveMovement
         )
         val upVotes = factors.count { it > 0.10 }
         val downVotes = factors.count { it < -0.10 }
@@ -108,7 +119,8 @@ object NextMovePredictor {
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
         if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
-        reasons += "Tendência de contexto: ${trend.name} (não bloqueia reversão)"
+        reasons += "Tendência geral recebida: ${trend.name} (contexto, não bloqueia reversão)"
+        if (currentMovement != null) reasons += "Movimento atual em tempo real: ${currentMovement.name}"
         reasons += "Concordância direcional: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
         val minVotes = if (candidateMode) 4 else 5
