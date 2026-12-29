@@ -32,26 +32,26 @@ class PriceLineDisplay(
 
     fun describe(nowMs: Long): String {
         val latest = samples.lastOrNull { nowMs - it.atMs <= keepMs }
-            ?: return "Linha de preço: aguardando leitura"
+            ?: return "Preço: aguardando"
         // Referência: amostra mais antiga dentro da janela de ~2s.
         val ref = samples.firstOrNull { latest.atMs - it.atMs <= windowMs }
             ?: latest
         val spanMs = latest.atMs - ref.atMs
         val position = when {
-            latest.yFraction < 0.33 -> "parte alta do gráfico"
-            latest.yFraction < 0.66 -> "meio do gráfico"
-            else -> "parte baixa do gráfico"
+            latest.yFraction < 0.33 -> "alto"
+            latest.yFraction < 0.66 -> "meio"
+            else -> "baixo"
         }
-        if (spanMs < 300L) return "Linha de preço: lendo… • $position"
+        if (spanMs < 300L) return "Preço: lendo… • $position"
         val dy = latest.yFraction - ref.yFraction
-        if (abs(dy) < 0.002) return "Linha de preço: parada • $position"
-        val direction = if (dy < 0) "subindo" else "descendo"
+        if (abs(dy) < 0.002) return "Preço: parado • $position"
+        val direction = if (dy < 0) "↑" else "↓"
         val speedPerSec = abs(dy) / (spanMs / 1000.0)
         val rhythm = when {
-            speedPerSec < 0.01 -> "ritmo lento"
-            speedPerSec < 0.03 -> "ritmo moderado"
-            else -> "ritmo rápido"
+            speedPerSec < 0.01 -> "lento"
+            speedPerSec < 0.03 -> "moderado"
+            else -> "rápido"
         }
-        return "Linha de preço: $direction • $rhythm • $position"
+        return "Preço: $direction $rhythm • $position"
     }
 }

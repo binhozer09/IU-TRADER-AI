@@ -24,7 +24,7 @@ object DetailedTrendDisplay {
 
     fun analyze(candles: List<Candle>): DetailedTrendSignals {
         if (candles.size < 4) return DetailedTrendSignals(
-            0.0, 0.0, 0.0, 0.0, "Detalhe: aguardando candles"
+            0.0, 0.0, 0.0, 0.0, "Detalhe: aguardando"
         )
         val ordered = candles.sortedBy { it.centerX }
         val forming = ordered.last()
@@ -55,23 +55,24 @@ object DetailedTrendDisplay {
         val combined = (score * 0.55 + formingScore * 0.15 +
             structureScore * 0.30).coerceIn(-1.0, 1.0)
         val closedLabel = when {
-            score > 0.15 -> "fechados em alta"
-            score < -0.15 -> "fechados em baixa"
-            else -> "fechados laterais"
+            score > 0.15 -> "fech↑"
+            score < -0.15 -> "fech↓"
+            else -> "fech→"
         }
         val strength = when {
-            abs(score) >= 0.55 -> "força forte"
-            abs(score) >= 0.30 -> "força moderada"
-            abs(score) > 0.15 -> "força fraca"
+            abs(score) >= 0.55 -> "forte"
+            abs(score) >= 0.30 -> "moderada"
+            abs(score) > 0.15 -> "fraca"
             else -> "sem força"
         }
         val formingLabel = when (forming.direction) {
-            CandleDirection.ALTA -> "formando subindo"
-            CandleDirection.BAIXA -> "formando descendo"
-            CandleDirection.NEUTRO -> "formando parado"
+            CandleDirection.ALTA -> "form↑"
+            CandleDirection.BAIXA -> "form↓"
+            CandleDirection.NEUTRO -> "form→"
         }
-        val description = "Detalhe: $closedLabel • $formingLabel\n" +
-            "${structureLabel(closed)} • $strength"
+        // 1.34: texto bem curto, uma linha só (cálculo igual).
+        val description = "Detalhe: $closedLabel $formingLabel " +
+            "${structureLabel(closed)} $strength"
         return DetailedTrendSignals(combined, score, formingScore, structureScore, description)
     }
 
@@ -91,7 +92,7 @@ object DetailedTrendDisplay {
 
     /** Topos e fundos recentes subindo, descendo ou misturados. */
     private fun structureLabel(closed: List<Candle>): String {
-        if (closed.size < 6) return "topos/fundos em formação"
+        if (closed.size < 6) return "T/F…"
         val half = closed.size / 2
         val first = closed.take(half)
         val second = closed.drop(half)
@@ -100,11 +101,11 @@ object DetailedTrendDisplay {
         val bottomsUp = second.minOf { it.low } > first.minOf { it.low } + 0.005
         val bottomsDown = second.minOf { it.low } < first.minOf { it.low } - 0.005
         return when {
-            topsUp && bottomsUp -> "topos e fundos subindo"
-            topsDown && bottomsDown -> "topos e fundos descendo"
-            topsUp || bottomsUp -> "topos/fundos tentando subir"
-            topsDown || bottomsDown -> "topos/fundos tentando descer"
-            else -> "topos e fundos laterais"
+            topsUp && bottomsUp -> "T/F↑"
+            topsDown && bottomsDown -> "T/F↓"
+            topsUp || bottomsUp -> "T/F↗"
+            topsDown || bottomsDown -> "T/F↘"
+            else -> "T/F→"
         }
     }
 }

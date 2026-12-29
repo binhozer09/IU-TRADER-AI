@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 object TenReadingsDisplay {
 
     fun describe(candles: List<Candle>): String {
-        if (candles.size < 6) return "Leituras: aguardando candles"
+        if (candles.size < 6) return "Leituras: aguardando"
         val ordered = candles.sortedBy { it.centerX }
         val forming = ordered.last()
         val closed = ordered.dropLast(1).takeLast(30)
@@ -38,8 +38,8 @@ object TenReadingsDisplay {
         val accel = arrow(acceleration(closed))
 
         return "Leituras: rec$recent form$formingArrow T/F$structure " +
-            "corpo $body pavio $wick $level seq $streak RSI $rsi " +
-            "faixa $range% acel$accel"
+            "corpo $body pav$wick $level seq$streak RSI$rsi " +
+            "faixa$range% acel$accel"
     }
 
     private fun arrow(score: Double): String = when {
@@ -108,14 +108,14 @@ object TenReadingsDisplay {
 
     /** 6) Perto do suporte, perto da resistência ou no meio. */
     private fun levelProximity(closed: List<Candle>): String {
-        val support = Indicators.support(closed) ?: return "nível —"
-        val resistance = Indicators.resistance(closed) ?: return "nível —"
+        val support = Indicators.support(closed) ?: return "nível—"
+        val resistance = Indicators.resistance(closed) ?: return "nível—"
         val range = (resistance - support).coerceAtLeast(0.0001)
         val close = closed.last().close
         return when {
-            (resistance - close) / range <= 0.12 -> "perto resist."
-            (close - support) / range <= 0.12 -> "perto suporte"
-            else -> "meio dos níveis"
+            (resistance - close) / range <= 0.12 -> "resist."
+            (close - support) / range <= 0.12 -> "suporte"
+            else -> "meio"
         }
     }
 
@@ -143,9 +143,9 @@ object TenReadingsDisplay {
         val priceHigherHigh = second.maxOf { it.high } > first.maxOf { it.high }
         val priceLowerLow = second.minOf { it.low } < first.minOf { it.low }
         return when {
-            priceHigherHigh && rsiLast < rsiFirst - 3.0 -> "diverg. topo"
-            priceLowerLow && rsiLast > rsiFirst + 3.0 -> "diverg. fundo"
-            else -> "sem diverg."
+            priceHigherHigh && rsiLast < rsiFirst - 3.0 -> "divT"
+            priceLowerLow && rsiLast > rsiFirst + 3.0 -> "divF"
+            else -> "—"
         }
     }
 

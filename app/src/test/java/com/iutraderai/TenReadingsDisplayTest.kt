@@ -25,17 +25,17 @@ class TenReadingsDisplayTest {
         assertTrue(text.contains("form↑"))
         assertTrue(text.contains("T/F↑"))
         assertTrue(text.contains("corpo"))
-        assertTrue(text.contains("pavio"))
+        assertTrue(text.contains("pav"))
         assertTrue(text.contains("seq"))
         assertTrue(text.contains("RSI"))
         assertTrue(text.contains("faixa"))
         assertTrue(text.contains("acel"))
-        assertTrue("linha mínima, sem texto enorme", text.length < 140)
+        assertTrue("linha mínima, sem texto enorme", text.length < 100)
         assertTrue("uma linha só", !text.contains("\n"))
     }
 
     @Test fun poucosCandlesAguarda() {
-        assertEquals("Leituras: aguardando candles",
+        assertEquals("Leituras: aguardando",
             TenReadingsDisplay.describe(listOf(candle(0, 0.5, true))))
     }
 }

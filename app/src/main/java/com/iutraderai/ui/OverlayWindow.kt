@@ -188,7 +188,7 @@ class OverlayWindow(
         bodyViews.add(row("↗", trendText))
         bodyViews.add(row("◎", readingText))
         detailText.apply {
-            text = "Detalhe: aguardando candles"; textSize = 13f
+            text = "Detalhe: aguardando"; textSize = 13f
             setTextColor(0xFFB0BEC5.toInt())
             setPadding(dp(34), dp(2), 0, dp(6))
         }

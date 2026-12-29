@@ -16,7 +16,7 @@ class PriceLineDisplayTest {
         d.onSample(1_000L, 0.50)
         d.onSample(2_000L, 0.40)
         val text = d.describe(2_000L)
-        assertTrue(text, text.contains("subindo"))
+        assertTrue(text, text.contains("↑"))
         assertTrue(text, text.contains("rápido"))
     }
 
@@ -25,7 +25,7 @@ class PriceLineDisplayTest {
         d.onSample(0L, 0.40)
         d.onSample(2_000L, 0.41)
         val text = d.describe(2_000L)
-        assertTrue(text, text.contains("descendo"))
+        assertTrue(text, text.contains("↓"))
         assertTrue(text, text.contains("lento"))
     }
 
@@ -33,6 +33,6 @@ class PriceLineDisplayTest {
         val d = PriceLineDisplay()
         d.onSample(0L, 0.50)
         d.onSample(2_000L, 0.5005)
-        assertTrue(d.describe(2_000L).contains("parada"))
+        assertTrue(d.describe(2_000L).contains("parado"))
     }
 }

@@ -19,14 +19,15 @@ class DetailedTrendDisplayTest {
     @Test fun altaComFormandoSubindo() {
         val candles = (0..9).map { candle(it, 0.30 + it * 0.04, true) }
         val text = DetailedTrendDisplay.describe(candles)
-        assertEquals(true, text.contains("fechados em alta"))
-        assertEquals(true, text.contains("formando subindo"))
-        assertEquals(true, text.contains("topos e fundos subindo"))
-        assertEquals(true, text.contains("força forte"))
+        assertEquals(true, text.contains("fech↑"))
+        assertEquals(true, text.contains("form↑"))
+        assertEquals(true, text.contains("T/F↑"))
+        assertEquals(true, text.contains("forte"))
+        assertEquals(true, !text.contains("\n") && text.length < 40)
     }
 
     @Test fun poucosCandlesAguarda() {
-        assertEquals("Detalhe: aguardando candles",
+        assertEquals("Detalhe: aguardando",
             DetailedTrendDisplay.describe(listOf(candle(0, 0.5, true))))
     }
 }
