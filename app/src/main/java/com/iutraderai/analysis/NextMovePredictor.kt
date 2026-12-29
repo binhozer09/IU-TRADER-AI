@@ -256,7 +256,7 @@ object NextMovePredictor {
         reasons += "Força=\${reading?.strength}; regime=\${reading?.regime}; confiança=\${reading?.confidence}; confluência=\${confluenceVotes?.describe()}"
         reasons += "Concordância por grupos independentes: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
-        val minVotes = if (candidateMode) 4 else 5
+        val minVotes = if (candidateMode) 2 else 3
         val direction = when {
             boundedScore >= (if (candidateMode) 0.16 else 0.22) &&
                 upVotes >= minVotes && upVotes > downVotes -> NextMove.SUBIR
