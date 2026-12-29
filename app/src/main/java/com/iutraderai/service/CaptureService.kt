@@ -523,7 +523,7 @@ class CaptureService : Service() {
                 activeMarkerAnchor = null
                 mainHandler.post { overlay?.clearBotMarker() }
             }
-            val analysisStage = signalCycle.progressMessage(internalMove, now)
+            val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
             if (analysisStage != null) {
                 mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
             }
