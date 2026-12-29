@@ -554,10 +554,10 @@ class CaptureService : Service() {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
                         val entryY = livePriceLine?.y
                         activeMarkerAnchor = entryY?.let { CandleAnchorTracker.capture(predictorCandles, it) }
-                        activeMarkerUntil = if (activeMarkerAnchor != null) Long.MAX_VALUE else 0L
+                        activeMarkerUntil = if (entryY != null) Long.MAX_VALUE else 0L
                         LogStore.log("ancora-candle", "marcador inicial: direção=$direction y=$entryY âncoraVisual=" + (activeMarkerAnchor != null))
                         mainHandler.post {
-                            if (entryY != null && activeMarkerAnchor != null) overlay?.showBotMarkerAtY(entryY, det.chartRegion, 0L, w, h)
+                            if (entryY != null) overlay?.showBotMarkerAtY(entryY, det.chartRegion, 0L, w, h)
                             else overlay?.clearBotMarker()
                         }
                     }
