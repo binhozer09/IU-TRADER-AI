@@ -101,6 +101,8 @@ object NextMovePredictor {
             breakout, indicator, expert, formingPressure, trendInput
         )
         val voteCount = factors.size
+        val upVotes = factors.count { it > 0.08 }
+        val downVotes = factors.count { it < -0.08 }
         val reasons = mutableListOf<String>()
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
