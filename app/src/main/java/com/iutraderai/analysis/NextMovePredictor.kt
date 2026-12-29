@@ -23,17 +23,20 @@ object NextMovePredictor {
 
     /** Análise mais sensível usada apenas para criar a hipótese silenciosa. */
     fun evaluateForCandidate(
-        candles: List<Candle>, reading: Reading? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, candidateMode = true)
+        candles: List<Candle>, reading: Reading? = null,
+        detailed: DetailedTrendSignals? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, candidateMode = true)
 
     /** Análise mais exigente usada novamente antes de liberar o sinal público. */
     fun evaluate(
-        candles: List<Candle>, reading: Reading? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, candidateMode = false)
+        candles: List<Candle>, reading: Reading? = null,
+        detailed: DetailedTrendSignals? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, candidateMode = false)
 
     private fun evaluateInternal(
         candles: List<Candle>,
         reading: Reading?,
+        detailed: DetailedTrendSignals?,
         candidateMode: Boolean
     ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
@@ -87,18 +90,21 @@ object NextMovePredictor {
             Trend.BAIXA -> -0.75
             else -> 0.0
         }
+        // Recebe a seção "Detalhe" que já aparece na tela: candles fechados
+        // ponderados, candle em formação e direção de topos/fundos.
+        val detailInput = detailed?.score?.coerceIn(-1.0, 1.0) ?: 0.0
         // A tendência orienta a previsão, mas não obriga repetir a direção:
         // reversões só vencem quando os dados recentes também as sustentam.
         val score = (
             short * 0.17 + medium * 0.16 + long * 0.10 +
             bodyPressure * 0.15 + structure * 0.12 + acceleration * 0.12 +
             breakout * 0.09 + formingPressure * 0.05 + indicator * 0.08 +
-            expert * 0.10 + trendInput * 0.18
+            expert * 0.10 + trendInput * 0.10 + detailInput * 0.08
         ).coerceIn(-1.0, 1.0)
 
         val factors = listOf(
             short, medium, long, bodyPressure, structure, acceleration,
-            breakout, indicator, expert, formingPressure, trendInput
+            breakout, indicator, expert, formingPressure, trendInput, detailInput
         )
         val voteCount = factors.size
         val upVotes = factors.count { it > 0.08 }
@@ -110,6 +116,9 @@ object NextMovePredictor {
         if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
         reasons += "Tendência geral recebida: ${trend.name} (contexto, não bloqueia reversão)"
+        detailed?.let {
+            reasons += "Detalhe recebido: fechados ${fmt(it.closedScore)}, candle em formação ${fmt(it.formingScore)}, topos/fundos ${fmt(it.structureScore)}"
+        }
         reasons += "Concordância direcional: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
         val minVotes = if (candidateMode) 4 else 5
@@ -130,7 +139,7 @@ object NextMovePredictor {
             NextMove.DESCER -> "Os horizontes e a pressão vendedora estão alinhados, com confirmação além de um candle isolado. É uma estimativa, não garantia de queda."
             NextMove.AGUARDAR -> "Os sinais ainda não confirmam uma direção com concordância suficiente. Melhor aguardar."
         }
-        return NextMovePrediction(direction, quality, reasons.take(6), detail)
+        return NextMovePrediction(direction, quality, reasons.take(7), detail)
     }
 
     private fun normalizedMove(values: List<Double>, bars: Int, avgRange: Double): Double {
