@@ -132,6 +132,10 @@ class CaptureService : Service() {
     private var activeMarkerUntil = 0L
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
+    // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
+    private var movementReferencePrice: Double? = null
+    private var currentMovementDirection: CandleDirection? = null
+    private var movementLastChangedAt = 0L
 
     private fun recordBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
         when (type) {
@@ -527,10 +531,26 @@ class CaptureService : Service() {
                     detail = "A previsão foi pausada porque o movimento visual recente aponta para o lado oposto."
                 )
             }
-            val displayedDirection = liveDirection ?: when (reading.trend) {
-                Trend.ALTA -> CandleDirection.ALTA
-                Trend.BAIXA -> CandleDirection.BAIXA
-                else -> null
+            // Leitura visual separada do BOT: compara a posição da linha de preço
+            // entre quadros. Não reutiliza liveDirection nem interfere nas decisões.
+            livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
+                val reference = movementReferencePrice
+                if (reference == null) {
+                    movementReferencePrice = line.normalizedPrice
+                } else {
+                    val delta = line.normalizedPrice - reference
+                    if (kotlin.math.abs(delta) >= 0.003) {
+                        currentMovementDirection = if (delta > 0.0)
+                            CandleDirection.ALTA else CandleDirection.BAIXA
+                        movementReferencePrice = line.normalizedPrice
+                        movementLastChangedAt = now
+                    }
+                }
+            }
+            if (movementLastChangedAt > 0L && now - movementLastChangedAt >= 1_800L) {
+                currentMovementDirection = CandleDirection.NEUTRO
+                livePriceLine?.let { movementReferencePrice = it.normalizedPrice }
+                movementLastChangedAt = 0L
             }
             val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
@@ -648,7 +668,7 @@ class CaptureService : Service() {
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
                     reading.detailLine(),
-                    displayedDirection)
+                    currentMovementDirection)
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
