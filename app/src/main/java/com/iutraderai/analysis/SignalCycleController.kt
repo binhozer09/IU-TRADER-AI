@@ -120,7 +120,9 @@ class SignalCycleController(
         if (active.direction == NextMove.SUBIR && price > active.bestPrice) active.bestPrice = price
         if (active.direction == NextMove.DESCER && price < active.bestPrice) active.bestPrice = price
 
-        if (now - active.startedAt >= validationTimeoutMs) {
+        // Encerra quando a contagem entra no último segundo visível.
+        // Assim o texto "1s" nunca fica preso aguardando o próximo ciclo.
+        if (now - active.startedAt >= (validationTimeoutMs - 1_000L).coerceAtLeast(0L)) {
             candidate = null
             retryAfter = now + retryCooldownMs
             // No encerramento, considera também o deslocamento líquido
