@@ -134,6 +134,23 @@ class CaptureService : Service() {
     private var activeMarkerAnchor: com.iutraderai.analysis.CandleAnchor? = null
     private var activeMarkerPrice: Double? = null
     private var activeMarkerUntil = 0L
+    @Volatile private var botCorrectCount = 0
+    @Volatile private var botWrongCount = 0
+
+    private fun recordBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
+        when (type) {
+            com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED -> botCorrectCount++
+            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED,
+            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> botWrongCount++
+            else -> return
+        }
+        getSharedPreferences("bot_accuracy", Context.MODE_PRIVATE).edit()
+            .putInt("hits", botCorrectCount)
+            .putInt("misses", botWrongCount)
+            .apply()
+        LogStore.log("precisao-bot", "acertos=$botCorrectCount erros=$botWrongCount resultado=$type")
+        mainHandler.post { overlay?.setBotAccuracy(botCorrectCount, botWrongCount) }
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -179,6 +196,9 @@ class CaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LogStore.init(filesDir)
+        val accuracyPrefs = getSharedPreferences("bot_accuracy", Context.MODE_PRIVATE)
+        botCorrectCount = accuracyPrefs.getInt("hits", 0)
+        botWrongCount = accuracyPrefs.getInt("misses", 0)
         if (intent?.action == ACTION_STOP) {
             LogStore.log("captura", "ACTION_STOP recebido")
             stopCapture("parada pelo usuário (PARAR CAPTURA)")
@@ -243,6 +263,7 @@ class CaptureService : Service() {
             }
             mainHandler.post {
                 overlay?.show()
+                overlay?.setBotAccuracy(botCorrectCount, botWrongCount)
                 overlay?.ensureVisible("início da captura")
             }
 
@@ -531,6 +552,7 @@ class CaptureService : Service() {
                 mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
             }
             signalEvent?.let { event ->
+                recordBotAccuracy(event.type)
                 val direction = event.direction?.name ?: "—"
                 LogStore.log("sinal", when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
