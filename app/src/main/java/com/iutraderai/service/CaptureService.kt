@@ -25,6 +25,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
+import com.iutraderai.analysis.CandleAnchorTracker
 import com.iutraderai.analysis.LivePriceLineDetector
 import com.iutraderai.analysis.PriceScaleDetector
 import com.iutraderai.analysis.PriceScale
@@ -126,11 +127,11 @@ class CaptureService : Service() {
     private val sequenceTracker = CandleSequenceTracker()
     private val strengthSmoother = StrengthSmoother()
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
-    // Âncora absoluta da entrada: o preço numérico fica fixo; só o Y é
-    // recalculado com os rótulos atuais do eixo quando o zoom muda.
+    // A entrada guarda o preço OCR (quando legível) e a assinatura do candle
+    // original. Após zoom, reencontra o candle e recalcula a linha nesse candle.
     private var cachedPriceScale: PriceScale? = null
     private var lastPriceScaleAt = 0L
-    private var activeMarkerEntryY: Int? = null
+    private var activeMarkerAnchor: com.iutraderai.analysis.CandleAnchor? = null
     private var activeMarkerPrice: Double? = null
     private var activeMarkerUntil = 0L
 
@@ -508,20 +509,20 @@ class CaptureService : Service() {
                 livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
             } else null
             if (activeMarkerUntil > now) {
-                if (activeMarkerPrice == null) {
-                    activeMarkerEntryY?.let { entryY ->
-                        activeMarkerPrice = priceScale?.priceAt(entryY.toFloat())
-                        activeMarkerPrice?.let { LogStore.log("escala-preco", "preço absoluto da entrada fixado em ${"%.6f".format(it)}") }
-                    }
+                // Primeiro usa o preço absoluto lido no momento da entrada.
+                // Se o eixo não estiver legível, reencontra o candle original
+                // pela assinatura visual (corpo, pavios e candles vizinhos).
+                val priceMappedY = activeMarkerPrice?.let { priceScale?.yFor(it)?.toInt() }
+                val candleMappedY = activeMarkerAnchor?.let {
+                    CandleAnchorTracker.locate(it, det.candles)
                 }
-                activeMarkerPrice?.let { entryPrice ->
-                    priceScale?.yFor(entryPrice)?.let { mappedY ->
-                        mainHandler.post { overlay?.updateBotMarkerAtY(mappedY, det.chartRegion, w, h) }
-                    }
+                val mappedY = priceMappedY ?: candleMappedY
+                if (mappedY != null) {
+                    mainHandler.post { overlay?.updateBotMarkerAtY(mappedY.toFloat(), det.chartRegion, w, h) }
                 }
             } else if (activeMarkerUntil != 0L) {
                 activeMarkerUntil = 0L
-                activeMarkerEntryY = null
+                activeMarkerAnchor = null
                 activeMarkerPrice = null
                 mainHandler.post { overlay?.clearBotMarker() }
             }
@@ -549,12 +550,17 @@ class CaptureService : Service() {
                 })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
-                        activeMarkerEntryY = livePriceLine?.y
-                        activeMarkerPrice = activeMarkerEntryY?.let { priceScale?.priceAt(it.toFloat()) }
+                        val entryY = livePriceLine?.y
+                        activeMarkerAnchor = entryY?.let {
+                            CandleAnchorTracker.capture(predictorCandles, it)
+                        }
+                        // O preço é fixado apenas neste quadro. Nunca tenta
+                        // deduzi-lo depois usando uma coordenada Y já deslocada pelo zoom.
+                        activeMarkerPrice = entryY?.let { priceScale?.priceAt(it.toFloat()) }
                         activeMarkerUntil = now + 30_000L
-                        LogStore.log("escala-preco", "entrada ancorada: yInicial=$activeMarkerEntryY preçoReal=$activeMarkerPrice")
+                        LogStore.log("ancora-candle", "entrada registrada: y=$entryY preçoOCR=$activeMarkerPrice assinaturaCandle=${activeMarkerAnchor != null} candles=${predictorCandles.size}")
                         mainHandler.post {
-                            activeMarkerEntryY?.let { overlay?.showBotMarkerAtY(it, det.chartRegion, 30_000L, w, h) }
+                            entryY?.let { overlay?.showBotMarkerAtY(it, det.chartRegion, 30_000L, w, h) }
                         }
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
