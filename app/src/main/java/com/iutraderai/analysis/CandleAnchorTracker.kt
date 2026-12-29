@@ -4,9 +4,9 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Âncora visual do candle atravessado pela linha de entrada.
- * Não presume que o último candle seja o candle da entrada: a linha precisa
- * cruzar o pavio do candle escolhido, caso contrário não cria uma âncora falsa.
+ * Identidade visual do candle em que a entrada foi marcada.
+ * A posição horizontal absoluta não é usada, pois o zoom/rolagem pode movê-la.
+ * A assinatura combina direção, corpo, pavios e sequência de candles vizinhos.
  */
 data class CandleAnchor(
     val direction: CandleDirection,
@@ -22,15 +22,11 @@ object CandleAnchorTracker {
     fun capture(candles: List<Candle>, entryY: Int): CandleAnchor? {
         if (candles.isEmpty()) return null
         val ordered = candles.sortedBy { it.centerX }
-        // A linha horizontal pode atravessar vários candles. Usamos o mais
-        // recente cujo pavio realmente contém o preço de entrada.
-        val candle = ordered.lastOrNull {
-            entryY >= it.wickTopPx && entryY <= it.wickBottomPx &&
-                it.wickBottomPx > it.wickTopPx
-        } ?: return null
-        val index = ordered.indexOf(candle)
-        val rangePx = (candle.wickBottomPx - candle.wickTopPx).toDouble()
-        val entryFraction = ((entryY - candle.wickTopPx) / rangePx).coerceIn(0.0, 1.0)
+        // O candle mais à direita é o candle ativo/mais recente do gráfico.
+        val index = ordered.lastIndex
+        val candle = ordered[index]
+        val range = (candle.wickBottomPx - candle.wickTopPx).coerceAtLeast(1).toDouble()
+        val entryFraction = ((entryY - candle.wickTopPx) / range).coerceIn(0.0, 1.0)
         val priceRange = (candle.high - candle.low).coerceAtLeast(0.000001)
         val body = abs(candle.close - candle.open)
         val upper = (candle.high - max(candle.open, candle.close)).coerceAtLeast(0.0)
@@ -51,40 +47,49 @@ object CandleAnchorTracker {
         )
     }
 
-    /** Reencontra a mesma assinatura; rejeita correspondências ambíguas. */
+    /**
+     * Procura a mesma assinatura no novo quadro depois de zoom/escala.
+     * Retorna a coordenada Y da entrada dentro do candle reencontrado.
+     */
     fun locate(anchor: CandleAnchor, candles: List<Candle>): Int? {
         if (candles.isEmpty()) return null
         val ordered = candles.sortedBy { it.centerX }
         val widths = ordered.map { it.widthPx.toDouble() }.sorted()
         val medianWidth = widths.getOrNull(widths.size / 2)?.coerceAtLeast(1.0) ?: 1.0
-        val scores = ordered.mapIndexed { index, c ->
+        var best: Candle? = null
+        var bestIndex = -1
+        var bestScore = Double.POSITIVE_INFINITY
+        for (index in ordered.indices) {
+            val c = ordered[index]
             val range = (c.high - c.low).coerceAtLeast(0.000001)
             val body = abs(c.close - c.open) / range
             val upper = (c.high - max(c.open, c.close)).coerceAtLeast(0.0) / range
             val lower = (minOf(c.open, c.close) - c.low).coerceAtLeast(0.0) / range
             val width = (c.widthPx / medianWidth).coerceIn(0.1, 10.0)
-            var score = if (c.direction == anchor.direction) 0.0 else 0.45
-            score += abs(body - anchor.bodyRatio) * 0.20
-            score += abs(upper - anchor.upperWickRatio) * 0.17
-            score += abs(lower - anchor.lowerWickRatio) * 0.17
+            var score = if (c.direction == anchor.direction) 0.0 else 0.30
+            score += abs(body - anchor.bodyRatio) * 0.22
+            score += abs(upper - anchor.upperWickRatio) * 0.18
+            score += abs(lower - anchor.lowerWickRatio) * 0.18
             score += abs(width - anchor.widthRatio).coerceAtMost(2.0) * 0.08
+            val offsets = (-2..2).toList()
             var compared = 0
             var matched = 0
-            for (offset in -2..2) {
-                val expected = anchor.neighbors.getOrNull(offset + 2) ?: continue
+            for ((neighborIndex, offset) in offsets.withIndex()) {
+                val expected = anchor.neighbors.getOrNull(neighborIndex) ?: continue
                 val actual = ordered.getOrNull(index + offset)?.direction ?: continue
                 compared++
                 if (expected == actual) matched++
             }
-            if (compared >= 3) score += (1.0 - matched.toDouble() / compared) * 0.24
-            score
+            if (compared > 0) score += (1.0 - matched.toDouble() / compared) * 0.16
+            if (score < bestScore) {
+                bestScore = score
+                best = c
+                bestIndex = index
+            }
         }
-        val ranked = scores.withIndex().sortedBy { it.value }
-        val best = ranked.firstOrNull() ?: return null
-        val second = ranked.getOrNull(1)?.value ?: Double.POSITIVE_INFINITY
-        // Exige boa semelhança E diferença clara para o segundo candidato.
-        if (best.value > 0.27 || second - best.value < 0.035) return null
-        val matched = ordered[best.index]
+        // Não reposiciona em candle parecido por acaso; espera uma assinatura confiável.
+        val matched = best ?: return null
+        if (bestScore > 0.34 || bestIndex < 0) return null
         val span = (matched.wickBottomPx - matched.wickTopPx).coerceAtLeast(1)
         return (matched.wickTopPx + span * anchor.entryWickFraction).toInt()
     }

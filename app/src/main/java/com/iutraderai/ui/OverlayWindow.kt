@@ -373,13 +373,9 @@ class OverlayWindow(
             botMarkerBounds = RectPx(left, y - half, right, y + half)
             LogStore.log("marcador", "LINHA ROXA exibida x=$left..$right y=$y anchor=$anchorPrice captura=${captureWidth}x$captureHeight display=${screenW}x$screenH")
             botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
-            if (durationMs > 0L) {
-                val expiry = Runnable { clearBotMarker() }
-                botMarkerExpiry = expiry
-                markerHandler.postDelayed(expiry, durationMs)
-            } else {
-                botMarkerExpiry = null
-            }
+            val expiry = Runnable { clearBotMarker() }
+            botMarkerExpiry = expiry
+            markerHandler.postDelayed(expiry, durationMs)
         } catch (t: Throwable) {
             LogStore.logError("marcador", "falha ao desenhar linha roxa", t)
             clearBotMarker()
@@ -422,13 +418,9 @@ class OverlayWindow(
             val half = (3f * density).toInt().coerceAtLeast(2)
             botMarkerBounds = RectPx(left, y - half, right, y + half)
             botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
-            if (durationMs > 0L) {
-                val expiry = Runnable { clearBotMarker() }
-                botMarkerExpiry = expiry
-                markerHandler.postDelayed(expiry, durationMs)
-            } else {
-                botMarkerExpiry = null
-            }
+            val expiry = Runnable { clearBotMarker() }
+            botMarkerExpiry = expiry
+            markerHandler.postDelayed(expiry, durationMs)
         } catch (t: Throwable) {
             LogStore.logError("marcador", "falha ao desenhar linha pela coordenada de captura", t)
             clearBotMarker()
@@ -552,10 +544,7 @@ class OverlayWindow(
     fun showCycleResult(message: String, durationMs: Long = 1_400L) {
         cycleMessageUntil = System.currentTimeMillis() + durationMs
         nextMoveText.text = message
-        val failed = message.contains("ERROU", ignoreCase = true) ||
-            message.contains("NÃO CONFIRMADA", ignoreCase = true) ||
-            message.contains("FALHOU", ignoreCase = true)
-        nextMoveText.setTextColor(if (failed) 0xFFF44336.toInt() else 0xFF4CAF50.toInt())
+        nextMoveText.setTextColor(if (message.contains("FALHOU")) 0xFFF44336.toInt() else 0xFF4CAF50.toInt())
     }
 
     /**
@@ -575,15 +564,9 @@ class OverlayWindow(
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
         confidence: Double = -1.0,
-        detail: String = "",
-        currentDirection: com.iutraderai.analysis.CandleDirection? = null
+        detail: String = ""
     ) {
-        val displayedTrend = when (currentDirection) {
-            com.iutraderai.analysis.CandleDirection.ALTA -> com.iutraderai.analysis.Trend.ALTA
-            com.iutraderai.analysis.CandleDirection.BAIXA -> com.iutraderai.analysis.Trend.BAIXA
-            else -> trend
-        }
-        val (trendLabel, color) = when (displayedTrend) {
+        val (trendLabel, color) = when (trend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
             com.iutraderai.analysis.Trend.BAIXA -> "Baixa" to 0xFFF44336.toInt()
             com.iutraderai.analysis.Trend.LATERAL -> "Lateral" to 0xFFFFD54F.toInt()

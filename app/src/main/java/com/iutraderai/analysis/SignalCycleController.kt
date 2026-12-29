@@ -65,8 +65,7 @@ class SignalCycleController(
             if (currentPrediction.direction != NextMove.AGUARDAR) {
                 approvedAt = 0L
                 publicUntil = now + publicSignalDurationMs
-                val publishedPrice = livePrice ?: candles.lastOrNull()?.close
-                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, anchor = publishedPrice, price = publishedPrice, prediction = currentPrediction)
+                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, prediction = currentPrediction)
             }
             if (elapsed >= userForecastWaitMs) {
                 approvedAt = 0L
@@ -173,34 +172,24 @@ class SignalCycleController(
 
     /** Texto curto da etapa real do ciclo, para a janela flutuante. */
     @Synchronized
-    fun progressMessage(
-        internalPrediction: NextMovePrediction,
-        now: Long,
-        livePrediction: NextMovePrediction = internalPrediction
-    ): String? {
+    fun progressMessage(internalPrediction: NextMovePrediction, now: Long): String? {
         val active = candidate
-        fun directionLabel(direction: NextMove) = when (direction) {
-            NextMove.SUBIR -> "ALTA / SUBIR"
-            NextMove.DESCER -> "BAIXA / DESCER"
-            NextMove.AGUARDAR -> "NEUTRO / AGUARDAR"
-        }
         if (approvedAt > 0L) return "PREVISÃO DO BOT APROVADA\nGerando uma nova previsão para você."
         if (active != null) {
             val label = if (active.direction == NextMove.SUBIR) "COMPRA / SUBIDA" else "VENDA / DESCIDA"
-            // Enquanto a hipótese ainda está ativa, nunca exibe 0:
-            // o zero fica reservado ao evento terminal ACERTO/ERRO.
-            val remaining = ((validationTimeoutMs - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(1L)
-            return "BOT MARCOU $label\nLeitura atual: ${directionLabel(livePrediction.direction)} · ${remaining}s"
+            val remaining = ((validationTimeoutMs - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(0L)
+            return "BOT MARCOU $label\nPreço marcado no gráfico · " + remaining + "s"
         }
-        if (now < retryAfter) return "ANALISANDO NOVAMENTE\nLeitura atual: ${directionLabel(livePrediction.direction)}."
-        if (pendingDirection != null) return "ANALISANDO A PREVISÃO\nConfirmando: ${directionLabel(pendingDirection!!)}."
-        if (publicUntil > 0L) return null
-        return when (livePrediction.direction) {
-            NextMove.SUBIR -> "ANÁLISE AO VIVO: ALTA / SUBIR\nSinais compradores em avaliação; aguardando confirmação."
-            NextMove.DESCER -> "ANÁLISE AO VIVO: BAIXA / DESCER\nSinais vendedores em avaliação; aguardando confirmação."
-            NextMove.AGUARDAR -> "ANÁLISE AO VIVO: NEUTRO\nComparando sinais de alta e baixa; aguardando direção clara."
+        if (now < retryAfter) return "ANALISANDO NOVAMENTE\nAguardando estabilizar a próxima previsão."
+        if (pendingDirection != null) return "ANALISANDO A PREVISÃO\nConfirmando a direção antes de marcar."
+        if (publicUntil > 0L) return null // Não sobrescreve o sinal público durante seus 3 segundos.
+        return when (internalPrediction.direction) {
+            NextMove.SUBIR -> "GERANDO PREVISÃO INTERNA\nPossível movimento de alta; aguardando confirmação."
+            NextMove.DESCER -> "GERANDO PREVISÃO INTERNA\nPossível movimento de baixa; aguardando confirmação."
+            NextMove.AGUARDAR -> "ANALISANDO O GRÁFICO\nProcurando uma nova oportunidade de entrada."
         }
     }
+
     @Synchronized
     fun reset() {
         candidate = null

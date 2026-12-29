@@ -77,49 +77,45 @@ object NextMovePredictor {
         val expert = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
         val trend = reading?.trend ?: inferTrend(short, medium, long, structure)
 
-        // O BOT avalia SUBIR e DESCER em paralelo. A tendência do Expert 1.7
-        // entra como contexto, mas nunca bloqueia uma reversão confirmada.
-        // Assim, uma leitura BAIXA não força DESCER quando os dados recentes
-        // já mostram retomada compradora (e o inverso também vale).
-        val trendContext = when (trend) {
-            Trend.ALTA -> 0.06
-            Trend.BAIXA -> -0.06
-            else -> 0.0
-        }
-        val score = (
-            short * 0.17 + medium * 0.16 + long * 0.10 +
-            bodyPressure * 0.15 + structure * 0.12 + acceleration * 0.12 +
-            breakout * 0.09 + formingPressure * 0.05 + indicator * 0.08 +
-            expert * 0.10 + trendContext
+        var score = (
+            short * 0.18 + medium * 0.17 + long * 0.13 +
+            bodyPressure * 0.14 + structure * 0.13 + acceleration * 0.08 +
+            breakout * 0.07 + formingPressure * 0.03 + indicator * 0.04 +
+            expert * 0.03
         ).coerceIn(-1.0, 1.0)
 
-        // Votos independentes para cada lado: indicadores e contexto expert
-        // também participam, com o mesmo limiar positivo/negativo.
-        val factors = listOf(
-            short, medium, long, bodyPressure, structure, acceleration,
-            breakout, indicator, expert, formingPressure
-        )
+        val strongUp = trend == Trend.ALTA && medium > 0.08 && long > 0.10 && structure > -0.10
+        val strongDown = trend == Trend.BAIXA && medium < -0.08 && long < -0.10 && structure < 0.10
+        // Contra-tendência só é aceita quando há quebra + perda de força
+        // em vários horizontes, não por um pavio ou candle isolado.
+        val confirmedBearBreak = short < -0.28 && medium < -0.12 &&
+            acceleration < -0.12 && breakout < -0.20 && structure < -0.12
+        val confirmedBullBreak = short > 0.28 && medium > 0.12 &&
+            acceleration > 0.12 && breakout > 0.20 && structure > 0.12
+        if (strongUp && !confirmedBearBreak) score = max(score, 0.18)
+        if (strongDown && !confirmedBullBreak) score = minOf(score, -0.18)
+
+        val factors = listOf(short, medium, long, bodyPressure, structure, acceleration, breakout)
         val upVotes = factors.count { it > 0.10 }
         val downVotes = factors.count { it < -0.10 }
-        val voteCount = factors.size
         val reasons = mutableListOf<String>()
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
         if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
-        reasons += "Tendência de contexto: ${trend.name} (não bloqueia reversão)"
-        reasons += "Concordância direcional: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
+        reasons += "Tendência de contexto: ${trend.name}"
 
-        val minVotes = if (candidateMode) 4 else 5
+        val conflictsWithUp = trend == Trend.ALTA && !confirmedBearBreak
+        val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
         val direction = when {
             score >= (if (candidateMode) 0.16 else 0.22) &&
-                upVotes >= minVotes && upVotes > downVotes -> NextMove.SUBIR
+                upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.16 else 0.22) &&
-                downVotes >= minVotes && downVotes > upVotes -> NextMove.DESCER
+                downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
-        val agreement = max(upVotes, downVotes).toDouble() / voteCount
+        val agreement = max(upVotes, downVotes) / 7.0
         val quality = when (direction) {
             NextMove.AGUARDAR -> (35 + abs(score) * 22 + agreement * 8).toInt().coerceIn(35, 58)
             else -> (52 + abs(score) * 22 + agreement * 10).toInt().coerceIn(52, 84)
