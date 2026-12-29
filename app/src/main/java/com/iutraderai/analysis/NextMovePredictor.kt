@@ -23,20 +23,17 @@ object NextMovePredictor {
 
     /** Análise mais sensível usada apenas para criar a hipótese silenciosa. */
     fun evaluateForCandidate(
-        candles: List<Candle>, reading: Reading? = null,
-        currentMovement: CandleDirection? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, currentMovement, candidateMode = true)
+        candles: List<Candle>, reading: Reading? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, candidateMode = true)
 
     /** Análise mais exigente usada novamente antes de liberar o sinal público. */
     fun evaluate(
-        candles: List<Candle>, reading: Reading? = null,
-        currentMovement: CandleDirection? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, currentMovement, candidateMode = false)
+        candles: List<Candle>, reading: Reading? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, candidateMode = false)
 
     private fun evaluateInternal(
         candles: List<Candle>,
         reading: Reading?,
-        currentMovement: CandleDirection?,
         candidateMode: Boolean
     ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
