@@ -37,7 +37,7 @@ class PriceScale(private val ticks: List<PriceTick>) {
         val (a, b) = pair
         if (kotlin.math.abs(b.price - a.price) < 1e-10) return null
         val t = (price - a.price) / (b.price - a.price)
-        return a.y + (b.y - a.y) * t
+        return (a.y + (b.y - a.y) * t).toFloat()
     }
 
     fun describe() = ticks.joinToString { "${"%.6f".format(it.price)}@ ${it.y.toInt()}" }
