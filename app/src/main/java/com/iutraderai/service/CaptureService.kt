@@ -125,6 +125,54 @@ class CaptureService : Service() {
     private val sequenceTracker = CandleSequenceTracker()
     private val strengthSmoother = StrengthSmoother()
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
+
+    @Volatile private var cycleInternalSnapshot: NextMovePrediction? = null
+    @Volatile private var cycleCurrentSnapshot: NextMovePrediction? = null
+    @Volatile private var cycleCandlesSnapshot: List<com.iutraderai.analysis.Candle> = emptyList()
+    @Volatile private var cyclePriceSnapshot: Double? = null
+
+    // O relógio da validação não depende da chegada de imagens da MediaProjection.
+    private val cycleTicker = object : Runnable {
+        override fun run() {
+            if (stopped || !projectionAlive) return
+            try {
+                val internal = cycleInternalSnapshot
+                val current = cycleCurrentSnapshot
+                val candles = cycleCandlesSnapshot
+                if (signalCycle.hasActiveCandidate() && internal != null && current != null && candles.size >= 9) {
+                    val now = System.currentTimeMillis()
+                    val price = cyclePriceSnapshot ?: candles.last().close
+                    val event = signalCycle.update(internal, current, candles, now, price)
+                    if (event != null) {
+                        when (event.type) {
+                            com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED -> {
+                                recordBotAccuracy(event.type)
+                                LogStore.log("sinal", "validação encerrada pelo relógio independente: BOT_APPROVED")
+                                mainHandler.post { overlay?.showCycleResult("BOT ACERTOU A PREVISÃO!\\nMovimento confirmado. +1 acerto.", 2_500L) }
+                            }
+                            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED,
+                            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> {
+                                recordBotAccuracy(event.type)
+                                activeMarkerUntil = 0L
+                                activeMarkerAnchor = null
+                                LogStore.log("sinal", "validação encerrada pelo relógio independente: ${event.type}")
+                                mainHandler.post {
+                                    overlay?.clearBotMarker()
+                                    overlay?.showCycleResult("BOT ERROU A PREVISÃO\\nO movimento não confirmou no tempo.", 2_500L)
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                    val stage = signalCycle.progressMessage(internal, now, current)
+                    if (stage != null) mainHandler.post { overlay?.setAnalysisProgress(stage) }
+                }
+            } catch (t: Throwable) {
+                LogStore.logError("sinal", "falha no relógio independente do ciclo", t)
+            }
+            handler?.postDelayed(this, 100L)
+        }
+    }
     // Rastreamento exclusivamente visual: direção/cor, corpo, pavios, largura e vizinhança do candle.
     private var activeMarkerAnchor: com.iutraderai.analysis.CandleAnchor? = null
     private var activeMarkerUntil = 0L
@@ -264,6 +312,8 @@ class CaptureService : Service() {
             mainHandler.postDelayed(watchdog, 2500)
             projectionAlive = true
             running = true
+            handler?.removeCallbacks(cycleTicker)
+            handler?.postDelayed(cycleTicker, 100L)
             LogStore.log("captura", "iniciada em ${w}x$h (paisagem=${w > h}) dpi=$densityDpi sdk=${Build.VERSION.SDK_INT}")
         } catch (t: Throwable) {
             LogStore.logError("captura", "falha ao iniciar captura", t)
@@ -508,8 +558,12 @@ class CaptureService : Service() {
                 NextMovePredictor.evaluate(predictorCandles, reading)
             } else internalMove
             if (calibrationDone != null) signalCycle.reset()
+            cycleInternalSnapshot = internalMove
+            cycleCurrentSnapshot = nextMove
+            cycleCandlesSnapshot = predictorCandles
+            cyclePriceSnapshot = livePriceLine?.normalizedPrice ?: predictorCandles.lastOrNull()?.close
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
-                livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
+                signalCycle.update(internalMove, nextMove, predictorCandles, now, cyclePriceSnapshot)
             } else null
             if (activeMarkerUntil > now) {
                 // A marcação pertence ao candle escolhido na entrada.
