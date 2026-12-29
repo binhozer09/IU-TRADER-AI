@@ -186,7 +186,7 @@ object NextMovePredictor {
             tenReadingsInput * 0.08 + levelTouchInput * 0.06 +
             extrasInput * 0.06 + confluenceInput * 0.04 +
             strengthInput * 0.025 + confidenceInput * 0.025 + regimeInput * 0.025
-        )
+        ) / 1.445
         val boundedScore = score.coerceIn(-1.0, 1.0)
         val factors = listOf(
             short, medium, long, bodyPressure, structure, acceleration,
