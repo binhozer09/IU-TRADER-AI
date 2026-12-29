@@ -144,10 +144,6 @@ class CaptureService : Service() {
             com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> botWrongCount++
             else -> return
         }
-        getSharedPreferences("bot_accuracy", Context.MODE_PRIVATE).edit()
-            .putInt("hits", botCorrectCount)
-            .putInt("misses", botWrongCount)
-            .apply()
         LogStore.log("precisao-bot", "acertos=$botCorrectCount erros=$botWrongCount resultado=$type")
         mainHandler.post { overlay?.setBotAccuracy(botCorrectCount, botWrongCount) }
     }
@@ -196,9 +192,6 @@ class CaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LogStore.init(filesDir)
-        val accuracyPrefs = getSharedPreferences("bot_accuracy", Context.MODE_PRIVATE)
-        botCorrectCount = accuracyPrefs.getInt("hits", 0)
-        botWrongCount = accuracyPrefs.getInt("misses", 0)
         if (intent?.action == ACTION_STOP) {
             LogStore.log("captura", "ACTION_STOP recebido")
             stopCapture("parada pelo usuário (PARAR CAPTURA)")
