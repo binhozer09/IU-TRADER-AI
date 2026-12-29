@@ -61,6 +61,7 @@ class OverlayWindow(
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val preview = ImageView(context)
     private val trendText = TextView(context)
+    private val currentMoveText = TextView(context)
     private val readingText = TextView(context)
     private val nextMoveText = TextView(context)
     private val accuracyText = TextView(context)
@@ -155,6 +156,7 @@ class OverlayWindow(
         }
 
         trendText.apply { text = "Tendência: Em avaliação"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
+        currentMoveText.apply { text = "MOVIMENTO ATUAL: AGUARDANDO"; textSize = 15f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         nextMoveText.apply {
             text = "ANALISANDO O GRÁFICO\nValidação silenciosa em andamento. O sinal aparece após nova confirmação."
@@ -168,6 +170,7 @@ class OverlayWindow(
         // Mantém Tendência e Leitura em tempo real; remove confirmação,
         // detalhes técnicos e botão de calibragem.
         bodyViews.add(row("↗", trendText))
+        bodyViews.add(row("⇅", currentMoveText))
         bodyViews.add(row("◎", readingText))
         bodyViews.add(nextMoveText)
         accuracyText.apply {
@@ -564,7 +567,8 @@ class OverlayWindow(
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
         confidence: Double = -1.0,
-        detail: String = ""
+        detail: String = "",
+        currentDirection: com.iutraderai.analysis.CandleDirection? = null
     ) {
         val (trendLabel, color) = when (trend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
@@ -580,6 +584,13 @@ class OverlayWindow(
         }
         trendText.text = "Tendência: $trendLabel$strengthLabel" + if (provisional && candleCount >= 3) " (provisória)" else ""
         trendText.setTextColor(color)
+        val (moveLabel, moveColor) = when (currentDirection) {
+            com.iutraderai.analysis.CandleDirection.ALTA -> "MOVIMENTO ATUAL: SUBINDO" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.CandleDirection.BAIXA -> "MOVIMENTO ATUAL: DESCENDO" to 0xFFF44336.toInt()
+            else -> "MOVIMENTO ATUAL: SEM DIREÇÃO CLARA" to 0xFFFFD54F.toInt()
+        }
+        currentMoveText.text = moveLabel
+        currentMoveText.setTextColor(moveColor)
         if (trend == com.iutraderai.analysis.Trend.INSUFICIENTE) {
             readingText.text = "Leitura: AGUARDANDO LEITURA"
             readingText.setTextColor(0xFFFFD54F.toInt())
