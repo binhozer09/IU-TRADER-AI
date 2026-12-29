@@ -14,12 +14,12 @@ import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.util.TypedValue
 import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import com.iutraderai.analysis.RectPx
 
@@ -125,14 +125,14 @@ class OverlayWindow(
         fun dp(v: Int) = (v * density).toInt()
         // 1.38: visual igual à foto de referência (só exibição).
         root.background = GradientDrawable().apply {
-            setColor(0xF8030312.toInt()); cornerRadius = dp(24).toFloat()
+            setColor(0xF8030312.toInt()); cornerRadius = dp(16).toFloat()
             setStroke(dp(2), 0xFF8B2CFF.toInt())
         }
-        root.setPadding(dp(10), dp(4), dp(10), dp(10))
+        root.setPadding(dp(6), dp(4), dp(6), dp(6))
         params.width = dp(OverlayGeometry.widthDp(false, screenWidthDp()))
 
         fun text(t: String, size: Float, color: Int, bold: Boolean = false, italic: Boolean = false) = TextView(context).apply {
-            text = t; textSize = size; setTextColor(color)
+            text = t; setTextSize(TypedValue.COMPLEX_UNIT_DIP, size); setTextColor(color)
             if (bold || italic) setTypeface(android.graphics.Typeface.DEFAULT_BOLD,
                 if (italic) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
         }
@@ -143,24 +143,24 @@ class OverlayWindow(
             max = 100; progress = 0
             progressTintList = android.content.res.ColorStateList.valueOf(color)
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF263238.toInt())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(7))
-                .apply { topMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5))
+                .apply { topMargin = dp(2) }
         }
-        fun section(t: String) = text("▦  $t", 15f, Color.WHITE, true, true).apply {
+        fun section(t: String) = text("▦  $t", 11f, Color.WHITE, true, true).apply {
             background = bg(0xE62A0A5E.toInt(), 0xFF7C3AED.toInt(), 10)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setPadding(dp(8), dp(2), dp(8), dp(2))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
         }
         fun miniCard(icon: String, title: String, color: Int, fill: Int): LinearLayout {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = bg(fill, color)
-                setPadding(dp(8), dp(5), dp(8), dp(7))
+                setPadding(dp(6), dp(3), dp(6), dp(4))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                    .apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+                    .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
             }
-            card.addView(text("$icon $title", 14f, color, true, true))
+            card.addView(text("$icon $title", 11f, color, true, true))
             return card
         }
         fun rowOf(a: LinearLayout, b: LinearLayout) = LinearLayout(context).apply {
@@ -172,68 +172,71 @@ class OverlayWindow(
         fun fullCard(fill: Int, stroke: Int) = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = bg(fill, stroke)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(7), dp(4), dp(7), dp(4))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
         }
 
         // Título igual à foto + prévia pequena no canto (espelhamento).
         val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("📈", 30f, 0xFFB65CFF.toInt(), true).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.WRAP_CONTENT)
+        header.addView(text("📈", 20f, 0xFFB65CFF.toInt(), true).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(28), LinearLayout.LayoutParams.WRAP_CONTENT)
         })
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleText = text("IU TRADER AI", 25f, Color.WHITE, true, true)
-        subtitleText.apply { text = "Análise Inteligente • Leitura do gráfico"; textSize = 11f; setTextColor(0xFFEDE7F6.toInt()) }
+        titleText = text("IU TRADER AI", 17f, Color.WHITE, true, true)
+        subtitleText.apply { text = "Análise Inteligente • Leitura do gráfico"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f); maxLines = 1; setTextColor(0xFFEDE7F6.toInt()) }
         titleCol.addView(titleText); titleCol.addView(subtitleText)
         preview.scaleType = ImageView.ScaleType.CENTER_CROP
         preview.background = bg(Color.BLACK, 0xFF9D4DFF.toInt(), 8)
-        preview.layoutParams = LinearLayout.LayoutParams(dp(48), dp(34))
+        preview.layoutParams = LinearLayout.LayoutParams(dp(40), dp(28))
         header.addView(titleCol); header.addView(preview)
 
-        val tools = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        val tools = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         btnMin = Button(context).apply {
-            text = "—"; textSize = 11f; setTextColor(0xFFB65CFF.toInt())
+            text = "—"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f); setTextColor(0xFFB65CFF.toInt())
             setBackgroundColor(Color.TRANSPARENT); setOnClickListener { toggleMinimize() }
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(26))
+            minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(28))
         }
         val btnClose = Button(context).apply {
-            text = "✕"; textSize = 11f; setTextColor(0xFFB65CFF.toInt())
+            text = "✕"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f); setTextColor(0xFFB65CFF.toInt())
             setBackgroundColor(Color.TRANSPARENT); setOnClickListener { onClose() }
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(26))
+            minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(28))
         }
         tools.addView(btnMin); tools.addView(btnClose)
+        header.addView(tools)
 
         // Cartões 2x2 da foto, valores reais já calculados.
-        trendText.apply { text = "—"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(0xFF00E676.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC) }
-        strengthText.apply { text = "Força: —"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(Color.WHITE) }
+        trendText.apply { text = "—"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17f); maxLines = 1; gravity = Gravity.CENTER; setTextColor(0xFF00E676.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC) }
+        strengthText.apply { text = "Força: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5f); maxLines = 1; gravity = Gravity.CENTER; setTextColor(Color.WHITE) }
         strengthBar = bar(0xFF00E676.toInt())
         val cTrend = miniCard("↗", "Tendência", 0xFF29B6F6.toInt(), 0xE6041A33.toInt())
         cTrend.addView(trendText); cTrend.addView(strengthText); cTrend.addView(strengthBar)
 
-        detailText.apply { text = "Aguardando leitura"; textSize = 11f; setTextColor(Color.WHITE) }
+        detailText.apply { text = "Aguardando leitura"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5f); maxLines = 2; setTextColor(Color.WHITE) }
         val cStruct = miniCard("⬡", "Estrutura", 0xFF00E676.toInt(), 0xE6042410.toInt())
         cStruct.addView(detailText)
 
-        readingText.apply { text = "Movimento: —"; textSize = 13f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
+        readingText.apply { text = "Movimento: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f); maxLines = 2; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         val cMom = miniCard("⚡", "Momentum", 0xFFFFA726.toInt(), 0xE62A1A05.toInt())
         cMom.addView(readingText)
 
-        indicatorsText.apply { text = "Confluência: —\nQualidade: —"; textSize = 12f; setTextColor(Color.WHITE) }
+        indicatorsText.apply { text = "Confluência: —\nQualidade: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10f); maxLines = 2; setTextColor(Color.WHITE) }
         qualityBar = bar(0xFF00E5FF.toInt())
         val cConf = miniCard("🛡", "Confirmação", 0xFF00E5FF.toInt(), 0xE604222A.toInt())
         cConf.addView(indicatorsText); cConf.addView(qualityBar)
 
         // Resumo da foto, sem COMPRAR/confiança: leitura descritiva.
-        summaryText.apply { text = "Regime do Mercado:\n—\nQualidade da leitura: —"; textSize = 13f; setTextColor(Color.WHITE) }
+        summaryText.apply { text = "Regime: —\nQualidade: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f); maxLines = 2; setTextColor(Color.WHITE) }
         nextMoveText.apply {
-            text = "ANALISANDO O GRÁFICO"; textSize = 14f; gravity = Gravity.CENTER
+            text = "ANALISANDO O GRÁFICO"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f); maxLines = 3; gravity = Gravity.CENTER
             setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC)
             background = bg(0xE6042410.toInt(), 0xFF00E676.toInt(), 12)
-            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val resumo = fullCard(0xE6050518.toInt(), 0xFF7C3AED.toInt())
@@ -244,36 +247,31 @@ class OverlayWindow(
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        descCol.addView(text("Leitura atual:", 12f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+        descCol.addView(text("Leitura atual:", 10f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
         descCol.addView(nextMoveText)
         resumoRow.addView(descCol); resumo.addView(resumoRow)
 
-        checklistText.apply { text = "✓ Aguardando leitura"; textSize = 12f; setTextColor(0xFFE0F2F1.toInt()) }
+        checklistText.apply { text = "✓ Aguardando leitura"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5f); maxLines = 2; setTextColor(0xFFE0F2F1.toInt()) }
         val check = fullCard(0xE605141C.toInt(), 0xFF37474F.toInt()); check.addView(checklistText)
 
-        timeText.apply { text = "◷  Tempo da leitura: —"; textSize = 13f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
+        timeText.apply { text = "◷  Tempo da leitura: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f); maxLines = 1; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         timeBar = bar(0xFFB65CFF.toInt()).apply { max = 30 }
         val timeCard = fullCard(0xE62A0A5E.toInt(), 0xFF7C3AED.toInt())
         timeCard.addView(timeText); timeCard.addView(timeBar)
 
-        accuracyText.apply { text = "Placar  •  Acertos: 0   Erros: 0"; textSize = 12f; setTextColor(0xFFE0F2F1.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
-        val acc = fullCard(0xE61A0A2E.toInt(), 0xFF9D4DFF.toInt()); acc.addView(accuracyText)
+        accuracyText.apply { text = "Placar  •  Acertos: 0   Erros: 0"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10f); maxLines = 1; setTextColor(0xFFE0F2F1.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
+        timeCard.addView(accuracyText)
 
         val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         body.addView(section("Dados dos Analisadores"))
         body.addView(rowOf(cTrend, cStruct))
         body.addView(rowOf(cMom, cConf))
         body.addView(section("Resumo da Análise"))
-        body.addView(resumo); body.addView(check); body.addView(timeCard); body.addView(acc)
+        body.addView(resumo); body.addView(check); body.addView(timeCard)
         bodyViews.add(body)
-        // Altura limitada com rolagem: igual à foto sem cobrir a tela toda.
-        val scroll = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(520))
-            addView(body)
-        }
-        expandOnlyViews.add(scroll); expandOnlyViews.add(preview)
-        root.addView(tools); root.addView(header); root.addView(scroll)
+        // 1.39: sem rolagem — painel compacto, cabe inteiro em paisagem.
+        expandOnlyViews.add(body); expandOnlyViews.add(preview)
+        root.addView(header); root.addView(body)
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshCachedBounds() }
         installDrag(header)
     }
@@ -391,7 +389,7 @@ class OverlayWindow(
         }
         val density = context.resources.displayMetrics.density
         params.width = (OverlayGeometry.widthDp(minimized, screenWidthDp()) * density).toInt()
-        titleText.textSize = if (minimized) 16f else 21f
+        titleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (minimized) 13f else 17f)
         btnMin.text = if (minimized) "\u2922" else "\u2014"
         updateLayout("minimizar/restaurar")
         root.post { ensureVisible("minimizar/restaurar") }
@@ -768,7 +766,7 @@ class OverlayWindow(
             com.iutraderai.analysis.CandleDirection.NEUTRO -> "SEM MOVIMENTO" to 0xFFFFD54F.toInt()
             null -> "AGUARDANDO MOVIMENTO" to 0xFFFFD54F.toInt()
         }
-        readingText.text = "Movimento atual:\n$movementLabel\n$candleCount candles lidos"
+        readingText.text = "Movimento: $movementLabel\n$candleCount candles lidos"
         readingText.setTextColor(movementColor)
         // 1.36: indicadores só de exibição, com valores reais já
         // calculados (força, votos de confluência, qualidade da
@@ -797,8 +795,8 @@ class OverlayWindow(
         strengthText.text = "Força: $strengthName"
         strengthBar.progress = strengthFilled * 10
         qualityBar.progress = qualityPct.coerceAtLeast(0)
-        summaryText.text = "Regime do Mercado:\nTendência de $trendLabel$strengthLabel\n" +
-            "Qualidade da leitura: " + if (qualityPct >= 0) "$qualityPct%" else "—"
+        summaryText.text = "Regime: $trendLabel$strengthLabel\n" +
+            "Qualidade: " + if (qualityPct >= 0) "$qualityPct%" else "—"
         subtitleText.text = "Análise Inteligente • $trendLabel$strengthLabel"
         val checks = mutableListOf<String>()
         votes?.let {
@@ -808,9 +806,14 @@ class OverlayWindow(
         checks.add((if (strengthFilled >= 6) "✓" else "•") + " Força da tendência: $strengthName")
         checks.add((if (currentDirection != null) "✓" else "•") + " Momentum: $movementLabel")
         checks.add((if (qualityPct >= 50) "✓" else "•") + " Qualidade da leitura")
-        checklistText.text = checks.joinToString("\n")
-        if (detailDisplay.isNotEmpty() && detailText.text.toString() != detailDisplay) {
-            detailText.text = detailDisplay
+        checklistText.text = checks.chunked(2).joinToString("\n") { it.joinToString("   ") }
+        if (detailDisplay.isNotEmpty()) {
+            val lines = detailDisplay.lines()
+            val head = lines.firstOrNull().orEmpty().removePrefix("Detalhe: ").trim()
+            val quadro = lines.firstOrNull { it.startsWith("Quadro:") }
+                ?.substringBefore(" • ampl")?.trim().orEmpty()
+            val short = listOf(head, quadro).filter { it.isNotEmpty() }.joinToString("\n")
+            if (short.isNotEmpty() && detailText.text.toString() != short) detailText.text = short
         }
     }
 
