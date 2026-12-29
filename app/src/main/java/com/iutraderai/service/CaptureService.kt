@@ -604,7 +604,8 @@ class CaptureService : Service() {
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
-                    reading.detailLine())
+                    reading.detailLine(),
+                    reading.forming?.direction ?: det.candles.lastOrNull()?.direction)
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
