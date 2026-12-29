@@ -564,9 +564,15 @@ class OverlayWindow(
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
         confidence: Double = -1.0,
-        detail: String = ""
+        detail: String = "",
+        currentDirection: com.iutraderai.analysis.CandleDirection? = null
     ) {
-        val (trendLabel, color) = when (trend) {
+        val displayedTrend = when (currentDirection) {
+            com.iutraderai.analysis.CandleDirection.ALTA -> com.iutraderai.analysis.Trend.ALTA
+            com.iutraderai.analysis.CandleDirection.BAIXA -> com.iutraderai.analysis.Trend.BAIXA
+            else -> trend
+        }
+        val (trendLabel, color) = when (displayedTrend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
             com.iutraderai.analysis.Trend.BAIXA -> "Baixa" to 0xFFF44336.toInt()
             com.iutraderai.analysis.Trend.LATERAL -> "Lateral" to 0xFFFFD54F.toInt()
