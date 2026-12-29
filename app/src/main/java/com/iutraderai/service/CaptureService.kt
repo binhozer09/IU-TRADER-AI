@@ -548,22 +548,9 @@ class CaptureService : Service() {
                 })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
-                        val entryY = livePriceLine?.y
-                        // A linha só nasce quando a entrada cruza um candle
-                        // detectado. Sem identidade confirmada, não desenha
-                        // uma linha solta que possa saltar para outro candle.
-                        activeMarkerAnchor = entryY?.let {
-                            CandleAnchorTracker.capture(predictorCandles, it)
-                        }
-                        activeMarkerUntil = if (activeMarkerAnchor != null) now + 30_000L else 0L
-                        LogStore.log("ancora-candle", "entrada registrada: y=$entryY âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
-                        mainHandler.post {
-                            if (entryY != null && activeMarkerAnchor != null) {
-                                overlay?.showBotMarkerAtY(entryY, det.chartRegion, 30_000L, w, h)
-                            } else {
-                                overlay?.clearBotMarker()
-                            }
-                        }
+                        // Apenas inicia a validação silenciosa. Ainda não é entrada:
+                        // o marcador só será criado quando o sinal for publicado.
+                        LogStore.log("ancora-candle", "validação iniciada; aguardando confirmação do BOT antes de marcar a entrada")
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
                         mainHandler.post { overlay?.showCycleResult("PREVISÃO NÃO CONFIRMADA\nO preço se moveu contra a hipótese.") }
@@ -571,8 +558,22 @@ class CaptureService : Service() {
                         mainHandler.post { overlay?.showCycleResult("TEMPO ENCERRADO\nO movimento não confirmou em 30 segundos.") }
                     com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
                         mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\nAgora gerando sua previsão.", 1_000L) }
-                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
-                        mainHandler.post { event.prediction?.let { overlay?.setNextMove(it) } }
+                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED -> {
+                        // Registra a entrada no preço vivo do quadro em que o BOT
+                        // publicou o sinal, não no início da hipótese silenciosa.
+                        val entryY = livePriceLine?.y
+                        activeMarkerAnchor = entryY?.let { CandleAnchorTracker.capture(predictorCandles, it) }
+                        activeMarkerUntil = if (activeMarkerAnchor != null) Long.MAX_VALUE else 0L
+                        LogStore.log("ancora-candle", "entrada publicada: direção=$direction y=$entryY preçoNormalizado=${livePriceLine?.normalizedPrice} âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
+                        mainHandler.post {
+                            if (entryY != null && activeMarkerAnchor != null) {
+                                overlay?.showBotMarkerAtY(entryY, det.chartRegion, 0L, w, h)
+                            } else {
+                                overlay?.clearBotMarker()
+                            }
+                            event.prediction?.let { overlay?.setNextMove(it) }
+                        }
+                    }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
                         mainHandler.post { overlay?.clearNextMove() }
                     com.iutraderai.analysis.SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL ->
