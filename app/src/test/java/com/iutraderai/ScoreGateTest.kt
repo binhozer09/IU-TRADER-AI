@@ -5,6 +5,8 @@ import com.iutraderai.service.ScoreGate.Decision.COUNT_HIT
 import com.iutraderai.service.ScoreGate.Decision.COUNT_MISS
 import com.iutraderai.service.ScoreGate.Decision.IGNORE
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScoreGateTest {
@@ -57,5 +59,28 @@ class ScoreGateTest {
         assertEquals(IGNORE, gate.onHit())
         gate.onCycleStarted()
         assertEquals(COUNT_HIT, gate.onHit())
+    }
+
+    // 1.32: desfecho no fim da contagem vs linha roxa (Y=500).
+    // Y de tela menor = acima da linha.
+    @Test fun subirTerminaAcimaDaLinhaEAcerto() {
+        assertTrue(ScoreGate.isHit(directionUp = true, entryY = 500, finalY = 480))
+    }
+
+    @Test fun subirTerminaAbaixoDaLinhaEErro() {
+        assertFalse(ScoreGate.isHit(directionUp = true, entryY = 500, finalY = 520))
+    }
+
+    @Test fun descerTerminaAbaixoDaLinhaEAcerto() {
+        assertTrue(ScoreGate.isHit(directionUp = false, entryY = 500, finalY = 520))
+    }
+
+    @Test fun descerTerminaAcimaDaLinhaEErro() {
+        assertFalse(ScoreGate.isHit(directionUp = false, entryY = 500, finalY = 480))
+    }
+
+    @Test fun empateNaLinhaEErro() {
+        assertFalse(ScoreGate.isHit(directionUp = true, entryY = 500, finalY = 500))
+        assertFalse(ScoreGate.isHit(directionUp = false, entryY = 500, finalY = 500))
     }
 }

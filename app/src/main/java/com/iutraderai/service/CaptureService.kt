@@ -133,6 +133,12 @@ class CaptureService : Service() {
     // recalculava o Y pela fração, repetindo a cada nova subida.)
     // A linha só some ao expirar e só volta numa nova entrada.
     private var activeMarkerEntryY: Int? = null
+    // 1.32: direção comprada do ciclo da linha roxa e último Y da
+    // linha de preço ao vivo, pra decidir o placar SÓ no fim da
+    // contagem: SUBIR + terminou acima da linha = acerto, abaixo =
+    // erro; DESCER + terminou abaixo = acerto, acima = erro.
+    private var activeMarkerDirectionUp: Boolean? = null
+    private var lastPriceLineY: Int? = null
     // Mesmo relógio da trava na OverlayWindow (elapsedRealtime).
     private var activeMarkerUntilElapsed = 0L
     private var reusablePixels: IntArray? = null
@@ -148,56 +154,15 @@ class CaptureService : Service() {
     private val priceLineDisplay = PriceLineDisplay()
     private var movementLastChangedAt = 0L
 
-    // 1.27: placar só muda depois que os 30s terminam. Resultado que
-    // chega durante a contagem fica guardado e só entra no placar
-    // quando o marcador expira (antes aparecia "acertou" no meio).
-    // 1.28: um resultado só por ciclo (ScoreGate). A fila antiga
-    // acumulava duplicados do mesmo ciclo e aplicava todos no fim
-    // (placar pulando de 14 pra 16 de uma vez).
-    // 1.31: o primeiro desfecho confirmado do ciclo TRAVA o placar.
-    // A regra da 1.28 ("erro depois de acerto substitui") fazia um
-    // erro tardio/espúrio apagar acerto confirmado e contar erro.
+    // 1.32: placar decidido SÓ no fim da contagem, pela posição
+    // final do preço em relação à linha roxa congelada + direção
+    // comprada (ver ScoreGate.isHit e o bloco de expiração do
+    // marcador). Antes o desfecho vinha dos eventos do ciclo no
+    // meio do caminho (aprovado ao cruzar um limiar, perdido ao
+    // invalidar, timeout com limiar menor, âncora reescalada) —
+    // por isso terminava acima da linha e contava erro, e
+    // vice-versa. Um resultado por ciclo, +1, um lado só.
     private val scoreGate = ScoreGate()
-    private var pendingScoreEvent: com.iutraderai.analysis.SignalCycleController.EventType? = null
-
-    private fun isScoreEvent(type: com.iutraderai.analysis.SignalCycleController.EventType) =
-        type == com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ||
-        type == com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ||
-        type == com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT
-
-    private fun recordBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
-        if (!isScoreEvent(type)) return
-        val isHit = type == com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED
-        // Um lado só por ciclo, +1: o primeiro desfecho confirmado é
-        // o resultado final. Evento tardio do outro lado NÃO vira o
-        // placar nem desfaz o que já entrou (bug da 1.30).
-        if ((if (isHit) scoreGate.onHit() else scoreGate.onMiss()) ==
-            ScoreGate.Decision.IGNORE) return
-        val counting = activeMarkerUntilElapsed != 0L &&
-            SystemClock.elapsedRealtime() < activeMarkerUntilElapsed
-        if (counting) {
-            pendingScoreEvent = type
-            return
-        }
-        flushPendingScore()
-        applyBotAccuracy(type)
-    }
-
-    private fun flushPendingScore() {
-        val queued = pendingScoreEvent ?: return
-        pendingScoreEvent = null
-        applyBotAccuracy(queued)
-    }
-
-    private fun applyBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
-        when (type) {
-            com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED -> botCorrectCount++
-            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED,
-            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> botWrongCount++
-            else -> return
-        }
-        mainHandler.post { overlay?.setBotAccuracy(botCorrectCount, botWrongCount) }
-    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -456,6 +421,7 @@ class CaptureService : Service() {
             // Só exibição: registra a posição da linha pra descrever
             // na janelinha. Não entra em tendência/movimento/bot.
             livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
+                lastPriceLineY = line.y
                 if (h > 0) priceLineDisplay.onSample(now, line.y.toDouble() / h)
             }
             // Movimento atual calculado já no começo do quadro, direto da
@@ -579,18 +545,38 @@ class CaptureService : Service() {
             } else null
             if (activeMarkerUntilElapsed != 0L &&
                 SystemClock.elapsedRealtime() >= activeMarkerUntilElapsed) {
+                // 1.32: contagem encerrada — o placar é decidido
+                // AGORA, pela posição final do preço vs linha roxa
+                // congelada + direção comprada (ScoreGate.isHit).
+                // Eventos do ciclo no meio do caminho (aprovado/
+                // perdido/timeout) não contam mais: preço que cruzou
+                // a favor e voltou conta pelo fim, e vice-versa.
+                val entryY = activeMarkerEntryY
+                val directionUp = activeMarkerDirectionUp
+                val finalY = lastPriceLineY
                 activeMarkerUntilElapsed = 0L
                 activeMarkerEntryY = null
+                activeMarkerDirectionUp = null
                 mainHandler.post { overlay?.clearBotMarker() }
-                // Contagem encerrada: só agora o placar pode mudar.
-                flushPendingScore()
+                if (entryY != null && directionUp != null && finalY != null) {
+                    val hit = ScoreGate.isHit(directionUp, entryY, finalY)
+                    if ((if (hit) scoreGate.onHit() else scoreGate.onMiss()) !=
+                        ScoreGate.Decision.IGNORE) {
+                        if (hit) botCorrectCount++ else botWrongCount++
+                        mainHandler.post {
+                            overlay?.setBotAccuracy(botCorrectCount, botWrongCount)
+                        }
+                    }
+                }
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
             if (analysisStage != null) {
                 mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
             }
             signalEvent?.let { event ->
-                recordBotAccuracy(event.type)
+                // 1.32: placar NÃO sai dos eventos do ciclo
+                // (aprovado/perdido/timeout no meio do caminho);
+                // sai só no fim da contagem, acima.
                 val direction = event.direction?.name ?: "—"
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
@@ -608,6 +594,8 @@ class CaptureService : Service() {
                             val entryY = livePriceLine?.y
                             if (entryY != null) {
                                 activeMarkerEntryY = entryY
+                                activeMarkerDirectionUp =
+                                    event.direction == NextMove.SUBIR
                                 activeMarkerUntilElapsed =
                                     SystemClock.elapsedRealtime() + 30_000L
                                 // 1.26: segmento só sobre a área dos

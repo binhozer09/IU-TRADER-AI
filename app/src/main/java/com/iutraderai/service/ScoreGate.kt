@@ -49,4 +49,21 @@ class ScoreGate {
         decided = true
         return Decision.COUNT_MISS
     }
+
+    companion object {
+        /**
+         * Desfecho pela definição do usuário (1.32): decidido SÓ no
+         * fim da contagem, pela posição final do preço em relação à
+         * linha roxa congelada no Y da compra.
+         * - comprou pra SUBIR (verde): terminou ACIMA da linha =
+         *   acerto; abaixo = erro;
+         * - comprou pra DESCER (vermelho): terminou ABAIXO da linha
+         *   = acerto; acima = erro.
+         * Y de tela cresce pra baixo: acima da linha = finalY menor
+         * que entryY. Empate exato na linha não é acima nem abaixo:
+         * conta como erro.
+         */
+        fun isHit(directionUp: Boolean, entryY: Int, finalY: Int): Boolean =
+            if (directionUp) finalY < entryY else finalY > entryY
+    }
 }
