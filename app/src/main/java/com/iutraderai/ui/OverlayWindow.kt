@@ -552,7 +552,10 @@ class OverlayWindow(
     fun showCycleResult(message: String, durationMs: Long = 1_400L) {
         cycleMessageUntil = System.currentTimeMillis() + durationMs
         nextMoveText.text = message
-        nextMoveText.setTextColor(if (message.contains("FALHOU")) 0xFFF44336.toInt() else 0xFF4CAF50.toInt())
+        val failed = message.contains("ERROU", ignoreCase = true) ||
+            message.contains("NÃO CONFIRMADA", ignoreCase = true) ||
+            message.contains("FALHOU", ignoreCase = true)
+        nextMoveText.setTextColor(if (failed) 0xFFF44336.toInt() else 0xFF4CAF50.toInt())
     }
 
     /**
