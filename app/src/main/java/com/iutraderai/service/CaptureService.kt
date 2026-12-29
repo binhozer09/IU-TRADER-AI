@@ -627,20 +627,19 @@ class CaptureService : Service() {
                     com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
                         mainHandler.post { overlay?.showCycleResult("BOT ACERTOU A PREVISÃO!\nMovimento confirmado. +1 acerto.", 2_500L) }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED -> {
-                        // Registra a entrada no preço vivo do quadro em que o BOT
-                        // publicou o sinal, não no início da hipótese silenciosa.
+                        // A linha aparece no mesmo quadro em que o sinal é publicado.
+                        // A renderização NÃO espera a identificação da âncora do candle.
                         val entryY = livePriceLine?.y
-                        activeMarkerAnchor = entryY?.let { CandleAnchorTracker.capture(predictorCandles, it) }
-                        activeMarkerUntil = if (activeMarkerAnchor != null) Long.MAX_VALUE else 0L
-                        LogStore.log("ancora-candle", "entrada publicada: direção=$direction y=$entryY preçoNormalizado=${livePriceLine?.normalizedPrice} âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
-                        mainHandler.post {
-                            if (entryY != null && activeMarkerAnchor != null) {
-                                overlay?.showBotMarkerAtY(entryY, det.chartRegion, 0L, w, h)
-                            } else {
-                                overlay?.clearBotMarker()
-                            }
+                        activeMarkerUntil = if (entryY != null) Long.MAX_VALUE else 0L
+                        mainHandler.postAtFrontOfQueue {
+                            if (entryY != null) overlay?.showBotMarkerAtY(entryY, det.chartRegion, 0L, w, h)
+                            else overlay?.clearBotMarker()
                             event.prediction?.let { overlay?.setNextMove(it) }
                         }
+                        // O rastreador é calculado depois de agendar a linha imediata;
+                        // se não reconhecer o candle, a marca permanece na posição de entrada.
+                        activeMarkerAnchor = entryY?.let { CandleAnchorTracker.capture(predictorCandles, it) }
+                        LogStore.log("ancora-candle", "linha publicada imediatamente: direção=$direction y=$entryY preçoNormalizado=${livePriceLine?.normalizedPrice} âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
                         mainHandler.post { overlay?.clearNextMove() }
