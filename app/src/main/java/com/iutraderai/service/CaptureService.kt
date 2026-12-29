@@ -33,9 +33,7 @@ import com.iutraderai.analysis.CandleSequenceTracker
 import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
-import com.iutraderai.analysis.CandleAnchor
-import com.iutraderai.analysis.CandleAnchorTracker
-import com.iutraderai.analysis.MarkerLineStabilizer
+import com.iutraderai.analysis.MarkerRegionGate
 import com.iutraderai.analysis.DetailedTrendDisplay
 import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
@@ -138,12 +136,13 @@ class CaptureService : Service() {
     // + fração do Y dentro da região (fallback). A cada quadro o Y da
     // linha é recalculado do gráfico atual: acompanha zoom/posição/
     // escala sem descolar do candle, sem seguir o preço ao vivo.
-    private var markerAnchors: List<CandleAnchor> = emptyList()
     private var markerRegionFraction: Double? = null
     private var markerCurrentY: Double? = null
-    // 1.26: estabilidade (zona morta + confirmação + passo suave) e
-    // segmento recortado à área dos candles, congelado na compra.
-    private var markerStabilizer: MarkerLineStabilizer? = null
+    // 1.27: linha FIXA no Y da compra. Sem âncoras em candles (elas
+    // arrastavam a linha atrás do gráfico subindo). Só reposiciona
+    // com mudança grande e sustentada da região/escala (zoom/rolagem
+    // manual), via MarkerRegionGate. Segmento recortado (1.26) fica.
+    private var markerGate: MarkerRegionGate? = null
     private var markerLineRegion: com.iutraderai.analysis.RectPx? = null
     // Mesmo relógio da trava na OverlayWindow (elapsedRealtime).
     private var activeMarkerUntilElapsed = 0L
@@ -156,7 +155,31 @@ class CaptureService : Service() {
     private var currentMovementDirection: CandleDirection? = null
     private var movementLastChangedAt = 0L
 
+    // 1.27: placar só muda depois que os 30s terminam. Resultado que
+    // chega durante a contagem fica na fila e só entra no placar
+    // quando o marcador expira (antes aparecia "acertou" no meio).
+    private val pendingScoreEvents =
+        mutableListOf<com.iutraderai.analysis.SignalCycleController.EventType>()
+
     private fun recordBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
+        val counting = activeMarkerUntilElapsed != 0L &&
+            SystemClock.elapsedRealtime() < activeMarkerUntilElapsed
+        if (counting) {
+            pendingScoreEvents.add(type)
+            return
+        }
+        flushPendingScore()
+        applyBotAccuracy(type)
+    }
+
+    private fun flushPendingScore() {
+        if (pendingScoreEvents.isEmpty()) return
+        val queued = pendingScoreEvents.toList()
+        pendingScoreEvents.clear()
+        queued.forEach { applyBotAccuracy(it) }
+    }
+
+    private fun applyBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
         when (type) {
             com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED -> botCorrectCount++
             com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED,
@@ -566,9 +589,11 @@ class CaptureService : Service() {
                 SystemClock.elapsedRealtime() >= activeMarkerUntilElapsed) {
                 activeMarkerUntilElapsed = 0L
                 activeMarkerEntryY = null
-                markerAnchors = emptyList(); markerRegionFraction = null
-                markerCurrentY = null; markerStabilizer = null; markerLineRegion = null
+                markerRegionFraction = null
+                markerCurrentY = null; markerGate = null; markerLineRegion = null
                 mainHandler.post { overlay?.clearBotMarker() }
+                // Contagem encerrada: só agora o placar pode mudar.
+                flushPendingScore()
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
             if (analysisStage != null) {
@@ -607,13 +632,17 @@ class CaptureService : Service() {
                             val entryY = livePriceLine?.y
                             if (entryY != null) {
                                 activeMarkerEntryY = entryY
-                                markerAnchors = CandleAnchorTracker.captureAll(
-                                    dedupedCandles, entryY)
                                 markerRegionFraction = det.chartRegion
                                     ?.takeIf { it.height > 1 }
                                     ?.let { (entryY - it.top).toDouble() / it.height }
                                 markerCurrentY = entryY.toDouble()
-                                markerStabilizer = MarkerLineStabilizer(entryY.toDouble())
+                                markerGate = det.chartRegion
+                                    ?.takeIf { it.height > 1 }
+                                    ?.let { chart ->
+                                        markerRegionFraction?.let { frac ->
+                                            MarkerRegionGate(chart, frac)
+                                        }
+                                    }
                                 activeMarkerUntilElapsed =
                                     SystemClock.elapsedRealtime() + 30_000L
                                 // 1.26: segmento só sobre a área dos
@@ -657,30 +686,19 @@ class CaptureService : Service() {
                     else -> Unit
                 }
             }
-            // Linha grudada no candle: recalcula o Y do nível da compra
-            // no gráfico ATUAL. Âncoras reencontradas mandam; sem elas,
-            // fração da região; sem região, mantém o último Y.
+            // Linha FIXA no Y da compra (1.27): não segue preço,
+            // candle novo nem gráfico andando. Só reposiciona se a
+            // região/escala mudar muito e de forma sustentada
+            // (zoom/rolagem manual dele). Na dúvida, não move.
             if (activeMarkerUntilElapsed != 0L &&
                 SystemClock.elapsedRealtime() < activeMarkerUntilElapsed) {
-                val targetY = CandleAnchorTracker.locateMedian(
-                    markerAnchors, dedupedCandles)?.toDouble()
-                    ?: markerRegionFraction?.let { frac ->
-                        det.chartRegion?.takeIf { it.height > 1 }
-                            ?.let { it.top + frac * it.height }
-                    }
-                val stabilizer = markerStabilizer
-                if (targetY != null && stabilizer != null) {
-                    // 1.26: só move com mudança real do gráfico
-                    // confirmada em quadros seguidos; ruído/preço não
-                    // fazem a linha subir e descer sozinha.
-                    val next = stabilizer.update(targetY)
-                    if (next != null) {
-                        markerCurrentY = next
-                        val region = markerLineRegion
-                        val yInt = kotlin.math.round(next).toInt()
-                        mainHandler.post {
-                            overlay?.moveBotMarkerToCaptureY(yInt, region, w, h)
-                        }
+                val next = markerGate?.update(det.chartRegion)
+                if (next != null) {
+                    markerCurrentY = next
+                    val region = markerLineRegion
+                    val yInt = kotlin.math.round(next).toInt()
+                    mainHandler.post {
+                        overlay?.moveBotMarkerToCaptureY(yInt, region, w, h)
                     }
                 }
             }
