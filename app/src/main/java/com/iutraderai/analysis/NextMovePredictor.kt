@@ -237,7 +237,8 @@ object NextMovePredictor {
         val upVotes = factors.count { it > 0.08 }
         val downVotes = factors.count { it < -0.08 }
         val reasons = mutableListOf<String>()
-        reasons += "Grupos do cérebro: tendência ${fmt(trendGroup)}, estrutura ${fmt(structureGroup)}, momentum ${fmt(momentumGroup)}, confirmação ${fmt(confirmationGroup)}"\n        reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
+        reasons += "Grupos do cérebro: tendência ${fmt(trendGroup)}, estrutura ${fmt(structureGroup)}, momentum ${fmt(momentumGroup)}, confirmação ${fmt(confirmationGroup)}"
+        reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
         if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
