@@ -14,7 +14,62 @@ import kotlin.math.roundToInt
  * 4 força do corpo, 5 rejeição por pavio, 6 suporte/resistência,
  * 7 sequência, 8 divergência RSI, 9 posição na faixa, 10 aceleração.
  */
+data class TenReadingSignals(
+    val score: Double, val recent: Double, val forming: Double, val structure: Double,
+    val body: Double, val wick: Double, val level: Double, val streak: Double,
+    val rsiDivergence: Double, val rangePosition: Double, val acceleration: Double
+)
+
 object TenReadingsDisplay {
+
+    /** Converte as dez leituras visuais em sinais numéricos para o preditor. */
+    fun analyze(candles: List<Candle>): TenReadingSignals? {
+        if (candles.size < 6) return null
+        val ordered = candles.sortedBy { it.centerX }
+        val formingCandle = ordered.last()
+        val closed = ordered.dropLast(1).takeLast(30)
+        val recent = weightedRecentScore(closed)
+        val forming = when (formingCandle.direction) {
+            CandleDirection.ALTA -> ((formingCandle.close - formingCandle.open) /
+                (formingCandle.high - formingCandle.low).coerceAtLeast(0.0001)).coerceIn(0.0, 1.0)
+            CandleDirection.BAIXA -> ((formingCandle.close - formingCandle.open) /
+                (formingCandle.high - formingCandle.low).coerceAtLeast(0.0001)).coerceIn(-1.0, 0.0)
+            CandleDirection.NEUTRO -> 0.0
+        }
+        val structure = structureScore(closed)
+        val body = closed.takeLast(5).map {
+            ((it.close - it.open) / (it.high - it.low).coerceAtLeast(0.0001)).coerceIn(-1.0, 1.0)
+        }.average().takeIf { it.isFinite() }?.coerceIn(-1.0, 1.0) ?: 0.0
+        val last = closed.lastOrNull()
+        val wick = if (last == null) 0.0 else {
+            val range = (last.high - last.low).coerceAtLeast(0.0001)
+            val upper = (last.high - maxOf(last.open, last.close)) / range
+            val lower = (minOf(last.open, last.close) - last.low) / range
+            when { upper >= 0.45 -> -upper.coerceIn(0.0, 1.0)
+                lower >= 0.45 -> lower.coerceIn(0.0, 1.0); else -> 0.0 }
+        }
+        val support = Indicators.support(closed)
+        val resistance = Indicators.resistance(closed)
+        val level = if (support != null && resistance != null && resistance > support) {
+            val pos = ((closed.last().close - support) / (resistance - support)).coerceIn(0.0, 1.0)
+            when { pos <= 0.12 -> 0.45; pos >= 0.88 -> -0.45; else -> 0.0 }
+        } else 0.0
+        val lastDir = closed.lastOrNull()?.direction
+        var streakCount = 0
+        if (lastDir != null && lastDir != CandleDirection.NEUTRO) {
+            for (c in closed.asReversed()) { if (c.direction == lastDir) streakCount++ else break }
+        }
+        val streak = (streakCount / 5.0).coerceAtMost(1.0) *
+            when (lastDir) { CandleDirection.ALTA -> 1.0; CandleDirection.BAIXA -> -1.0; else -> 0.0 }
+        val rsiSignal = when (rsiDivergence(closed)) { "divT" -> -0.65; "divF" -> 0.65; else -> 0.0 }
+        val rangePosition = ((rangePositionPct(closed) - 50) / 50.0).coerceIn(-1.0, 1.0)
+        val accel = acceleration(closed)
+        val score = (recent * 0.18 + forming * 0.08 + structure * 0.16 +
+            body * 0.14 + wick * 0.10 + level * 0.08 + streak * 0.06 +
+            rsiSignal * 0.06 + rangePosition * 0.04 + accel * 0.10).coerceIn(-1.0, 1.0)
+        return TenReadingSignals(score, recent, forming, structure, body, wick,
+            level, streak, rsiSignal, rangePosition, accel)
+    }
 
     fun describe(candles: List<Candle>): String {
         if (candles.size < 6) return "Leituras: aguardando"
