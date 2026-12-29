@@ -35,6 +35,7 @@ import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.DetailedTrendDisplay
 import com.iutraderai.analysis.PriceLineDisplay
+import com.iutraderai.analysis.TenReadingsDisplay
 import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.Reading
@@ -674,8 +675,12 @@ class CaptureService : Service() {
                     reading.detailLine(),
                     currentMovementDirection,
                     // Só exibição na janelinha; NÃO vai pro bot.
+                    // 1.33: dez leituras resumidas numa linha curta,
+                    // também só exibição (não alimenta tendência,
+                    // movimento atual nem bot).
                     detailedSignals.description + "\n" +
-                        priceLineDisplay.describe(now))
+                        priceLineDisplay.describe(now) + "\n" +
+                        TenReadingsDisplay.describe(dedupedCandles))
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
