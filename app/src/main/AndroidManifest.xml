@@ -13,9 +13,6 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false">
 
-        <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr" />
 
         <activity
             android:name=".ui.MainActivity"
