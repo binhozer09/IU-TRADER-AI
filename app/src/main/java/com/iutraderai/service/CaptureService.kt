@@ -564,14 +564,14 @@ class CaptureService : Service() {
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED -> {
                         activeMarkerUntil = 0L; activeMarkerAnchor = null
-                        mainHandler.post { overlay?.clearBotMarker(); overlay?.showCycleResult("PREVISÃO NÃO CONFIRMADA\nO preço se moveu contra a hipótese.") }
+                        mainHandler.post { overlay?.clearBotMarker(); overlay?.showCycleResult("BOT ERROU A PREVISÃO\nO preço foi na direção contrária.", 2_500L) }
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> {
                         activeMarkerUntil = 0L; activeMarkerAnchor = null
-                        mainHandler.post { overlay?.clearBotMarker(); overlay?.showCycleResult("TEMPO ENCERRADO\nO movimento não confirmou em 30 segundos.") }
+                        mainHandler.post { overlay?.clearBotMarker(); overlay?.showCycleResult("BOT ERROU A PREVISÃO\nO movimento não confirmou no tempo.", 2_500L) }
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
-                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\nAgora gerando sua previsão.", 1_000L) }
+                        mainHandler.post { overlay?.showCycleResult("BOT ACERTOU A PREVISÃO!\nMovimento confirmado. +1 acerto.", 2_500L) }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED -> {
                         // Registra a entrada no preço vivo do quadro em que o BOT
                         // publicou o sinal, não no início da hipótese silenciosa.
