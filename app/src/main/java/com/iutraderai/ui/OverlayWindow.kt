@@ -535,16 +535,31 @@ class OverlayWindow(
         accuracyText.text = "BOT  •  Acertos: $hits   Erros: $misses"
     }
 
+    private fun botDirectionColor(message: String): Int {
+        val value = message.uppercase()
+        return when {
+            value.contains("COMPRA") || value.contains("SUBIDA") ||
+                value.contains("SUBIR") || value.contains("ALTA /") ->
+                0xFF4CAF50.toInt()
+            value.contains("VENDA") || value.contains("DESCIDA") ||
+                value.contains("DESCER") || value.contains("BAIXA /") ||
+                value.contains("NÃO CONFIRMADA") || value.contains("CONTRA A HIPÓTESE") ||
+                value.contains("FALHOU") ->
+                0xFFF44336.toInt()
+            else -> 0xFFFFD54F.toInt()
+        }
+    }
+
     fun setAnalysisProgress(message: String) {
         if (System.currentTimeMillis() < cycleMessageUntil) return
         nextMoveText.text = message
-        nextMoveText.setTextColor(0xFFFFD54F.toInt())
+        nextMoveText.setTextColor(botDirectionColor(message))
     }
 
     fun showCycleResult(message: String, durationMs: Long = 1_400L) {
         cycleMessageUntil = System.currentTimeMillis() + durationMs
         nextMoveText.text = message
-        nextMoveText.setTextColor(if (message.contains("FALHOU")) 0xFFF44336.toInt() else 0xFF4CAF50.toInt())
+        nextMoveText.setTextColor(botDirectionColor(message))
     }
 
     /**
