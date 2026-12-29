@@ -33,7 +33,6 @@ import com.iutraderai.analysis.CandleSequenceTracker
 import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
-import com.iutraderai.analysis.MarkerRegionGate
 import com.iutraderai.analysis.DetailedTrendDisplay
 import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
@@ -123,21 +122,16 @@ class CaptureService : Service() {
     private val sequenceTracker = CandleSequenceTracker()
     private val strengthSmoother = StrengthSmoother(alpha = 0.65)
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
-    // Marcador visual: congela o Y exato da linha do Equador no instante da entrada.
-    // Não tenta reencontrar candles em quadros seguintes, evitando saltos para outro candle/canvas.
+    // Marcador visual (1.29 DEFINITIVO): o Y da compra é capturado
+    // UMA vez e a janela da linha nasce nesse pixel absoluto da tela.
+    // Durante os 30s NADA reposiciona: sem gate de região, sem
+    // fração da região, sem âncora em candle, sem exceção de zoom.
+    // (O gate da 1.27 era a causa da linha subir junto: a região
+    // detectada é a caixa dos candles coloridos, que cresce/sobe
+    // com o preço; passava de 10% sustentado, o gate disparava e
+    // recalculava o Y pela fração, repetindo a cada nova subida.)
+    // A linha só some ao expirar e só volta numa nova entrada.
     private var activeMarkerEntryY: Int? = null
-    // GRUDADA NO CANDLE (1.25): âncoras dos candles fechados na compra
-    // + fração do Y dentro da região (fallback). A cada quadro o Y da
-    // linha é recalculado do gráfico atual: acompanha zoom/posição/
-    // escala sem descolar do candle, sem seguir o preço ao vivo.
-    private var markerRegionFraction: Double? = null
-    private var markerCurrentY: Double? = null
-    // 1.27: linha FIXA no Y da compra. Sem âncoras em candles (elas
-    // arrastavam a linha atrás do gráfico subindo). Só reposiciona
-    // com mudança grande e sustentada da região/escala (zoom/rolagem
-    // manual), via MarkerRegionGate. Segmento recortado (1.26) fica.
-    private var markerGate: MarkerRegionGate? = null
-    private var markerLineRegion: com.iutraderai.analysis.RectPx? = null
     // Mesmo relógio da trava na OverlayWindow (elapsedRealtime).
     private var activeMarkerUntilElapsed = 0L
     private var reusablePixels: IntArray? = null
@@ -583,8 +577,6 @@ class CaptureService : Service() {
                 SystemClock.elapsedRealtime() >= activeMarkerUntilElapsed) {
                 activeMarkerUntilElapsed = 0L
                 activeMarkerEntryY = null
-                markerRegionFraction = null
-                markerCurrentY = null; markerGate = null; markerLineRegion = null
                 mainHandler.post { overlay?.clearBotMarker() }
                 // Contagem encerrada: só agora o placar pode mudar.
                 flushPendingScore()
@@ -612,17 +604,6 @@ class CaptureService : Service() {
                             val entryY = livePriceLine?.y
                             if (entryY != null) {
                                 activeMarkerEntryY = entryY
-                                markerRegionFraction = det.chartRegion
-                                    ?.takeIf { it.height > 1 }
-                                    ?.let { (entryY - it.top).toDouble() / it.height }
-                                markerCurrentY = entryY.toDouble()
-                                markerGate = det.chartRegion
-                                    ?.takeIf { it.height > 1 }
-                                    ?.let { chart ->
-                                        markerRegionFraction?.let { frac ->
-                                            MarkerRegionGate(chart, frac)
-                                        }
-                                    }
                                 activeMarkerUntilElapsed =
                                     SystemClock.elapsedRealtime() + 30_000L
                                 // 1.26: segmento só sobre a área dos
@@ -639,7 +620,6 @@ class CaptureService : Service() {
                                             chart.bottom)
                                     }
                                 }
-                                markerLineRegion = region
                                 mainHandler.post {
                                     overlay?.showBotMarkerAtY(entryY, region, 30_000L, w, h)
                                 }
@@ -666,22 +646,11 @@ class CaptureService : Service() {
                     else -> Unit
                 }
             }
-            // Linha FIXA no Y da compra (1.27): não segue preço,
-            // candle novo nem gráfico andando. Só reposiciona se a
-            // região/escala mudar muito e de forma sustentada
-            // (zoom/rolagem manual dele). Na dúvida, não move.
-            if (activeMarkerUntilElapsed != 0L &&
-                SystemClock.elapsedRealtime() < activeMarkerUntilElapsed) {
-                val next = markerGate?.update(det.chartRegion)
-                if (next != null) {
-                    markerCurrentY = next
-                    val region = markerLineRegion
-                    val yInt = kotlin.math.round(next).toInt()
-                    mainHandler.post {
-                        overlay?.moveBotMarkerToCaptureY(yInt, region, w, h)
-                    }
-                }
-            }
+            // Linha roxa durante a contagem (1.29): ZERO
+            // reposicionamento. Nenhum código aqui lê região, preço
+            // ou candle pra mexer na janela da linha; ela fica no
+            // pixel da compra até expirar (clearBotMarker no fim
+            // dos 30s, acima) e só volta numa nova entrada.
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading

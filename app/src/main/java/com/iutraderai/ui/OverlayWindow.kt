@@ -524,53 +524,11 @@ class OverlayWindow(
         }
     }
 
-    /**
-     * GRUDADA NO CANDLE (1.25): move a janelinha da linha para o Y que
-     * o nível da compra ocupa AGORA no gráfico (recalculado das
-     * âncoras dos candles a cada quadro por quem chama). A linha
-     * acompanha zoom/rolagem/mudança de posição do gráfico na mesma
-     * proporção, sem descolar do candle — e sem seguir a linha do
-     * preço ao vivo. Só move se o Y de tela mudou de verdade.
-     */
-    fun moveBotMarkerToCaptureY(
-        yCapture: Int,
-        chartRegion: RectPx?,
-        captureWidth: Int,
-        captureHeight: Int
-    ) {
-        if (!isBotMarkerFrozen()) return
-        val marker = botMarkerView ?: return
-        val mp = botMarkerParams ?: return
-        if (captureWidth < 1 || captureHeight < 1) return
-        val (screenW, screenH) = screenSize()
-        val sx = screenW.toFloat() / captureWidth.toFloat()
-        val sy = screenH.toFloat() / captureHeight.toFloat()
-        val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
-        var segmentChanged = false
-        if (chartRegion != null) {
-            val rawLeft = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
-            val rawRight = (chartRegion.right * sx).toInt().coerceIn(rawLeft + 1, screenW)
-            val (left, right) = clipMarkerSegment(rawLeft, rawRight, y, screenW)
-            if (kotlin.math.abs(left - botMarkerFrozenLeft) > 8 ||
-                kotlin.math.abs(right - botMarkerFrozenRight) > 8) {
-                botMarkerFrozenLeft = left; botMarkerFrozenRight = right
-                segmentChanged = true
-                val density = context.resources.displayMetrics.density
-                marker.setLine(0f, botMarkerHeightPx / 2f,
-                    (right - left).toFloat(), 3f * density)
-                marker.invalidate()
-            }
-            val halfCap = 14
-            botMarkerBounds = RectPx(chartRegion.left, yCapture - halfCap,
-                chartRegion.right, yCapture + halfCap)
-        }
-        if (y == botMarkerFrozenY && !segmentChanged) return
-        botMarkerFrozenY = y
-        mp.x = botMarkerFrozenLeft
-        mp.width = (botMarkerFrozenRight - botMarkerFrozenLeft).coerceAtLeast(40)
-        mp.y = y - botMarkerHeightPx / 2
-        try { wm.updateViewLayout(marker, mp) } catch (_: Throwable) { }
-    }
+    // 1.29: NÃO existe função de mover a linha. A janela nasce no
+    // pixel absoluto da compra (showFrozenMarker) e nenhum caminho
+    // chama updateViewLayout nela durante os 30s. O antigo
+    // moveBotMarkerToCaptureY (âncoras/gate) foi removido: era por
+    // ele que a linha subia junto com o gráfico.
 
     /** Compatibilidade antiga: reposicionar direto continua proibido. */
     fun updateBotMarkerAtY(
@@ -578,7 +536,7 @@ class OverlayWindow(
         chartRegion: RectPx?,
         captureWidth: Int,
         captureHeight: Int
-    ) { /* só move pela ancoragem ao gráfico (moveBotMarkerToCaptureY) */ }
+    ) { /* linha congelada no pixel da compra: nunca move */ }
 
     /** Reposicionar a linha congelada é proibido: no-op permanente. */
     fun updateBotMarker(
