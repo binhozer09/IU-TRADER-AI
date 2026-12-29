@@ -26,6 +26,8 @@ import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.LivePriceLineDetector
+import com.iutraderai.analysis.PriceScaleDetector
+import com.iutraderai.analysis.PriceScale
 import com.iutraderai.analysis.CandleDedup
 import com.iutraderai.analysis.ClosedCandles
 import com.iutraderai.analysis.CandleSequenceTracker
@@ -124,6 +126,13 @@ class CaptureService : Service() {
     private val sequenceTracker = CandleSequenceTracker()
     private val strengthSmoother = StrengthSmoother()
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
+    // Âncora absoluta da entrada: o preço numérico fica fixo; só o Y é
+    // recalculado com os rótulos atuais do eixo quando o zoom muda.
+    private var cachedPriceScale: PriceScale? = null
+    private var lastPriceScaleAt = 0L
+    private var activeMarkerEntryY: Int? = null
+    private var activeMarkerPrice: Double? = null
+    private var activeMarkerUntil = 0L
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -398,6 +407,16 @@ class CaptureService : Service() {
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
             val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h, det.chartRegion, exclude)
+            // OCR do eixo vertical em intervalo limitado para não atrasar
+            // a análise a cada quadro de 200ms.
+            if (now - lastPriceScaleAt >= 900L) {
+                lastPriceScaleAt = now
+                cachedPriceScale = PriceScaleDetector.detect(frame.pixels, w, h, det.chartRegion)
+                cachedPriceScale?.let {
+                    LogStore.log("escala-preco", "eixo OCR atualizado: ${it.describe()}")
+                }
+            }
+            val priceScale = cachedPriceScale
             if (livePriceLine == null) {
                 LogStore.log("preco-atual", "linha de cotação não localizada no quadro; previsão não será ancorada em candle aleatório")
             } else if (frameCount % 10L == 0L) {
@@ -488,12 +507,23 @@ class CaptureService : Service() {
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
                 livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
             } else null
-            if (livePriceLine != null) {
-                signalCycle.markerAnchor(livePriceLine.normalizedPrice, predictorCandles)?.let { mappedAnchor ->
-                    mainHandler.post {
-                        overlay?.updateBotMarker(mappedAnchor, det.chartRegion, w, h)
+            if (activeMarkerUntil > now) {
+                if (activeMarkerPrice == null) {
+                    activeMarkerEntryY?.let { entryY ->
+                        activeMarkerPrice = priceScale?.priceAt(entryY.toFloat())
+                        activeMarkerPrice?.let { LogStore.log("escala-preco", "preço absoluto da entrada fixado em ${"%.6f".format(it)}") }
                     }
                 }
+                activeMarkerPrice?.let { entryPrice ->
+                    priceScale?.yFor(entryPrice)?.let { mappedY ->
+                        mainHandler.post { overlay?.updateBotMarkerAtY(mappedY, det.chartRegion, w, h) }
+                    }
+                }
+            } else if (activeMarkerUntil != 0L) {
+                activeMarkerUntil = 0L
+                activeMarkerEntryY = null
+                activeMarkerPrice = null
+                mainHandler.post { overlay?.clearBotMarker() }
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now)
             if (analysisStage != null) {
@@ -518,8 +548,15 @@ class CaptureService : Service() {
                         "movimento interno confirmou, mas a análise atual não manteve a direção; nenhum sinal publicado"
                 })
                 when (event.type) {
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
-                        mainHandler.post { event.anchor?.let { overlay?.showBotMarker(it, det.chartRegion, 30_000L, w, h) } }
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
+                        activeMarkerEntryY = livePriceLine?.y
+                        activeMarkerPrice = activeMarkerEntryY?.let { priceScale?.priceAt(it.toFloat()) }
+                        activeMarkerUntil = now + 30_000L
+                        LogStore.log("escala-preco", "entrada ancorada: yInicial=$activeMarkerEntryY preçoReal=$activeMarkerPrice")
+                        mainHandler.post {
+                            activeMarkerEntryY?.let { overlay?.showBotMarkerAtY(it, det.chartRegion, 30_000L, w, h) }
+                        }
+                    }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
                         mainHandler.post { overlay?.showCycleResult("PREVISÃO NÃO CONFIRMADA\nO preço se moveu contra a hipótese.") }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
