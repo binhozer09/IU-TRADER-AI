@@ -373,6 +373,76 @@ class OverlayWindow(
         }
     }
 
+    /** Exibe a linha no Y exato detectado no quadro capturado. */
+    fun showBotMarkerAtY(
+        yCapture: Int,
+        chartRegion: RectPx?,
+        durationMs: Long,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        if (chartRegion == null || captureWidth < 1 || captureHeight < 1) return
+        val dm = context.resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        val sx = screenW.toFloat() / captureWidth.toFloat()
+        val sy = screenH.toFloat() / captureHeight.toFloat()
+        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
+        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
+        val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
+        val density = dm.density
+        val marker = botMarkerView ?: BotMarkerView(context).also { botMarkerView = it }
+        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; this.y = 0 }
+        try {
+            if (marker.parent == null) wm.addView(marker, lp) else wm.updateViewLayout(marker, lp)
+            marker.invalidate()
+            val half = (3f * density).toInt().coerceAtLeast(2)
+            botMarkerBounds = RectPx(left, y - half, right, y + half)
+            botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
+            val expiry = Runnable { clearBotMarker() }
+            botMarkerExpiry = expiry
+            markerHandler.postDelayed(expiry, durationMs)
+        } catch (t: Throwable) {
+            LogStore.logError("marcador", "falha ao desenhar linha pela coordenada de captura", t)
+            clearBotMarker()
+        }
+    }
+
+    /** Reposiciona a linha pelo Y calculado a partir do preço real e do eixo atual. */
+    fun updateBotMarkerAtY(
+        yCapture: Float,
+        chartRegion: RectPx?,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        val marker = botMarkerView ?: return
+        if (marker.parent == null || chartRegion == null || !yCapture.isFinite() ||
+            captureWidth < 1 || captureHeight < 1) return
+        val dm = context.resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        val sx = screenW.toFloat() / captureWidth.toFloat()
+        val sy = screenH.toFloat() / captureHeight.toFloat()
+        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
+        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
+        val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
+        val density = dm.density
+        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
+        marker.invalidate()
+        val half = (3f * density).toInt().coerceAtLeast(2)
+        botMarkerBounds = RectPx(left, y - half, right, y + half)
+    }
+
     /** Atualiza a posição da linha existente sem reiniciar seus 30 segundos. */
     fun updateBotMarker(
         anchorPrice: Double,
