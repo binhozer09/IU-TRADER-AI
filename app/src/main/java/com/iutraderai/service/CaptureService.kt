@@ -154,6 +154,9 @@ class CaptureService : Service() {
     // 1.28: um resultado só por ciclo (ScoreGate). A fila antiga
     // acumulava duplicados do mesmo ciclo e aplicava todos no fim
     // (placar pulando de 14 pra 16 de uma vez).
+    // 1.31: o primeiro desfecho confirmado do ciclo TRAVA o placar.
+    // A regra da 1.28 ("erro depois de acerto substitui") fazia um
+    // erro tardio/espúrio apagar acerto confirmado e contar erro.
     private val scoreGate = ScoreGate()
     private var pendingScoreEvent: com.iutraderai.analysis.SignalCycleController.EventType? = null
 
@@ -165,23 +168,11 @@ class CaptureService : Service() {
     private fun recordBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
         if (!isScoreEvent(type)) return
         val isHit = type == com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED
-        // Um lado só por ciclo: erro só mexe em erros, acerto só em
-        // acertos. Erro depois de acerto no mesmo ciclo substitui.
-        when (if (isHit) scoreGate.onHit() else scoreGate.onMiss()) {
-            ScoreGate.Decision.IGNORE -> return
-            ScoreGate.Decision.REPLACE_HIT_WITH_MISS -> {
-                if (pendingScoreEvent != null) {
-                    // Acerto ainda não entrou no placar: troca o pendente.
-                    pendingScoreEvent = type
-                } else {
-                    // Acerto já aplicado: desfaz ele e conta só o erro.
-                    if (botCorrectCount > 0) botCorrectCount--
-                    applyBotAccuracy(type)
-                }
-                return
-            }
-            else -> Unit
-        }
+        // Um lado só por ciclo, +1: o primeiro desfecho confirmado é
+        // o resultado final. Evento tardio do outro lado NÃO vira o
+        // placar nem desfaz o que já entrou (bug da 1.30).
+        if ((if (isHit) scoreGate.onHit() else scoreGate.onMiss()) ==
+            ScoreGate.Decision.IGNORE) return
         val counting = activeMarkerUntilElapsed != 0L &&
             SystemClock.elapsedRealtime() < activeMarkerUntilElapsed
         if (counting) {

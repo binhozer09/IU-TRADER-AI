@@ -1,40 +1,52 @@
 package com.iutraderai.service
 
 /**
- * Idempotência do placar: um único resultado, de um lado só, por ciclo.
+ * Placar: UM resultado final por ciclo, +1, de um lado só.
  *
- * Num ciclo que erra chegavam dois eventos (aprovação + erro) e os
- * dois contavam: +1 acerto E +1 erro ao mesmo tempo (e placar
- * pulando de 14 pra 16). Regras:
- * - primeiro resultado do ciclo conta, +1, de um lado só;
- * - duplicado do mesmo lado: ignorado;
- * - erro depois de acerto no mesmo ciclo: o erro é o desfecho e
- *   SUBSTITUI o acerto (nunca os dois);
- * - acerto depois de erro: ignorado (erro já é o desfecho);
+ * Causa do bug "acertou e contou como erro" (1.30): a regra da 1.28
+ * era "erro depois de acerto SUBSTITUI o acerto". Um evento de erro
+ * tardio/espúrio (ex.: desfecho de outro candidato que começou
+ * enquanto a linha estava congelada, ou timeout que chega depois do
+ * fim da contagem) apagava o acerto já confirmado e contava erro.
+ *
+ * Regra nova (1.31):
+ * - só conta evento de ciclo ABERTO (começou e ainda sem desfecho);
+ * - o PRIMEIRO desfecho confirmado do ciclo é o resultado final e
+ *   TRAVA o placar desse ciclo;
+ * - qualquer evento depois disso — durante a contagem, no fim dela
+ *   ou tardio — é ignorado: nunca vira o placar, nunca soma o
+ *   outro lado, nunca desfaz o que já entrou;
+ * - evento sem ciclo aberto (antes do primeiro ciclo ou vazamento
+ *   entre ciclos) é ignorado;
  * - só um novo ciclo libera a próxima contagem.
+ *
+ * Quem aplica no placar é o CaptureService: durante os 30s o
+ * resultado fica pendente e só entra quando a contagem termina;
+ * se o desfecho só chega depois do fim (ex.: timeout), entra na
+ * hora — mas continua sendo o primeiro e único do ciclo.
  */
 class ScoreGate {
 
-    enum class Decision { COUNT_HIT, COUNT_MISS, REPLACE_HIT_WITH_MISS, IGNORE }
+    enum class Decision { COUNT_HIT, COUNT_MISS, IGNORE }
 
-    private var claimedHit = false
-    private var claimedMiss = false
+    private var cycleOpen = false
+    private var decided = false
 
-    /** Novo ciclo começou (fora de contagem ativa): libera um placar. */
+    /** Novo ciclo começou (fora de contagem ativa): abre um placar. */
     fun onCycleStarted() {
-        claimedHit = false
-        claimedMiss = false
+        cycleOpen = true
+        decided = false
     }
 
     fun onHit(): Decision {
-        if (claimedHit || claimedMiss) return Decision.IGNORE
-        claimedHit = true
+        if (!cycleOpen || decided) return Decision.IGNORE
+        decided = true
         return Decision.COUNT_HIT
     }
 
     fun onMiss(): Decision {
-        if (claimedMiss) return Decision.IGNORE
-        claimedMiss = true
-        return if (claimedHit) Decision.REPLACE_HIT_WITH_MISS else Decision.COUNT_MISS
+        if (!cycleOpen || decided) return Decision.IGNORE
+        decided = true
+        return Decision.COUNT_MISS
     }
 }
