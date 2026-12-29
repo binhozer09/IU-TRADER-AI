@@ -187,7 +187,9 @@ class SignalCycleController(
         if (approvedAt > 0L) return "PREVISÃO DO BOT APROVADA\nGerando uma nova previsão para você."
         if (active != null) {
             val label = if (active.direction == NextMove.SUBIR) "COMPRA / SUBIDA" else "VENDA / DESCIDA"
-            val remaining = ((validationTimeoutMs - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(0L)
+            // Enquanto a hipótese ainda está ativa, nunca exibe 0:
+            // o zero fica reservado ao evento terminal ACERTO/ERRO.
+            val remaining = ((validationTimeoutMs - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(1L)
             return "BOT MARCOU $label\nLeitura atual: ${directionLabel(livePrediction.direction)} · ${remaining}s"
         }
         if (now < retryAfter) return "ANALISANDO NOVAMENTE\nLeitura atual: ${directionLabel(livePrediction.direction)}."
