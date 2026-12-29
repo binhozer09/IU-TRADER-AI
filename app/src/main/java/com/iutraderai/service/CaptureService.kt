@@ -491,17 +491,44 @@ class CaptureService : Service() {
             // Agora cada quadro novo atualiza OHLC do candle em formação e permite
             // encerrar/ajustar a previsão conforme o preço realmente se movimenta.
             val (predictorCandles, _) = CandleDedup.dedupe(det.candles)
-            val internalMove = if (!heldLastValid && predictorCandles.size >= 9) {
+            // O BOT só pode marcar COMPRA/VENDA quando o candle em formação
+            // confirma a mesma direção. Se o movimento atual estiver neutro
+            // ou contrário, a hipótese vira AGUARDAR antes de entrar no ciclo.
+            // Isso impede exibir VENDA enquanto a leitura atual está neutra/subindo.
+            val liveDirection = reading.forming?.direction ?: det.candles.lastOrNull()?.direction
+            fun alignWithLiveDirection(prediction: NextMovePrediction): NextMovePrediction {
+                val confirmedDirection = when (liveDirection) {
+                    CandleDirection.ALTA -> NextMove.SUBIR
+                    CandleDirection.BAIXA -> NextMove.DESCER
+                    CandleDirection.NEUTRO, null -> NextMove.AGUARDAR
+                }
+                if (prediction.direction == NextMove.AGUARDAR ||
+                    prediction.direction == confirmedDirection) return prediction
+                val liveLabel = when (liveDirection) {
+                    CandleDirection.ALTA -> "ALTA / SUBINDO"
+                    CandleDirection.BAIXA -> "BAIXA / DESCENDO"
+                    CandleDirection.NEUTRO, null -> "SEM DIREÇÃO"
+                }
+                return prediction.copy(
+                    direction = NextMove.AGUARDAR,
+                    quality = minOf(prediction.quality, 58),
+                    reasons = (prediction.reasons + "Sinal bloqueado: movimento atual $liveLabel não confirma a direção prevista.") .take(6),
+                    detail = "A previsão não foi liberada porque o movimento atual não confirma a mesma direção. Aguardar confirmação."
+                )
+            }
+            val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
                     listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
                     "A hipótese silenciosa ainda não tem dados suficientes.")
             }
+            val internalMove = alignWithLiveDirection(internalMoveRaw)
             // Nova leitura mais exigente no preço atual, antes de publicar.
-            val nextMove = if (!heldLastValid && predictorCandles.size >= 9) {
+            val nextMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluate(predictorCandles, reading)
             } else internalMove
+            val nextMove = alignWithLiveDirection(nextMoveRaw)
             if (calibrationDone != null) signalCycle.reset()
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
                 livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
