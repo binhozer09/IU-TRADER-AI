@@ -188,27 +188,59 @@ object NextMovePredictor {
             MarketRegime.VOLATIL -> expert * 0.02
             MarketRegime.LATERAL, null -> 0.0
         }
+        // Cérebro organizado em quatro grupos independentes.
+        // Cada grupo consolida sinais correlacionados antes de entrar na decisão,
+        // evitando que RSI/EMA/MACD ou leituras derivadas dos mesmos candles
+        // sejam contados como várias confirmações independentes.
+        fun groupAverage(values: List<Double>): Double =
+            if (values.isEmpty()) 0.0 else values.map { it.coerceIn(-1.0, 1.0) }.average().coerceIn(-1.0, 1.0)
+
+        val trendGroup = groupAverage(listOf(
+            short, medium, long, trendInput, expertFactorInput
+        ))
+        val structureGroup = groupAverage(listOfNotNull(
+            structure,
+            detailed?.structureScore,
+            tenReadings?.structure,
+            levelTouchInput,
+            tenReadings?.level
+        ))
+        // Indicadores técnicos correlacionados ficam juntos e têm peso coletivo
+        // limitado; as dez leituras não voltam a votar como um bloco duplicado.
+        val momentumGroup = groupAverage(listOfNotNull(
+            bodyPressure, acceleration, formingPressure,
+            if (indicators != null) indicator else null,
+            tenReadings?.recent, tenReadings?.body, tenReadings?.acceleration,
+            extras?.let { extrasInput }
+        ))
+        val confirmationGroup = groupAverage(listOfNotNull(
+            breakout,
+            confluenceVotes?.let { confluenceInput },
+            extras?.let { extrasInput },
+            tenReadings?.wick,
+            tenReadings?.rsiDivergence,
+            tenReadings?.streak,
+            tenReadings?.rangePosition,
+            reading?.let { strengthInput },
+            reading?.let { confidenceInput },
+            reading?.regime?.let { regimeInput }
+        ))
+
+        // Pesos dos grupos somam 1.0. A ausência de um analisador não cria
+        // voto neutro artificial dentro de outro grupo.
         val score = (
-            short * 0.15 + medium * 0.14 + long * 0.08 +
-            bodyPressure * 0.12 + structure * 0.10 + acceleration * 0.10 +
-            breakout * 0.07 + formingPressure * 0.04 + indicator * 0.12 +
-            expert * 0.06 + expertFactorInput * 0.06 + trendInput * 0.07 + detailInput * 0.06 +
-            tenReadingsInput * 0.08 + levelTouchInput * 0.06 +
-            extrasInput * 0.06 + confluenceInput * 0.04 +
-            strengthInput * 0.025 + confidenceInput * 0.025 + regimeInput * 0.025
-        ) / 1.485
-        val boundedScore = score.coerceIn(-1.0, 1.0)
-        val factors = listOf(
-            short, medium, long, bodyPressure, structure, acceleration,
-            breakout, indicator, expert, expertFactorInput, formingPressure, trendInput, detailInput,
-            tenReadingsInput, levelTouchInput, extrasInput, confluenceInput,
-            strengthInput, confidenceInput, regimeInput
+            trendGroup * 0.28 +
+            structureGroup * 0.26 +
+            momentumGroup * 0.26 +
+            confirmationGroup * 0.20
         )
+        val boundedScore = score.coerceIn(-1.0, 1.0)
+        val factors = listOf(trendGroup, structureGroup, momentumGroup, confirmationGroup)
         val voteCount = factors.size
         val upVotes = factors.count { it > 0.08 }
         val downVotes = factors.count { it < -0.08 }
         val reasons = mutableListOf<String>()
-        reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
+        reasons += "Grupos do cérebro: tendência ${fmt(trendGroup)}, estrutura ${fmt(structureGroup)}, momentum ${fmt(momentumGroup)}, confirmação ${fmt(confirmationGroup)}"\n        reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
         if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
@@ -224,7 +256,7 @@ object NextMovePredictor {
         extras?.let { reasons += "Extras: pavios=\${it.wickRejections}, corposCrescendo=\${it.bodiesGrowing}, divergênciaRSI=\${it.rsiDivergence}, faixa=\${it.rangePositionPct}, sequência=\${it.streak}/\${it.streakDirection}" }
         indicators?.let { reasons += "Indicadores: SMA \${it.smaFast}/\${it.smaSlow}; MACD \${it.macd}/\${it.macdSignal}; Fibonacci \${it.fibLevels.size}; rompimento=\${it.breakout}; consolidação=\${it.consolidation}; confluências=\${it.confluence.size}" }
         reasons += "Força=\${reading?.strength}; regime=\${reading?.regime}; confiança=\${reading?.confidence}; confluência=\${confluenceVotes?.describe()}"
-        reasons += "Concordância direcional: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
+        reasons += "Concordância por grupos independentes: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
         val minVotes = if (candidateMode) 4 else 5
         val direction = when {
