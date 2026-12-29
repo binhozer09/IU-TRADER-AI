@@ -14,9 +14,9 @@ data class NextMovePrediction(
 )
 
 /**
- * Estimativa direcional baseada nos candles visíveis.
- * O candle em formação nunca decide sozinho; RSI extremo não é gatilho
- * de reversão; movimentos contra a tendência exigem confirmação estrutural.
+ * Estima o próximo candle usando a tendência geral recebida do analisador
+ * e a estrutura dos candles visíveis. A linha de preço ao vivo é visual e
+ * não é entrada do preditor. Reversões exigem confirmação estrutural.
  */
 object NextMovePredictor {
     private const val MIN_CLOSED_CANDLES = 8
@@ -80,38 +80,29 @@ object NextMovePredictor {
         }
         indicator = indicator.coerceIn(-1.0, 1.0)
         val expert = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
-        // Movimento atual medido em tempo real pela linha de preço.
-        val liveMovement = when (currentMovement) {
-            CandleDirection.ALTA -> 1.0
-            CandleDirection.BAIXA -> -1.0
-            else -> 0.0
-        }
+        // O BOT recebe a tendência geral exibida pelo analisador.
+        // O movimento instantâneo da linha de preço não participa da previsão.
+        // A decisão é sobre o PRÓXIMO candle, combinando a tendência recebida
+        // com a estrutura e o histórico recente dos candles detectados.
         val trend = reading?.trend ?: inferTrend(short, medium, long, structure)
-
-        // O BOT avalia SUBIR e DESCER em paralelo. A tendência do Expert 1.7
-        // entra como contexto, mas nunca bloqueia uma reversão confirmada.
-        // Assim, uma leitura BAIXA não força DESCER quando os dados recentes
-        // já mostram retomada compradora (e o inverso também vale).
-        val trendContext = when (trend) {
-            Trend.ALTA -> 0.06
-            Trend.BAIXA -> -0.06
+        val trendInput = when (trend) {
+            Trend.ALTA -> 0.75
+            Trend.BAIXA -> -0.75
             else -> 0.0
         }
+        // A tendência orienta a previsão, mas não obriga repetir a direção:
+        // reversões só vencem quando os dados recentes também as sustentam.
         val score = (
             short * 0.17 + medium * 0.16 + long * 0.10 +
             bodyPressure * 0.15 + structure * 0.12 + acceleration * 0.12 +
             breakout * 0.09 + formingPressure * 0.05 + indicator * 0.08 +
-            expert * 0.10 + trendContext + liveMovement * 0.12
+            expert * 0.10 + trendInput * 0.18
         ).coerceIn(-1.0, 1.0)
 
-        // Votos independentes para cada lado: indicadores e contexto expert
-        // também participam, com o mesmo limiar positivo/negativo.
         val factors = listOf(
             short, medium, long, bodyPressure, structure, acceleration,
-            breakout, indicator, expert, formingPressure, liveMovement
+            breakout, indicator, expert, formingPressure, trendInput
         )
-        val upVotes = factors.count { it > 0.10 }
-        val downVotes = factors.count { it < -0.10 }
         val voteCount = factors.size
         val reasons = mutableListOf<String>()
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
@@ -120,7 +111,6 @@ object NextMovePredictor {
         if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
         reasons += "Tendência geral recebida: ${trend.name} (contexto, não bloqueia reversão)"
-        if (currentMovement != null) reasons += "Movimento atual em tempo real: ${currentMovement.name}"
         reasons += "Concordância direcional: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
         val minVotes = if (candidateMode) 4 else 5
