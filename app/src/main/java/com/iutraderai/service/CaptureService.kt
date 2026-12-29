@@ -547,6 +547,9 @@ class CaptureService : Service() {
             // Agora cada quadro novo atualiza OHLC do candle em formação e permite
             // encerrar/ajustar a previsão conforme o preço realmente se movimenta.
             val predictorCandles = dedupedCandles
+            // A leitura "Detalhe" é calculada uma vez e compartilhada com
+            // o preditor e com a exibição, sem alterar tendência/movimento atuais.
+            val detailedSignals = DetailedTrendDisplay.analyze(dedupedCandles)
             // O BOT só pode marcar COMPRA/VENDA quando o candle em formação
             // confirma a mesma direção. Se o movimento atual estiver neutro
             // ou contrário, a hipótese vira AGUARDAR antes de entrar no ciclo.
@@ -564,7 +567,7 @@ class CaptureService : Service() {
             // O BOT recebe a tendência geral (Reading) e o movimento atual em cada quadro.
             // Se a linha de preço ainda não forneceu direção, usa a direção visual dos candles.
             val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
+                NextMovePredictor.evaluateForCandidate(predictorCandles, reading, detailedSignals)
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
                     listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
@@ -573,7 +576,7 @@ class CaptureService : Service() {
             val internalMove = internalMoveRaw
             // Nova leitura mais exigente no preço atual, antes de publicar.
             val nextMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluate(predictorCandles, reading)
+                NextMovePredictor.evaluate(predictorCandles, reading, detailedSignals)
             } else internalMove
             val nextMove = nextMoveRaw
             if (calibrationDone != null) signalCycle.reset()
@@ -692,7 +695,7 @@ class CaptureService : Service() {
                     reading.detailLine(),
                     currentMovementDirection,
                     // Só exibição na janelinha; NÃO vai pro bot.
-                    DetailedTrendDisplay.describe(dedupedCandles) + "\n" +
+                    detailedSignals.description + "\n" +
                         priceLineDisplay.describe(now))
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
