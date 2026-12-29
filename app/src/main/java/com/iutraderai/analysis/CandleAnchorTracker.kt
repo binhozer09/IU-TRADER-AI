@@ -107,7 +107,12 @@ object CandleAnchorTracker {
         val medianWidth = widths.getOrNull(widths.size / 2)?.coerceAtLeast(1.0) ?: 1.0
         return pool.takeLast(maxAnchors).mapNotNull { candle ->
             val span = candle.wickBottomPx - candle.wickTopPx
-            if (span < 4) return@mapNotNull null
+            if (span < 8) return@mapNotNull null
+            // 1.26: só âncoras perto do nível da compra. Extrapolar de
+            // candle longe amplifica erro de pavio e deslocava a linha
+            // sistematicamente (acima do nível) e fazia oscilar.
+            val frac = (entryY - candle.wickTopPx).toDouble() / span.toDouble()
+            if (frac < -1.0 || frac > 2.0) return@mapNotNull null
             val index = ordered.indexOf(candle)
             val priceRange = (candle.high - candle.low).coerceAtLeast(0.000001)
             val body = abs(candle.close - candle.open)
@@ -124,7 +129,7 @@ object CandleAnchorTracker {
                 },
                 // Sem clamp: extrapola o nível da compra a partir
                 // deste candle mesmo se a linha não o atravessa.
-                entryWickFraction = (entryY - candle.wickTopPx).toDouble() / span.toDouble()
+                entryWickFraction = frac
             )
         }
     }
@@ -138,7 +143,12 @@ object CandleAnchorTracker {
         if (anchors.isEmpty() || candles.isEmpty()) return null
         val ys = anchors.mapNotNull { locate(it, candles) }.sorted()
         if (ys.isEmpty()) return null
-        if (anchors.size >= 3 && ys.size < 2) return null
-        return ys[ys.size / 2]
+        if (anchors.size >= 3 && ys.size < 3) return null
+        val median = ys[ys.size / 2]
+        // 1.26: descarta âncoras discrepantes (candle errado/ruído) e
+        // tira a média das que concordam: sem deslocamento sistemático.
+        val inliers = ys.filter { kotlin.math.abs(it - median) <= 12 }
+        if (inliers.size < 2 && ys.size >= 3) return null
+        return inliers.average().toInt()
     }
 }

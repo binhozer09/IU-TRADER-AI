@@ -35,6 +35,7 @@ import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.CandleAnchor
 import com.iutraderai.analysis.CandleAnchorTracker
+import com.iutraderai.analysis.MarkerLineStabilizer
 import com.iutraderai.analysis.DetailedTrendDisplay
 import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
@@ -140,6 +141,10 @@ class CaptureService : Service() {
     private var markerAnchors: List<CandleAnchor> = emptyList()
     private var markerRegionFraction: Double? = null
     private var markerCurrentY: Double? = null
+    // 1.26: estabilidade (zona morta + confirmação + passo suave) e
+    // segmento recortado à área dos candles, congelado na compra.
+    private var markerStabilizer: MarkerLineStabilizer? = null
+    private var markerLineRegion: com.iutraderai.analysis.RectPx? = null
     // Mesmo relógio da trava na OverlayWindow (elapsedRealtime).
     private var activeMarkerUntilElapsed = 0L
     private var reusablePixels: IntArray? = null
@@ -562,7 +567,7 @@ class CaptureService : Service() {
                 activeMarkerUntilElapsed = 0L
                 activeMarkerEntryY = null
                 markerAnchors = emptyList(); markerRegionFraction = null
-                markerCurrentY = null
+                markerCurrentY = null; markerStabilizer = null; markerLineRegion = null
                 mainHandler.post { overlay?.clearBotMarker() }
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
@@ -608,9 +613,24 @@ class CaptureService : Service() {
                                     ?.takeIf { it.height > 1 }
                                     ?.let { (entryY - it.top).toDouble() / it.height }
                                 markerCurrentY = entryY.toDouble()
+                                markerStabilizer = MarkerLineStabilizer(entryY.toDouble())
                                 activeMarkerUntilElapsed =
                                     SystemClock.elapsedRealtime() + 30_000L
-                                val region = det.chartRegion
+                                // 1.26: segmento só sobre a área dos
+                                // candles (+ folga até a escala), nunca
+                                // atravessando a tela/janelinha/botões.
+                                val region = det.chartRegion?.let { chart ->
+                                    if (dedupedCandles.isEmpty()) chart else {
+                                        val first = dedupedCandles.minOf { it.centerX - it.widthPx / 2 }
+                                        val last = dedupedCandles.maxOf { it.centerX + it.widthPx / 2 }
+                                        com.iutraderai.analysis.RectPx(
+                                            maxOf(chart.left, first),
+                                            chart.top,
+                                            minOf(chart.right, last + (w * 0.08).toInt()),
+                                            chart.bottom)
+                                    }
+                                }
+                                markerLineRegion = region
                                 mainHandler.post {
                                     overlay?.showBotMarkerAtY(entryY, region, 30_000L, w, h)
                                 }
@@ -648,17 +668,16 @@ class CaptureService : Service() {
                         det.chartRegion?.takeIf { it.height > 1 }
                             ?.let { it.top + frac * it.height }
                     }
-                val current = markerCurrentY
-                if (targetY != null && current != null) {
-                    val delta = targetY - current
-                    // Zona morta de 2px (não treme) + aproximação suave
-                    // (zoom brusco chega em poucos quadros, sem salto seco
-                    // de ruído de detecção).
-                    if (kotlin.math.abs(delta) >= 2.0) {
-                        val next = current + delta * 0.6
+                val stabilizer = markerStabilizer
+                if (targetY != null && stabilizer != null) {
+                    // 1.26: só move com mudança real do gráfico
+                    // confirmada em quadros seguidos; ruído/preço não
+                    // fazem a linha subir e descer sozinha.
+                    val next = stabilizer.update(targetY)
+                    if (next != null) {
                         markerCurrentY = next
-                        val region = det.chartRegion
-                        val yInt = next.toInt()
+                        val region = markerLineRegion
+                        val yInt = kotlin.math.round(next).toInt()
                         mainHandler.post {
                             overlay?.moveBotMarkerToCaptureY(yInt, region, w, h)
                         }

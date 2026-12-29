@@ -411,10 +411,25 @@ class OverlayWindow(
      * updateViewLayout, sem remover/reanexar, sem redesenhar — não
      * existe caminho pra ela pular. Só é removida ao expirar.
      */
-    private fun markerLayoutParams(frozenY: Int, heightPx: Int): WindowManager.LayoutParams {
-        val (sw, _) = screenSize()
+    /**
+     * Recorte do segmento (1.26): só sobre o gráfico. Não passa por
+     * cima da janelinha do app (se o Y cruza a janela, começa depois
+     * dela) nem do painel/botões da direita (teto em 86,5% da tela).
+     */
+    private fun clipMarkerSegment(left: Int, right: Int, y: Int, screenW: Int): Pair<Int, Int> {
+        var l = left
+        var r = minOf(right, (screenW * 0.865f).toInt())
+        val b = cachedBounds
+        if (y in b.top..b.bottom && l < b.right + 6 && b.left < r) {
+            l = maxOf(l, b.right + 6)
+        }
+        if (r < l + 40) r = minOf(screenW, l + 40)
+        return l to r
+    }
+
+    private fun markerLayoutParams(frozenY: Int, heightPx: Int, left: Int, widthPx: Int): WindowManager.LayoutParams {
         return WindowManager.LayoutParams(
-            sw, heightPx,
+            widthPx.coerceAtLeast(40), heightPx,
             if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -423,7 +438,7 @@ class OverlayWindow(
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START; x = 0; y = frozenY - heightPx / 2
+            gravity = Gravity.TOP or Gravity.START; x = left; y = frozenY - heightPx / 2
             windowAnimations = 0
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             if (Build.VERSION.SDK_INT >= 28) {
@@ -436,22 +451,26 @@ class OverlayWindow(
     private fun showFrozenMarker(left: Int, y: Int, right: Int, durationMs: Long, captureBand: RectPx? = null) {
         if (isBotMarkerFrozen()) return
         val density = context.resources.displayMetrics.density
-        val heightPx = (16f * density).toInt().coerceAtLeast(12)
+        // Altura PAR: centro da janelinha = Y exato da compra, sem
+        // deslocamento de meio pixel/divisão inteira.
+        val heightPx = ((16f * density).toInt().coerceAtLeast(12) / 2) * 2
+        val (screenW, _) = screenSize()
+        val (segLeft, segRight) = clipMarkerSegment(left, right, y, screenW)
         // View nova a cada entrada: nenhum estado da anterior reaproveitado.
         val marker = BotMarkerView(context)
         botMarkerView = marker
         val generation = ++botMarkerGeneration
-        botMarkerFrozenLeft = left; botMarkerFrozenY = y; botMarkerFrozenRight = right
+        botMarkerFrozenLeft = segLeft; botMarkerFrozenY = y; botMarkerFrozenRight = segRight
         botMarkerFrozenUntilElapsed = SystemClock.elapsedRealtime() + durationMs
         // Linha no centro da janelinha fina; a posição na tela é o y
         // da janela, congelado na compra e nunca atualizado.
-        marker.setLine(left.toFloat(), heightPx / 2f, right.toFloat(), 3f * density)
+        marker.setLine(0f, heightPx / 2f, (segRight - segLeft).toFloat(), 3f * density)
         try {
-            val mp = markerLayoutParams(y, heightPx)
+            val mp = markerLayoutParams(y, heightPx, segLeft, segRight - segLeft)
             botMarkerParams = mp; botMarkerHeightPx = heightPx
             wm.addView(marker, mp)
             val half = (3f * density).toInt().coerceAtLeast(2)
-            botMarkerBounds = captureBand ?: RectPx(left, y - half, right, y + half)
+            botMarkerBounds = captureBand ?: RectPx(segLeft, y - half, segRight, y + half)
             botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
             val expiry = Runnable {
                 if (generation == botMarkerGeneration &&
@@ -537,22 +556,28 @@ class OverlayWindow(
         val sx = screenW.toFloat() / captureWidth.toFloat()
         val sy = screenH.toFloat() / captureHeight.toFloat()
         val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
+        var segmentChanged = false
         if (chartRegion != null) {
-            val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
-            val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
-            if (left != botMarkerFrozenLeft || right != botMarkerFrozenRight) {
+            val rawLeft = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
+            val rawRight = (chartRegion.right * sx).toInt().coerceIn(rawLeft + 1, screenW)
+            val (left, right) = clipMarkerSegment(rawLeft, rawRight, y, screenW)
+            if (kotlin.math.abs(left - botMarkerFrozenLeft) > 8 ||
+                kotlin.math.abs(right - botMarkerFrozenRight) > 8) {
                 botMarkerFrozenLeft = left; botMarkerFrozenRight = right
+                segmentChanged = true
                 val density = context.resources.displayMetrics.density
-                marker.setLine(left.toFloat(), botMarkerHeightPx / 2f,
-                    right.toFloat(), 3f * density)
+                marker.setLine(0f, botMarkerHeightPx / 2f,
+                    (right - left).toFloat(), 3f * density)
                 marker.invalidate()
             }
             val halfCap = 14
             botMarkerBounds = RectPx(chartRegion.left, yCapture - halfCap,
                 chartRegion.right, yCapture + halfCap)
         }
-        if (y == botMarkerFrozenY) return
+        if (y == botMarkerFrozenY && !segmentChanged) return
         botMarkerFrozenY = y
+        mp.x = botMarkerFrozenLeft
+        mp.width = (botMarkerFrozenRight - botMarkerFrozenLeft).coerceAtLeast(40)
         mp.y = y - botMarkerHeightPx / 2
         try { wm.updateViewLayout(marker, mp) } catch (_: Throwable) { }
     }
@@ -657,6 +682,11 @@ class OverlayWindow(
 
     fun setAnalysisProgress(message: String) {
         if (System.currentTimeMillis() < cycleMessageUntil) return
+        // 1.26: contando os 30s da marcação, o painel FICA na tela da
+        // marcação com o contador. Mensagem sem contador (ex.: voltar
+        // pro NEUTRO no meio) não sobrescreve — era o pisca-pisca.
+        if (isBotMarkerFrozen() && progressTemplate != null &&
+            !secondsPattern.containsMatchIn(message)) return
         // Guarda o molde da mensagem do contador: o tique de 200ms
         // reexibe com o segundo certo pelo relógio real, e mensagem
         // atrasada de quadro velho nunca mostra número pulado/velho.
@@ -668,6 +698,7 @@ class OverlayWindow(
     }
 
     fun showCycleResult(message: String, durationMs: Long = 1_400L) {
+        if (isBotMarkerFrozen() && progressTemplate != null) return
         cycleMessageUntil = System.currentTimeMillis() + durationMs
         nextMoveText.text = message
         nextMoveText.setTextColor(botDirectionColor(message))
@@ -744,6 +775,8 @@ class OverlayWindow(
 
     /** Limpa o sinal expirado sem alterar a leitura descritiva do gráfico. */
     fun clearNextMove() {
+        // Contando a marcação: não troca o painel no meio da contagem.
+        if (isBotMarkerFrozen() && progressTemplate != null) return
         signalToken++
         cycleMessageUntil = 0L
         nextMoveText.text = "ANALISANDO O GRÁFICO\nGerando uma nova previsão interna."
