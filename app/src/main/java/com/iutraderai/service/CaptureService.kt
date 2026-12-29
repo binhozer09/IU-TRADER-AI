@@ -33,6 +33,7 @@ import com.iutraderai.analysis.CandleSequenceTracker
 import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
+import com.iutraderai.analysis.ChartRangeDisplay
 import com.iutraderai.analysis.DetailedTrendDisplay
 import com.iutraderai.analysis.PriceLineDisplay
 import com.iutraderai.analysis.TenReadingsDisplay
@@ -679,7 +680,10 @@ class CaptureService : Service() {
                     // Resumo visual das leituras que também alimentam o preditor.
                     detailedSignals.description + "\n" +
                         priceLineDisplay.describe(now) + "\n" +
-                        TenReadingsDisplay.describe(dedupedCandles))
+                        TenReadingsDisplay.describe(dedupedCandles) + "\n" +
+                        // 1.37: máxima/mínima do quadro só para ele ver;
+                        // não entra na tendência nem no bot.
+                        ChartRangeDisplay.describe(dedupedCandles))
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
