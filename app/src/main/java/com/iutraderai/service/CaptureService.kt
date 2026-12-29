@@ -150,16 +150,43 @@ class CaptureService : Service() {
     private var movementLastChangedAt = 0L
 
     // 1.27: placar só muda depois que os 30s terminam. Resultado que
-    // chega durante a contagem fica na fila e só entra no placar
+    // chega durante a contagem fica guardado e só entra no placar
     // quando o marcador expira (antes aparecia "acertou" no meio).
-    private val pendingScoreEvents =
-        mutableListOf<com.iutraderai.analysis.SignalCycleController.EventType>()
+    // 1.28: um resultado só por ciclo (ScoreGate). A fila antiga
+    // acumulava duplicados do mesmo ciclo e aplicava todos no fim
+    // (placar pulando de 14 pra 16 de uma vez).
+    private val scoreGate = ScoreGate()
+    private var pendingScoreEvent: com.iutraderai.analysis.SignalCycleController.EventType? = null
+
+    private fun isScoreEvent(type: com.iutraderai.analysis.SignalCycleController.EventType) =
+        type == com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ||
+        type == com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ||
+        type == com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT
 
     private fun recordBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
+        if (!isScoreEvent(type)) return
+        val isHit = type == com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED
+        // Um lado só por ciclo: erro só mexe em erros, acerto só em
+        // acertos. Erro depois de acerto no mesmo ciclo substitui.
+        when (if (isHit) scoreGate.onHit() else scoreGate.onMiss()) {
+            ScoreGate.Decision.IGNORE -> return
+            ScoreGate.Decision.REPLACE_HIT_WITH_MISS -> {
+                if (pendingScoreEvent != null) {
+                    // Acerto ainda não entrou no placar: troca o pendente.
+                    pendingScoreEvent = type
+                } else {
+                    // Acerto já aplicado: desfaz ele e conta só o erro.
+                    if (botCorrectCount > 0) botCorrectCount--
+                    applyBotAccuracy(type)
+                }
+                return
+            }
+            else -> Unit
+        }
         val counting = activeMarkerUntilElapsed != 0L &&
             SystemClock.elapsedRealtime() < activeMarkerUntilElapsed
         if (counting) {
-            pendingScoreEvents.add(type)
+            pendingScoreEvent = type
             return
         }
         flushPendingScore()
@@ -167,10 +194,9 @@ class CaptureService : Service() {
     }
 
     private fun flushPendingScore() {
-        if (pendingScoreEvents.isEmpty()) return
-        val queued = pendingScoreEvents.toList()
-        pendingScoreEvents.clear()
-        queued.forEach { applyBotAccuracy(it) }
+        val queued = pendingScoreEvent ?: return
+        pendingScoreEvent = null
+        applyBotAccuracy(queued)
     }
 
     private fun applyBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
@@ -581,6 +607,8 @@ class CaptureService : Service() {
                         val frozen = SystemClock.elapsedRealtime() < activeMarkerUntilElapsed ||
                             overlay?.isBotMarkerFrozen() == true
                         if (!frozen) {
+                            // Novo ciclo: libera um único placar pra ele.
+                            scoreGate.onCycleStarted()
                             val entryY = livePriceLine?.y
                             if (entryY != null) {
                                 activeMarkerEntryY = entryY
