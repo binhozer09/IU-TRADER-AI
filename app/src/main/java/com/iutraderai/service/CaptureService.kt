@@ -400,7 +400,7 @@ class CaptureService : Service() {
             // na thread de captura e o acquireLatestImage descarta quadro
             // velho, entao nao acumula atraso nem trava a janela; se um
             // quadro demorar mais que isso, o seguinte entra logo depois.
-            if (pendingCalibration == null && now - lastProcessedAt < 200) return
+            // Sem limite artificial de FPS: processa cada quadro mais recente assim que chega.
             val interval = if (lastFrameAt == 0L) 0 else now - lastFrameAt
             lastFrameAt = now; lastProcessedAt = now
 
@@ -586,7 +586,7 @@ class CaptureService : Service() {
             lastSummary = reading.summary
 
             LogStore.log("analise",
-                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms intervaloAlvo=200ms " +
+                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms semThrottle " +
                 "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
                 "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
                 "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} confiancaLeitura=${"%.2f".format(reading.confidence)} ${reading.expertLog} " +
@@ -604,7 +604,8 @@ class CaptureService : Service() {
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
-                    reading.detailLine())
+                    reading.detailLine(),
+                    reading.forming?.direction ?: det.candles.lastOrNull()?.direction)
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
