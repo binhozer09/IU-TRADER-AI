@@ -567,12 +567,10 @@ class OverlayWindow(
         detail: String = "",
         currentDirection: com.iutraderai.analysis.CandleDirection? = null
     ) {
-        val displayedTrend = when (currentDirection) {
-            com.iutraderai.analysis.CandleDirection.ALTA -> com.iutraderai.analysis.Trend.ALTA
-            com.iutraderai.analysis.CandleDirection.BAIXA -> com.iutraderai.analysis.Trend.BAIXA
-            else -> trend
-        }
-        val (trendLabel, color) = when (displayedTrend) {
+        // A tendência geral é calculada pelos candles fechados e mantém
+        // sua própria força. O candle em formação é mostrado separadamente,
+        // para não rotular uma subida atual como "baixa fraca" (ou vice-versa).
+        val (trendLabel, trendColor) = when (trend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
             com.iutraderai.analysis.Trend.BAIXA -> "Baixa" to 0xFFF44336.toInt()
             com.iutraderai.analysis.Trend.LATERAL -> "Lateral" to 0xFFFFD54F.toInt()
@@ -584,15 +582,23 @@ class OverlayWindow(
             com.iutraderai.analysis.TrendStrength.FRACA -> " fraca"
             com.iutraderai.analysis.TrendStrength.INDEFINIDA -> ""
         }
-        trendText.text = "Tendência: $trendLabel$strengthLabel" + if (provisional && candleCount >= 3) " (provisória)" else ""
-        trendText.setTextColor(color)
-        if (trend == com.iutraderai.analysis.Trend.INSUFICIENTE) {
-            readingText.text = "Leitura: AGUARDANDO LEITURA"
-            readingText.setTextColor(0xFFFFD54F.toInt())
-        } else {
-            readingText.text = "Leitura: ${trendLabel.uppercase()} EM TEMPO REAL"
-            readingText.setTextColor(color)
+        trendText.text = "Tendência geral: $trendLabel$strengthLabel" +
+            if (provisional && candleCount >= 3) " (provisória)" else ""
+        trendText.setTextColor(trendColor)
+
+        val (movementLabel, movementColor) = when (currentDirection) {
+            com.iutraderai.analysis.CandleDirection.ALTA -> "ALTA / SUBINDO" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.CandleDirection.BAIXA -> "BAIXA / DESCENDO" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.CandleDirection.NEUTRA -> "SEM DIREÇÃO" to 0xFFFFD54F.toInt()
+            null -> when (trend) {
+                com.iutraderai.analysis.Trend.ALTA -> "ALTA" to 0xFF4CAF50.toInt()
+                com.iutraderai.analysis.Trend.BAIXA -> "BAIXA" to 0xFFF44336.toInt()
+                com.iutraderai.analysis.Trend.LATERAL -> "LATERAL" to 0xFFFFD54F.toInt()
+                com.iutraderai.analysis.Trend.INSUFICIENTE -> "AGUARDANDO LEITURA" to 0xFFFFD54F.toInt()
+            }
         }
+        readingText.text = "Movimento atual: $movementLabel"
+        readingText.setTextColor(movementColor)
 
     }
 
