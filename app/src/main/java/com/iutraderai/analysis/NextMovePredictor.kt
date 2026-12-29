@@ -196,27 +196,24 @@ object NextMovePredictor {
             if (values.isEmpty()) 0.0 else values.map { it.coerceIn(-1.0, 1.0) }.average().coerceIn(-1.0, 1.0)
 
         val trendGroup = groupAverage(listOf(
-            short, medium, long, trendInput, expertFactorInput
+            short, medium, long, expertFactorInput
         ))
         val structureGroup = groupAverage(listOfNotNull(
             structure,
             detailed?.structureScore,
             tenReadings?.structure,
-            levelTouchInput,
-            tenReadings?.level
+            levelTouchInput
         ))
         // Indicadores técnicos correlacionados ficam juntos e têm peso coletivo
         // limitado; as dez leituras não voltam a votar como um bloco duplicado.
         val momentumGroup = groupAverage(listOfNotNull(
             bodyPressure, acceleration, formingPressure,
             if (indicators != null) indicator else null,
-            tenReadings?.recent, tenReadings?.body, tenReadings?.acceleration,
-            extras?.let { extrasInput }
+            tenReadings?.recent, tenReadings?.body, tenReadings?.acceleration
         ))
         val confirmationGroup = groupAverage(listOfNotNull(
             breakout,
             confluenceVotes?.let { confluenceInput },
-            extras?.let { extrasInput },
             tenReadings?.wick,
             tenReadings?.rsiDivergence,
             tenReadings?.streak,
