@@ -395,12 +395,8 @@ class CaptureService : Service() {
         try {
             frameCount++
             val now = System.currentTimeMillis()
-            // Tempo real (pedido dele, sem economia que atrase): quadro
-            // analisado a cada ~200ms (antes 450ms). O processamento roda
-            // na thread de captura e o acquireLatestImage descarta quadro
-            // velho, entao nao acumula atraso nem trava a janela; se um
-            // quadro demorar mais que isso, o seguinte entra logo depois.
-            if (pendingCalibration == null && now - lastProcessedAt < 200) return
+            // Atualização mais rápida: processa até 10 quadros por segundo.
+            if (pendingCalibration == null && now - lastProcessedAt < 100) return
             val interval = if (lastFrameAt == 0L) 0 else now - lastFrameAt
             lastFrameAt = now; lastProcessedAt = now
 
@@ -410,6 +406,14 @@ class CaptureService : Service() {
             val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride) { msg ->
                 LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
             } ?: return
+
+            // Atualiza o espelhinho antes da análise pesada.
+            val previewBitmap = Bitmap.createBitmap(frame.pixels, w, h, Bitmap.Config.ARGB_8888)
+            val previewW = 440
+            val previewH = (previewW.toFloat() * h / w).toInt().coerceAtLeast(1)
+            val previewThumb = Bitmap.createScaledBitmap(previewBitmap, previewW, previewH, true)
+            if (previewThumb !== previewBitmap) previewBitmap.recycle()
+            mainHandler.post { overlay?.setPreview(previewThumb) }
 
             val exclude = overlay?.let { ov -> listOfNotNull(ov.boundsOnScreen(), ov.botMarkerBoundsOnScreen()) } ?: emptyList()
             val t0 = System.nanoTime()
@@ -548,14 +552,23 @@ class CaptureService : Service() {
                 })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
-                        // Apenas inicia a validação silenciosa. Ainda não é entrada:
-                        // o marcador só será criado quando o sinal for publicado.
-                        LogStore.log("ancora-candle", "validação iniciada; aguardando confirmação do BOT antes de marcar a entrada")
+                        val entryY = livePriceLine?.y
+                        activeMarkerAnchor = entryY?.let { CandleAnchorTracker.capture(predictorCandles, it) }
+                        activeMarkerUntil = if (activeMarkerAnchor != null) Long.MAX_VALUE else 0L
+                        LogStore.log("ancora-candle", "marcador inicial: direção=$direction y=$entryY âncoraVisual=" + (activeMarkerAnchor != null))
+                        mainHandler.post {
+                            if (entryY != null && activeMarkerAnchor != null) overlay?.showBotMarkerAtY(entryY, det.chartRegion, 0L, w, h)
+                            else overlay?.clearBotMarker()
+                        }
                     }
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
-                        mainHandler.post { overlay?.showCycleResult("PREVISÃO NÃO CONFIRMADA\nO preço se moveu contra a hipótese.") }
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
-                        mainHandler.post { overlay?.showCycleResult("TEMPO ENCERRADO\nO movimento não confirmou em 30 segundos.") }
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED -> {
+                        activeMarkerUntil = 0L; activeMarkerAnchor = null
+                        mainHandler.post { overlay?.clearBotMarker(); overlay?.showCycleResult("PREVISÃO NÃO CONFIRMADA\nO preço se moveu contra a hipótese.") }
+                    }
+                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> {
+                        activeMarkerUntil = 0L; activeMarkerAnchor = null
+                        mainHandler.post { overlay?.clearBotMarker(); overlay?.showCycleResult("TEMPO ENCERRADO\nO movimento não confirmou em 30 segundos.") }
+                    }
                     com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
                         mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\nAgora gerando sua previsão.", 1_000L) }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED -> {
@@ -595,11 +608,6 @@ class CaptureService : Service() {
                 "${consistency.summaryLine()} " +
                 if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "")
 
-            val bmp = Bitmap.createBitmap(frame.pixels, w, h, Bitmap.Config.ARGB_8888)
-            val thumbW = 440
-            val thumbH = (thumbW.toFloat() * h / w).toInt().coerceAtLeast(1)
-            val thumb = Bitmap.createScaledBitmap(bmp, thumbW, thumbH, true)
-            if (thumb !== bmp) bmp.recycle()
             mainHandler.post {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
