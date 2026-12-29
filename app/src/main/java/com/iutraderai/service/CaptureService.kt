@@ -582,10 +582,8 @@ class CaptureService : Service() {
                 activeMarkerAnchor = null
                 mainHandler.post { overlay?.clearBotMarker() }
             }
-            val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
-            if (analysisStage != null) {
-                mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
-            }
+            // A contagem visual é atualizada exclusivamente pelo cycleTicker na thread principal.
+            // Evita que quadros atrasados sobrescrevam a mensagem com segundos antigos.
             signalEvent?.let { event ->
                 recordBotAccuracy(event.type)
                 val direction = event.direction?.name ?: "—"
