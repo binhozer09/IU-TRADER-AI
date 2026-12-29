@@ -5,10 +5,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Dez leituras descritivas SÓ PARA EXIBIÇÃO (1.33), resumidas numa
- * linha curta mínima na janelinha. NÃO alimenta tendência geral,
- * movimento atual nem o bot: o que vai pro bot continua igual.
- * Isto aqui é só texto pra ele ver.
+ * Dez leituras calculadas para a janelinha e convertidas em sinais
+ * numéricos que também alimentam o preditor do bot.
  *
  * 1 peso nos recentes, 2 candle em formação, 3 topos/fundos,
  * 4 força do corpo, 5 rejeição por pavio, 6 suporte/resistência,
