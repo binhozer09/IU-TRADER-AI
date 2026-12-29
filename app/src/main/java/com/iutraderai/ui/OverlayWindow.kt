@@ -63,6 +63,7 @@ class OverlayWindow(
     private val trendText = TextView(context)
     private val readingText = TextView(context)
     private val nextMoveText = TextView(context)
+    private val accuracyText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
     private lateinit var btnMin: Button
@@ -169,6 +170,14 @@ class OverlayWindow(
         bodyViews.add(row("↗", trendText))
         bodyViews.add(row("◎", readingText))
         bodyViews.add(nextMoveText)
+        accuracyText.apply {
+            text = "BOT  •  Acertos: 0   Erros: 0"
+            textSize = 14f
+            setTextColor(0xFFE0F2F1.toInt())
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        bodyViews.add(accuracyText)
         expandOnlyViews.add(preview)
 
         root.addView(tools); root.addView(header)
@@ -519,6 +528,11 @@ class OverlayWindow(
             else -> "ANALISANDO O GRÁFICO\nProcurando uma nova oportunidade."
         }
         setAnalysisProgress(compact)
+    }
+
+    /** Atualiza a contagem persistente de previsões internas validadas. */
+    fun setBotAccuracy(hits: Int, misses: Int) {
+        accuracyText.text = "BOT  •  Acertos: $hits   Erros: $misses"
     }
 
     fun setAnalysisProgress(message: String) {
