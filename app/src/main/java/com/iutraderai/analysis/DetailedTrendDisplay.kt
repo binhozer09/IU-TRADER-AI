@@ -4,11 +4,9 @@ import kotlin.math.abs
 import kotlin.math.pow
 
 /**
- * Leitura de tendência detalhada SÓ PARA EXIBIÇÃO na janelinha (1.25).
- * NÃO alimenta o bot: ele continua recebendo só a tendência geral e o
- * movimento atuais de sempre, sem mudar cálculo nem caminho. Isto aqui
- * é texto pra ele ver: fechados x em formação, peso maior pros
- * recentes, topos/fundos e força fraca/moderada/forte.
+ * Leitura detalhada compartilhada entre a janelinha e o preditor.
+ * Seus valores numéricos alimentam a decisão junto com os demais sinais:
+ * candles fechados, candle em formação e estrutura de topos/fundos.
  */
 data class DetailedTrendSignals(
     /** Direção ponderada de candles fechados, candle em formação e estrutura. */
