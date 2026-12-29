@@ -27,8 +27,6 @@ import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.CandleAnchorTracker
 import com.iutraderai.analysis.LivePriceLineDetector
-import com.iutraderai.analysis.PriceScaleDetector
-import com.iutraderai.analysis.PriceScale
 import com.iutraderai.analysis.CandleDedup
 import com.iutraderai.analysis.ClosedCandles
 import com.iutraderai.analysis.CandleSequenceTracker
@@ -127,12 +125,8 @@ class CaptureService : Service() {
     private val sequenceTracker = CandleSequenceTracker()
     private val strengthSmoother = StrengthSmoother()
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
-    // A entrada guarda o preço OCR (quando legível) e a assinatura do candle
-    // original. Após zoom, reencontra o candle e recalcula a linha nesse candle.
-    private var cachedPriceScale: PriceScale? = null
-    private var lastPriceScaleAt = 0L
+    // Rastreamento exclusivamente visual: direção/cor, corpo, pavios, largura e vizinhança do candle.
     private var activeMarkerAnchor: com.iutraderai.analysis.CandleAnchor? = null
-    private var activeMarkerPrice: Double? = null
     private var activeMarkerUntil = 0L
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
@@ -422,16 +416,6 @@ class CaptureService : Service() {
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
             val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h, det.chartRegion, exclude)
-            // OCR do eixo vertical em intervalo limitado para não atrasar
-            // a análise a cada quadro de 200ms.
-            if (now - lastPriceScaleAt >= 900L) {
-                lastPriceScaleAt = now
-                cachedPriceScale = PriceScaleDetector.detect(frame.pixels, w, h, det.chartRegion)
-                cachedPriceScale?.let {
-                    LogStore.log("escala-preco", "eixo OCR atualizado: ${it.describe()}")
-                }
-            }
-            val priceScale = cachedPriceScale
             if (livePriceLine == null) {
                 LogStore.log("preco-atual", "linha de cotação não localizada no quadro; previsão não será ancorada em candle aleatório")
             } else if (frameCount % 10L == 0L) {
@@ -537,7 +521,6 @@ class CaptureService : Service() {
             } else if (activeMarkerUntil != 0L) {
                 activeMarkerUntil = 0L
                 activeMarkerAnchor = null
-                activeMarkerPrice = null
                 mainHandler.post { overlay?.clearBotMarker() }
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now)
@@ -572,7 +555,6 @@ class CaptureService : Service() {
                         activeMarkerAnchor = entryY?.let {
                             CandleAnchorTracker.capture(predictorCandles, it)
                         }
-                        activeMarkerPrice = null
                         activeMarkerUntil = if (activeMarkerAnchor != null) now + 30_000L else 0L
                         LogStore.log("ancora-candle", "entrada registrada: y=$entryY âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
                         mainHandler.post {
