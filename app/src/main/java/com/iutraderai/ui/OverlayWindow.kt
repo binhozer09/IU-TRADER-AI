@@ -425,9 +425,13 @@ class OverlayWindow(
             val half = (3f * density).toInt().coerceAtLeast(2)
             botMarkerBounds = RectPx(left, y - half, right, y + half)
             botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
-            val expiry = Runnable { clearBotMarker() }
-            botMarkerExpiry = expiry
-            markerHandler.postDelayed(expiry, durationMs)
+            if (durationMs > 0L) {
+                val expiry = Runnable { clearBotMarker() }
+                botMarkerExpiry = expiry
+                markerHandler.postDelayed(expiry, durationMs)
+            } else {
+                botMarkerExpiry = null
+            }
         } catch (t: Throwable) {
             LogStore.logError("marcador", "falha ao desenhar linha pela coordenada de captura", t)
             clearBotMarker()
