@@ -376,9 +376,13 @@ class OverlayWindow(
             botMarkerBounds = RectPx(left, y - half, right, y + half)
             LogStore.log("marcador", "LINHA ROXA exibida x=$left..$right y=$y anchor=$anchorPrice captura=${captureWidth}x$captureHeight display=${screenW}x$screenH")
             botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
-            val expiry = Runnable { clearBotMarker() }
-            botMarkerExpiry = expiry
-            markerHandler.postDelayed(expiry, durationMs)
+            if (durationMs > 0L) {
+                val expiry = Runnable { clearBotMarker() }
+                botMarkerExpiry = expiry
+                markerHandler.postDelayed(expiry, durationMs)
+            } else {
+                botMarkerExpiry = null
+            }
         } catch (t: Throwable) {
             LogStore.logError("marcador", "falha ao desenhar linha roxa", t)
             clearBotMarker()
