@@ -46,8 +46,13 @@ object LogStore {
         }
     }
 
+    /** Log detalhado removido a pedido do usuário: não grava memória nem
+     *  arquivo (antes cada chamada abria o arquivo e fazia append, várias
+     *  por quadro, atrasando a leitura). Só erro grave é registrado. */
+    fun log(tag: String, message: String) { /* no-op */ }
+
     @Synchronized
-    fun log(tag: String, message: String) {
+    private fun logLine(tag: String, message: String) {
         val line = "${fmt.format(Date())} [$tag] $message"
         lines.addLast(line)
         while (lines.size > MAX_LINES) lines.removeFirst()
@@ -56,11 +61,11 @@ object LogStore {
 
     @Synchronized
     fun logError(tag: String, message: String, t: Throwable?) {
-        log(tag, "ERRO: $message" + (t?.let { " :: ${it.javaClass.name}: ${it.message}\n${it.stackTraceToString()}" } ?: ""))
+        logLine(tag, "ERRO: $message" + (t?.let { " :: ${it.javaClass.name}: ${it.message}\n${it.stackTraceToString()}" } ?: ""))
     }
 
     @Synchronized
-    fun dump(): String = lines.joinToString("\n")
+    fun dump(): String = if (lines.isEmpty()) "Nenhum erro registrado." else lines.joinToString("\n")
 
     @Synchronized
     fun clear() {

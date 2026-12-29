@@ -12,8 +12,8 @@ android {
         applicationId = "com.iutraderai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.18"
+        versionCode = 26
+        versionName = "1.25"
     }
 
     buildTypes {

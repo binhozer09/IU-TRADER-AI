@@ -88,4 +88,57 @@ object CandleAnchorTracker {
         val span = (matched.wickBottomPx - matched.wickTopPx).coerceAtLeast(1)
         return (matched.wickTopPx + span * anchor.entryWickFraction).toInt()
     }
+
+    /**
+     * Âncoras de vários candles fechados recentes (1.25): a linha fica
+     * GRUDADA no nível/candle da compra mesmo se o gráfico mudar de
+     * posição, escala ou zoom. Cada âncora guarda onde o Y da compra
+     * fica em relação ao pavio daquele candle (fração pode sair de
+     * 0..1 para candles que a linha não atravessa). Reencontrando os
+     * mesmos candles no quadro atual, cada um implica o Y atual do
+     * nível da compra; a mediana é o Y grudado no gráfico.
+     * O candle em formação fica fora: ele muda de forma a cada quadro.
+     */
+    fun captureAll(candles: List<Candle>, entryY: Int, maxAnchors: Int = 10): List<CandleAnchor> {
+        if (candles.isEmpty()) return emptyList()
+        val ordered = candles.sortedBy { it.centerX }
+        val pool = if (ordered.size >= 4) ordered.dropLast(1) else ordered
+        val widths = ordered.map { it.widthPx.toDouble() }.sorted()
+        val medianWidth = widths.getOrNull(widths.size / 2)?.coerceAtLeast(1.0) ?: 1.0
+        return pool.takeLast(maxAnchors).mapNotNull { candle ->
+            val span = candle.wickBottomPx - candle.wickTopPx
+            if (span < 4) return@mapNotNull null
+            val index = ordered.indexOf(candle)
+            val priceRange = (candle.high - candle.low).coerceAtLeast(0.000001)
+            val body = abs(candle.close - candle.open)
+            val upper = (candle.high - max(candle.open, candle.close)).coerceAtLeast(0.0)
+            val lower = (minOf(candle.open, candle.close) - candle.low).coerceAtLeast(0.0)
+            CandleAnchor(
+                direction = candle.direction,
+                bodyRatio = (body / priceRange).coerceIn(0.0, 1.0),
+                upperWickRatio = (upper / priceRange).coerceIn(0.0, 1.0),
+                lowerWickRatio = (lower / priceRange).coerceIn(0.0, 1.0),
+                widthRatio = (candle.widthPx / medianWidth).coerceIn(0.1, 10.0),
+                neighbors = (-2..2).mapNotNull { offset ->
+                    ordered.getOrNull(index + offset)?.direction
+                },
+                // Sem clamp: extrapola o nível da compra a partir
+                // deste candle mesmo se a linha não o atravessa.
+                entryWickFraction = (entryY - candle.wickTopPx).toDouble() / span.toDouble()
+            )
+        }
+    }
+
+    /**
+     * Y atual do nível da compra pela mediana das âncoras reencontradas.
+     * Exige pelo menos 2 âncoras concordando (ou 1 se só havia 1);
+     * senão null e quem chama mantém o último Y / usa a fração da região.
+     */
+    fun locateMedian(anchors: List<CandleAnchor>, candles: List<Candle>): Int? {
+        if (anchors.isEmpty() || candles.isEmpty()) return null
+        val ys = anchors.mapNotNull { locate(it, candles) }.sorted()
+        if (ys.isEmpty()) return null
+        if (anchors.size >= 3 && ys.size < 2) return null
+        return ys[ys.size / 2]
+    }
 }

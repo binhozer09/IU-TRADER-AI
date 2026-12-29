@@ -34,8 +34,11 @@ object LivePriceLineDetector {
         for (y in top until bottom) {
             val ri = y - top
             val offset = y * width
+            val intervals = CandleDetector.rowIntervals(exclude, y, width)
+            var iv = 0
             for (x in left until right) {
-                if (exclude.any { it.contains(x, y) }) continue
+                while (iv < intervals.size && x >= intervals[iv].last + 1) iv++
+                if (iv < intervals.size && x >= intervals[iv].first) continue
                 val p = pixels[offset + x]
                 val a = (p ushr 24) and 0xFF
                 val r = (p ushr 16) and 0xFF

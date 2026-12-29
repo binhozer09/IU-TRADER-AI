@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
@@ -32,6 +33,9 @@ import com.iutraderai.analysis.CandleSequenceTracker
 import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
+import com.iutraderai.analysis.CandleAnchor
+import com.iutraderai.analysis.CandleAnchorTracker
+import com.iutraderai.analysis.DetailedTrendDisplay
 import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.Reading
@@ -110,7 +114,7 @@ class CaptureService : Service() {
     // vier com <3 candles, mantem esta (sem inventar) por ate 60s em
     // vez de zerar tendencia/leitura/confirmação na tela dele.
     @Volatile private var lastValidReading: Reading? = null
-    private val stabilizer = TrendStabilizer()
+    private val stabilizer = TrendStabilizer(confirmFrames = 2)
     private val readingStability = ReadingStability()
     @Volatile private var lastValidCandles = 0
     @Volatile private var lastValidAt = 0L
@@ -124,12 +128,22 @@ class CaptureService : Service() {
     // 1.7: consistência das leituras, fechamento de candle e força suave.
     private val consistency = ConsistencyTracker()
     private val sequenceTracker = CandleSequenceTracker()
-    private val strengthSmoother = StrengthSmoother()
+    private val strengthSmoother = StrengthSmoother(alpha = 0.65)
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
     // Marcador visual: congela o Y exato da linha do Equador no instante da entrada.
     // Não tenta reencontrar candles em quadros seguintes, evitando saltos para outro candle/canvas.
     private var activeMarkerEntryY: Int? = null
-    private var activeMarkerUntil = 0L
+    // GRUDADA NO CANDLE (1.25): âncoras dos candles fechados na compra
+    // + fração do Y dentro da região (fallback). A cada quadro o Y da
+    // linha é recalculado do gráfico atual: acompanha zoom/posição/
+    // escala sem descolar do candle, sem seguir o preço ao vivo.
+    private var markerAnchors: List<CandleAnchor> = emptyList()
+    private var markerRegionFraction: Double? = null
+    private var markerCurrentY: Double? = null
+    // Mesmo relógio da trava na OverlayWindow (elapsedRealtime).
+    private var activeMarkerUntilElapsed = 0L
+    private var reusablePixels: IntArray? = null
+    private var reusableThumb: IntArray? = null
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
     // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
@@ -362,7 +376,7 @@ class CaptureService : Service() {
     private fun createOrResizeDisplay(w: Int, h: Int, reason: String) {
         if (stopped) return
         try {
-            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
             reader.setOnImageAvailableListener({ r -> onFrame(r) }, handler)
             val vd = virtualDisplay
             if (vd == null) {
@@ -413,19 +427,37 @@ class CaptureService : Service() {
             val plane = image.planes.firstOrNull()
             if (plane == null) { LogStore.logError("captura", "quadro sem planos", null); return }
             val w = image.width; val h = image.height
-            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride) { msg ->
-                LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
-            } ?: return
+            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride,
+                reuse = reusablePixels) { msg ->
+                    LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
+                } ?: return
+            reusablePixels = frame.pixels
 
             val exclude = overlay?.let { ov -> listOfNotNull(ov.boundsOnScreen(), ov.botMarkerBoundsOnScreen()) } ?: emptyList()
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
             val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h, det.chartRegion, exclude)
-            if (livePriceLine == null) {
-                LogStore.log("preco-atual", "linha de cotação não localizada no quadro; previsão não será ancorada em candle aleatório")
-            } else if (frameCount % 10L == 0L) {
-                LogStore.log("preco-atual", "linha atual detectada y=${livePriceLine.y} preçoNormalizado=${livePriceLine.normalizedPrice} confiança=${livePriceLine.confidence}")
+            // Movimento atual calculado já no começo do quadro, direto da
+            // linha de preço, sem esperar cena/análise/refinos (1.20).
+            livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
+                val reference = movementReferencePrice
+                if (reference == null) {
+                    movementReferencePrice = line.normalizedPrice
+                } else {
+                    val delta = line.normalizedPrice - reference
+                    if (kotlin.math.abs(delta) >= 0.0015) {
+                        currentMovementDirection = if (delta > 0.0)
+                            CandleDirection.ALTA else CandleDirection.BAIXA
+                        movementReferencePrice = line.normalizedPrice
+                        movementLastChangedAt = now
+                    }
+                }
+            }
+            if (movementLastChangedAt > 0L && now - movementLastChangedAt >= 1_800L) {
+                currentMovementDirection = CandleDirection.NEUTRO
+                livePriceLine?.let { movementReferencePrice = it.normalizedPrice }
+                movementLastChangedAt = 0L
             }
             // Calibragem: manual pendente ou mudanca brusca de cena
             // (troca de grafico/timeframe) detectada entre quadros.
@@ -449,6 +481,8 @@ class CaptureService : Service() {
                     mainHandler.post { overlay?.showCalibrating(auto = true) }
                 }
             }
+            // Lista deduplicada uma vez por quadro, reaproveitada abaixo.
+            val (dedupedCandles, _) = CandleDedup.dedupe(det.candles)
             var reading = AnalysisEngine.analyze(det.candles, now, smarter)
             if (det.candles.size >= 3) {
                 val stable = stabilizer.next(reading.trend, reading.score,
@@ -458,24 +492,15 @@ class CaptureService : Service() {
                 val stability = readingStability.record(stable, reading.score)
                 val adjusted = (reading.confidence * (0.65 + 0.35 * stability))
                     .coerceIn(0.0, 0.96)
-                if (stable != reading.trend) {
-                    LogStore.log("analise", "estabilidade: leitura bruta=${reading.trend} exibida=$stable score=${"%.2f".format(reading.score)} regime=${reading.regime} confianca=${"%.2f".format(reading.confidence)} estabilidadeQuadros=${"%.2f".format(stability)}")
-                }
                 reading = reading.copy(trend = stable, confidence = adjusted,
                     strength = strengthSmoother.next(reading.score, stable))
                 // Consistência: registra por candle FECHADO novo e confere
                 // a direção nos candles seguintes (registro descritivo).
-                val (dedupedCandles, _) = CandleDedup.dedupe(det.candles)
                 val (closedCandles, _) = ClosedCandles.split(dedupedCandles)
                 val newClosed = sequenceTracker.observe(closedCandles)
                 if (closedCandles.isNotEmpty()) {
                     consistency.observe(stable, sequenceTracker.closedIndex,
                         closedCandles.last().close)
-                }
-                if (newClosed > 0) {
-                    LogStore.log("consistencia",
-                        "candle(s) fechado(s)=$newClosed indice=${sequenceTracker.closedIndex} " +
-                        consistency.summaryLine())
                 }
             }
             var displayCandles = det.candles.size
@@ -488,15 +513,14 @@ class CaptureService : Service() {
                     // Janela cobrindo o grafico / quadro ruim: nao zera.
                     heldLastValid = true
                     reading = lv; displayCandles = lastValidCandles
-                    LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
-                }
+                                    }
             }
             // Recalcula a previsão com o candle mais à direita ainda em formação.
             // Antes, só os candles fechados entravam no preditor: durante todo o
             // candle atual os dados ficavam iguais e o mesmo sinal parecia travado.
             // Agora cada quadro novo atualiza OHLC do candle em formação e permite
             // encerrar/ajustar a previsão conforme o preço realmente se movimenta.
-            val (predictorCandles, _) = CandleDedup.dedupe(det.candles)
+            val predictorCandles = dedupedCandles
             // O BOT só pode marcar COMPRA/VENDA quando o candle em formação
             // confirma a mesma direção. Se o movimento atual estiver neutro
             // ou contrário, a hipótese vira AGUARDAR antes de entrar no ciclo.
@@ -511,35 +535,8 @@ class CaptureService : Service() {
             val liveDirection = reading.forming?.direction
                 ?.takeIf { it != CandleDirection.NEUTRO }
                 ?: recentDirectional
-            // Leitura visual separada do BOT: compara a posição da linha de preço
-            // entre quadros. Não reutiliza liveDirection nem interfere nas decisões.
-            livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
-                val reference = movementReferencePrice
-                if (reference == null) {
-                    movementReferencePrice = line.normalizedPrice
-                } else {
-                    val delta = line.normalizedPrice - reference
-                    if (kotlin.math.abs(delta) >= 0.003) {
-                        currentMovementDirection = if (delta > 0.0)
-                            CandleDirection.ALTA else CandleDirection.BAIXA
-                        movementReferencePrice = line.normalizedPrice
-                        movementLastChangedAt = now
-                    }
-                }
-            }
-            if (movementLastChangedAt > 0L && now - movementLastChangedAt >= 1_800L) {
-                currentMovementDirection = CandleDirection.NEUTRO
-                livePriceLine?.let { movementReferencePrice = it.normalizedPrice }
-                movementLastChangedAt = 0L
-            }
             // O BOT recebe a tendência geral (Reading) e o movimento atual em cada quadro.
             // Se a linha de preço ainda não forneceu direção, usa a direção visual dos candles.
-            if (frameCount % 5L == 0L) {
-                LogStore.log("bot-input",
-                    "quadro=${frameCount} tendenciaRecebida=${reading.trend} " +
-                    "forca=${reading.strength} confianca=${"%.2f".format(reading.confidence)} " +
-                    "candlesFechados=${predictorCandles.size} candleFormando=${reading.forming?.direction ?: "NEUTRO"}")
-            }
             val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
             } else {
@@ -560,13 +557,12 @@ class CaptureService : Service() {
                 signalCycle.update(internalMove, nextMove, predictorCandles, now,
                     livePriceLine?.normalizedPrice)
             } else null
-            if (activeMarkerUntil > now) {
-                // A linha já foi desenhada no Y exato do Equador no instante da entrada.
-                // Mantém a mesma coordenada durante todo o ciclo: não remapeia candle,
-                // não acompanha o preço ao vivo e não salta para outro canvas.
-            } else if (activeMarkerUntil != 0L) {
-                activeMarkerUntil = 0L
+            if (activeMarkerUntilElapsed != 0L &&
+                SystemClock.elapsedRealtime() >= activeMarkerUntilElapsed) {
+                activeMarkerUntilElapsed = 0L
                 activeMarkerEntryY = null
+                markerAnchors = emptyList(); markerRegionFraction = null
+                markerCurrentY = null
                 mainHandler.post { overlay?.clearBotMarker() }
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
@@ -594,18 +590,33 @@ class CaptureService : Service() {
                 })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
-                        // Captura exatamente a linha branca do Equador no instante da entrada.
-                        // A posição fica congelada; não depende de reconhecer candles semelhantes.
-                        val entryY = livePriceLine?.y
-                        activeMarkerEntryY = entryY
-                        activeMarkerUntil = if (entryY != null) now + 30_000L else 0L
-                        LogStore.log("marcador", "entrada registrada no Equador: y=$entryY; posição fixa por 30 segundos")
-                        mainHandler.post {
+                        // TRAVA (1.22): se já há linha congelada nos 30s, um
+                        // novo início NÃO recaptura Y, NÃO redesenha, NÃO
+                        // apaga e NÃO reinicia o prazo. Apertar botão na
+                        // plataforma muda a cena -> recalibragem -> reset do
+                        // ciclo -> novo CANDIDATE_STARTED em outro Y: era
+                        // esse o pulo. Só marca de novo após expirar.
+                        val frozen = SystemClock.elapsedRealtime() < activeMarkerUntilElapsed ||
+                            overlay?.isBotMarkerFrozen() == true
+                        if (!frozen) {
+                            val entryY = livePriceLine?.y
                             if (entryY != null) {
-                                overlay?.showBotMarkerAtY(entryY, det.chartRegion, 30_000L, w, h)
-                            } else {
-                                overlay?.clearBotMarker()
+                                activeMarkerEntryY = entryY
+                                markerAnchors = CandleAnchorTracker.captureAll(
+                                    dedupedCandles, entryY)
+                                markerRegionFraction = det.chartRegion
+                                    ?.takeIf { it.height > 1 }
+                                    ?.let { (entryY - it.top).toDouble() / it.height }
+                                markerCurrentY = entryY.toDouble()
+                                activeMarkerUntilElapsed =
+                                    SystemClock.elapsedRealtime() + 30_000L
+                                val region = det.chartRegion
+                                mainHandler.post {
+                                    overlay?.showBotMarkerAtY(entryY, region, 30_000L, w, h)
+                                }
                             }
+                            // Sem linha de preço neste quadro: não desenha e
+                            // NÃO apaga nada (não há linha congelada aqui).
                         }
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
@@ -626,32 +637,66 @@ class CaptureService : Service() {
                     else -> Unit
                 }
             }
+            // Linha grudada no candle: recalcula o Y do nível da compra
+            // no gráfico ATUAL. Âncoras reencontradas mandam; sem elas,
+            // fração da região; sem região, mantém o último Y.
+            if (activeMarkerUntilElapsed != 0L &&
+                SystemClock.elapsedRealtime() < activeMarkerUntilElapsed) {
+                val targetY = CandleAnchorTracker.locateMedian(
+                    markerAnchors, dedupedCandles)?.toDouble()
+                    ?: markerRegionFraction?.let { frac ->
+                        det.chartRegion?.takeIf { it.height > 1 }
+                            ?.let { it.top + frac * it.height }
+                    }
+                val current = markerCurrentY
+                if (targetY != null && current != null) {
+                    val delta = targetY - current
+                    // Zona morta de 2px (não treme) + aproximação suave
+                    // (zoom brusco chega em poucos quadros, sem salto seco
+                    // de ruído de detecção).
+                    if (kotlin.math.abs(delta) >= 2.0) {
+                        val next = current + delta * 0.6
+                        markerCurrentY = next
+                        val region = det.chartRegion
+                        val yInt = next.toInt()
+                        mainHandler.post {
+                            overlay?.moveBotMarkerToCaptureY(yInt, region, w, h)
+                        }
+                    }
+                }
+            }
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading
             lastSummary = reading.summary
 
-            LogStore.log("analise",
-                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms semThrottle " +
-                "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
-                "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
-                "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} confiancaLeitura=${"%.2f".format(reading.confidence)} ${reading.expertLog} " +
-                "exclusaoJanela=$exclude detalhe=${reading.detailLine()} " +
-                "${consistency.summaryLine()} " +
-                if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "")
 
-            val bmp = Bitmap.createBitmap(frame.pixels, w, h, Bitmap.Config.ARGB_8888)
+            // Telinha em tempo real a cada quadro, por subsample direto
+            // dos pixels (sem Bitmap full-res + redução).
             val thumbW = 440
             val thumbH = (thumbW.toFloat() * h / w).toInt().coerceAtLeast(1)
-            val thumb = Bitmap.createScaledBitmap(bmp, thumbW, thumbH, true)
-            if (thumb !== bmp) bmp.recycle()
+            var thumbPixels = reusableThumb
+            if (thumbPixels == null || thumbPixels.size < thumbW * thumbH) {
+                thumbPixels = IntArray(thumbW * thumbH); reusableThumb = thumbPixels
+            }
+            for (ty in 0 until thumbH) {
+                val sy = ty * h / thumbH
+                val srcOff = sy * w
+                val dstOff = ty * thumbW
+                for (tx in 0 until thumbW) {
+                    thumbPixels[dstOff + tx] = frame.pixels[srcOff + tx * w / thumbW]
+                }
+            }
+            val thumb = Bitmap.createBitmap(thumbPixels, thumbW, thumbH, Bitmap.Config.ARGB_8888)
             mainHandler.post {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
                     reading.detailLine(),
-                    currentMovementDirection)
+                    currentMovementDirection,
+                    // Só exibição na janelinha; NÃO vai pro bot.
+                    DetailedTrendDisplay.describe(dedupedCandles))
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
