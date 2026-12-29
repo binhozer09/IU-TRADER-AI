@@ -25,7 +25,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
-import com.iutraderai.analysis.CandleAnchorTracker
 import com.iutraderai.analysis.LivePriceLineDetector
 import com.iutraderai.analysis.CandleDedup
 import com.iutraderai.analysis.ClosedCandles
@@ -127,8 +126,9 @@ class CaptureService : Service() {
     private val sequenceTracker = CandleSequenceTracker()
     private val strengthSmoother = StrengthSmoother()
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
-    // Rastreamento exclusivamente visual: direção/cor, corpo, pavios, largura e vizinhança do candle.
-    private var activeMarkerAnchor: com.iutraderai.analysis.CandleAnchor? = null
+    // Marcador visual: congela o Y exato da linha do Equador no instante da entrada.
+    // Não tenta reencontrar candles em quadros seguintes, evitando saltos para outro candle/canvas.
+    private var activeMarkerEntryY: Int? = null
     private var activeMarkerUntil = 0L
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
@@ -561,20 +561,12 @@ class CaptureService : Service() {
                     livePriceLine?.normalizedPrice)
             } else null
             if (activeMarkerUntil > now) {
-                // A marcação pertence ao candle escolhido na entrada.
-                // Não prioriza a escala de preço: isso prende a linha ao
-                // preço fixo, não à identidade do candle.
-                val candleMappedY = activeMarkerAnchor?.let {
-                    CandleAnchorTracker.locate(it, det.candles)
-                }
-                if (candleMappedY != null) {
-                    mainHandler.post { overlay?.updateBotMarkerAtY(candleMappedY.toFloat(), det.chartRegion, w, h) }
-                } else if (frameCount % 10L == 0L) {
-                    LogStore.log("ancora-candle", "candle original não identificado com segurança; mantendo última posição válida sem trocar por candle parecido")
-                }
+                // A linha já foi desenhada no Y exato do Equador no instante da entrada.
+                // Mantém a mesma coordenada durante todo o ciclo: não remapeia candle,
+                // não acompanha o preço ao vivo e não salta para outro canvas.
             } else if (activeMarkerUntil != 0L) {
                 activeMarkerUntil = 0L
-                activeMarkerAnchor = null
+                activeMarkerEntryY = null
                 mainHandler.post { overlay?.clearBotMarker() }
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
@@ -602,17 +594,14 @@ class CaptureService : Service() {
                 })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
+                        // Captura exatamente a linha branca do Equador no instante da entrada.
+                        // A posição fica congelada; não depende de reconhecer candles semelhantes.
                         val entryY = livePriceLine?.y
-                        // A linha só nasce quando a entrada cruza um candle
-                        // detectado. Sem identidade confirmada, não desenha
-                        // uma linha solta que possa saltar para outro candle.
-                        activeMarkerAnchor = entryY?.let {
-                            CandleAnchorTracker.capture(predictorCandles, it)
-                        }
-                        activeMarkerUntil = if (activeMarkerAnchor != null) now + 30_000L else 0L
-                        LogStore.log("ancora-candle", "entrada registrada: y=$entryY âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
+                        activeMarkerEntryY = entryY
+                        activeMarkerUntil = if (entryY != null) now + 30_000L else 0L
+                        LogStore.log("marcador", "entrada registrada no Equador: y=$entryY; posição fixa por 30 segundos")
                         mainHandler.post {
-                            if (entryY != null && activeMarkerAnchor != null) {
+                            if (entryY != null) {
                                 overlay?.showBotMarkerAtY(entryY, det.chartRegion, 30_000L, w, h)
                             } else {
                                 overlay?.clearBotMarker()
