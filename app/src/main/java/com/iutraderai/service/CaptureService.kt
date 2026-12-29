@@ -508,6 +508,8 @@ class CaptureService : Service() {
             // A leitura "Detalhe" é calculada uma vez e compartilhada com
             // o preditor e com a exibição, sem alterar tendência/movimento atuais.
             val detailedSignals = DetailedTrendDisplay.analyze(dedupedCandles)
+            // As dez leituras agora também alimentam a decisão do preditor.
+            val tenReadingSignals = TenReadingsDisplay.analyze(dedupedCandles)
             // O BOT só pode marcar COMPRA/VENDA quando o candle em formação
             // confirma a mesma direção. Se o movimento atual estiver neutro
             // ou contrário, a hipótese vira AGUARDAR antes de entrar no ciclo.
@@ -525,7 +527,7 @@ class CaptureService : Service() {
             // O BOT recebe a tendência geral (Reading) e o movimento atual em cada quadro.
             // Se a linha de preço ainda não forneceu direção, usa a direção visual dos candles.
             val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluateForCandidate(predictorCandles, reading, detailedSignals)
+                NextMovePredictor.evaluateForCandidate(predictorCandles, reading, detailedSignals, tenReadingSignals)
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
                     listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
@@ -534,7 +536,7 @@ class CaptureService : Service() {
             val internalMove = internalMoveRaw
             // Nova leitura mais exigente no preço atual, antes de publicar.
             val nextMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluate(predictorCandles, reading, detailedSignals)
+                NextMovePredictor.evaluate(predictorCandles, reading, detailedSignals, tenReadingSignals)
             } else internalMove
             val nextMove = nextMoveRaw
             if (calibrationDone != null) signalCycle.reset()
@@ -674,10 +676,7 @@ class CaptureService : Service() {
                     reading.strength, reading.confluenceVotes, reading.confidence,
                     reading.detailLine(),
                     currentMovementDirection,
-                    // Só exibição na janelinha; NÃO vai pro bot.
-                    // 1.33: dez leituras resumidas numa linha curta,
-                    // também só exibição (não alimenta tendência,
-                    // movimento atual nem bot).
+                    // Resumo visual das leituras que também alimentam o preditor.
                     detailedSignals.description + "\n" +
                         priceLineDisplay.describe(now) + "\n" +
                         TenReadingsDisplay.describe(dedupedCandles))
