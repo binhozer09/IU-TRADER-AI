@@ -24,19 +24,22 @@ object NextMovePredictor {
     /** Análise mais sensível usada apenas para criar a hipótese silenciosa. */
     fun evaluateForCandidate(
         candles: List<Candle>, reading: Reading? = null,
-        detailed: DetailedTrendSignals? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, candidateMode = true)
+        detailed: DetailedTrendSignals? = null,
+        tenReadings: TenReadingSignals? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, tenReadings, candidateMode = true)
 
     /** Análise mais exigente usada novamente antes de liberar o sinal público. */
     fun evaluate(
         candles: List<Candle>, reading: Reading? = null,
-        detailed: DetailedTrendSignals? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, candidateMode = false)
+        detailed: DetailedTrendSignals? = null,
+        tenReadings: TenReadingSignals? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, tenReadings, candidateMode = false)
 
     private fun evaluateInternal(
         candles: List<Candle>,
         reading: Reading?,
         detailed: DetailedTrendSignals?,
+        tenReadings: TenReadingSignals?,
         candidateMode: Boolean
     ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
@@ -93,6 +96,7 @@ object NextMovePredictor {
         // Recebe a seção "Detalhe" que já aparece na tela: candles fechados
         // ponderados, candle em formação e direção de topos/fundos.
         val detailInput = detailed?.score?.coerceIn(-1.0, 1.0) ?: 0.0
+        val tenReadingsInput = tenReadings?.score?.coerceIn(-1.0, 1.0) ?: 0.0
         // A tendência orienta a previsão, mas não obriga repetir a direção:
         // reversões só vencem quando os dados recentes também as sustentam.
         val score = (
@@ -100,11 +104,12 @@ object NextMovePredictor {
             bodyPressure * 0.15 + structure * 0.12 + acceleration * 0.12 +
             breakout * 0.09 + formingPressure * 0.05 + indicator * 0.08 +
             expert * 0.10 + trendInput * 0.10 + detailInput * 0.08
-        ).coerceIn(-1.0, 1.0)
+        ) * 0.90 + tenReadingsInput * 0.10
+        val boundedScore = score.coerceIn(-1.0, 1.0)
 
         val factors = listOf(
             short, medium, long, bodyPressure, structure, acceleration,
-            breakout, indicator, expert, formingPressure, trendInput, detailInput
+            breakout, indicator, expert, formingPressure, trendInput, detailInput, tenReadingsInput
         )
         val voteCount = factors.size
         val upVotes = factors.count { it > 0.08 }
@@ -119,19 +124,22 @@ object NextMovePredictor {
         detailed?.let {
             reasons += "Detalhe recebido: fechados ${fmt(it.closedScore)}, candle em formação ${fmt(it.formingScore)}, topos/fundos ${fmt(it.structureScore)}"
         }
+        tenReadings?.let {
+            reasons += "Dez leituras: recente ${fmt(it.recent)}, formação ${fmt(it.forming)}, estrutura ${fmt(it.structure)}, corpo ${fmt(it.body)}, pavio ${fmt(it.wick)}, nível ${fmt(it.level)}, sequência ${fmt(it.streak)}, RSI ${fmt(it.rsiDivergence)}, faixa ${fmt(it.rangePosition)}, aceleração ${fmt(it.acceleration)}"
+        }
         reasons += "Concordância direcional: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
         val minVotes = if (candidateMode) 4 else 5
         val direction = when {
-            score >= (if (candidateMode) 0.16 else 0.22) &&
+            boundedScore >= (if (candidateMode) 0.16 else 0.22) &&
                 upVotes >= minVotes && upVotes > downVotes -> NextMove.SUBIR
-            score <= -(if (candidateMode) 0.16 else 0.22) &&
+            boundedScore <= -(if (candidateMode) 0.16 else 0.22) &&
                 downVotes >= minVotes && downVotes > upVotes -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes).toDouble() / voteCount
         val quality = when (direction) {
-            NextMove.AGUARDAR -> (35 + abs(score) * 22 + agreement * 8).toInt().coerceIn(35, 58)
+            NextMove.AGUARDAR -> (35 + abs(boundedScore) * 22 + agreement * 8).toInt().coerceIn(35, 58)
             else -> (52 + abs(score) * 22 + agreement * 10).toInt().coerceIn(52, 84)
         }
         val detail = when (direction) {
@@ -139,7 +147,7 @@ object NextMovePredictor {
             NextMove.DESCER -> "Os horizontes e a pressão vendedora estão alinhados, com confirmação além de um candle isolado. É uma estimativa, não garantia de queda."
             NextMove.AGUARDAR -> "Os sinais ainda não confirmam uma direção com concordância suficiente. Melhor aguardar."
         }
-        return NextMovePrediction(direction, quality, reasons.take(7), detail)
+        return NextMovePrediction(direction, quality, reasons.take(9), detail)
     }
 
     private fun normalizedMove(values: List<Double>, bars: Int, avgRange: Double): Double {
