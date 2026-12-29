@@ -170,7 +170,7 @@ class CaptureService : Service() {
             } catch (t: Throwable) {
                 LogStore.logError("sinal", "falha no relógio independente do ciclo", t)
             }
-            handler?.postDelayed(this, 100L)
+            mainHandler.postDelayed(this, 100L)
         }
     }
     // Rastreamento exclusivamente visual: direção/cor, corpo, pavios, largura e vizinhança do candle.
@@ -312,8 +312,8 @@ class CaptureService : Service() {
             mainHandler.postDelayed(watchdog, 2500)
             projectionAlive = true
             running = true
-            handler?.removeCallbacks(cycleTicker)
-            handler?.postDelayed(cycleTicker, 100L)
+            mainHandler.removeCallbacks(cycleTicker)
+            mainHandler.postDelayed(cycleTicker, 100L)
             LogStore.log("captura", "iniciada em ${w}x$h (paisagem=${w > h}) dpi=$densityDpi sdk=${Build.VERSION.SDK_INT}")
         } catch (t: Throwable) {
             LogStore.logError("captura", "falha ao iniciar captura", t)
@@ -738,6 +738,7 @@ class CaptureService : Service() {
         stopped = true; running = false
         LogStore.log("captura", "parando tudo ($reason); quadros recebidos=$frameCount")
         mainHandler.removeCallbacks(watchdog)
+        mainHandler.removeCallbacks(cycleTicker)
         pendingResize?.let { mainHandler.removeCallbacks(it) }
         try { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
             .unregisterDisplayListener(displayListener) } catch (_: Throwable) {}
