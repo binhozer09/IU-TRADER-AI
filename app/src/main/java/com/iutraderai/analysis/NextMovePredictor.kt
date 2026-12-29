@@ -110,6 +110,16 @@ object NextMovePredictor {
         }
         indicator = indicator.coerceIn(-1.0, 1.0)
         val expert = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
+        val expertFactorInput = reading?.let { r ->
+            var numerator = 0.0
+            var denominator = 0.0
+            for ((name, value) in r.expertFactors) {
+                val weight = r.expertWeights[name] ?: continue
+                numerator += value.coerceIn(-1.0, 1.0) * weight
+                denominator += weight
+            }
+            if (denominator > 0.0) (numerator / denominator).coerceIn(-1.0, 1.0) else expert
+        } ?: 0.0
         // O BOT recebe a tendência geral exibida pelo analisador.
         // O movimento instantâneo da linha de preço não participa da previsão.
         // A decisão é sobre o PRÓXIMO candle, combinando a tendência recebida
@@ -182,15 +192,15 @@ object NextMovePredictor {
             short * 0.15 + medium * 0.14 + long * 0.08 +
             bodyPressure * 0.12 + structure * 0.10 + acceleration * 0.10 +
             breakout * 0.07 + formingPressure * 0.04 + indicator * 0.12 +
-            expert * 0.08 + trendInput * 0.07 + detailInput * 0.06 +
+            expert * 0.06 + expertFactorInput * 0.06 + trendInput * 0.07 + detailInput * 0.06 +
             tenReadingsInput * 0.08 + levelTouchInput * 0.06 +
             extrasInput * 0.06 + confluenceInput * 0.04 +
             strengthInput * 0.025 + confidenceInput * 0.025 + regimeInput * 0.025
-        ) / 1.445
+        ) / 1.465
         val boundedScore = score.coerceIn(-1.0, 1.0)
         val factors = listOf(
             short, medium, long, bodyPressure, structure, acceleration,
-            breakout, indicator, expert, formingPressure, trendInput, detailInput,
+            breakout, indicator, expert, expertFactorInput, formingPressure, trendInput, detailInput,
             tenReadingsInput, levelTouchInput, extrasInput, confluenceInput,
             strengthInput, confidenceInput, regimeInput
         )
