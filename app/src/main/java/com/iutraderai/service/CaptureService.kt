@@ -395,8 +395,9 @@ class CaptureService : Service() {
         try {
             frameCount++
             val now = System.currentTimeMillis()
-            // Atualização mais rápida: processa até 10 quadros por segundo.
-            if (pendingCalibration == null && now - lastProcessedAt < 100) return
+            // Sem limite artificial de FPS: processa o quadro mais recente
+            // assim que chega. acquireLatestImage descarta quadros acumulados,
+            // mantendo a captura alinhada à taxa real da tela/dispositivo.
             val interval = if (lastFrameAt == 0L) 0 else now - lastFrameAt
             lastFrameAt = now; lastProcessedAt = now
 
@@ -600,7 +601,7 @@ class CaptureService : Service() {
             lastSummary = reading.summary
 
             LogStore.log("analise",
-                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms intervaloAlvo=200ms " +
+                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms semThrottle " +
                 "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
                 "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
                 "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} confiancaLeitura=${"%.2f".format(reading.confidence)} ${reading.expertLog} " +
