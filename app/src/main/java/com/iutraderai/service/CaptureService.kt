@@ -30,7 +30,6 @@ import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.NextMovePrediction
-import com.iutraderai.analysis.SpikeReversalEngine
 import com.iutraderai.analysis.LivePriceLineDetector
 import com.iutraderai.analysis.MovementTracker
 import com.iutraderai.analysis.CandleDirection
@@ -557,34 +556,32 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            // Estratégia exclusiva: queda brusca -> COMPRA; subida brusca -> VENDA.
-            // Primeiro usa o extremo dos candles; como reforço, usa o deslocamento
-            // acumulado da linha de preço em 450ms (não depende de indicadores antigos).
-            val candleDecision = if (!heldLastValid) SpikeReversalEngine.evaluate(det.candles)
-                else com.iutraderai.analysis.TradeSignalDecision(
-                    TradeSignal.AGUARDAR, "aguardando novo quadro válido"
-                )
+            // O cérebro de entrada usa SOMENTE a linha de preço ao vivo.
+            // Não espera candles nem consulta o motor de histórico.
+            // 14px em até 450ms: queda na tela (BAIXA) -> COMPRA/SUBIR;
+            // subida na tela (ALTA) -> VENDA/DESCER.
             val liveImpulseSignal = when (movementTracker.brusqueDirection) {
                 CandleDirection.BAIXA -> TradeSignal.COMPRA
                 CandleDirection.ALTA -> TradeSignal.VENDA
                 else -> TradeSignal.AGUARDAR
             }
-            val decision = when {
-                candleDecision.signal != TradeSignal.AGUARDAR -> candleDecision
-                !heldLastValid && movementTracker.isBrusque &&
-                    liveImpulseSignal != TradeSignal.AGUARDAR ->
-                    com.iutraderai.analysis.TradeSignalDecision(
-                        liveImpulseSignal,
-                        if (liveImpulseSignal == TradeSignal.COMPRA)
-                            "QUEDA BRUSCA AO VIVO: linha de preço caiu 24px ou mais em até 450ms; COMPRA para SUBIR."
-                        else
-                            "SUBIDA BRUSCA AO VIVO: linha de preço subiu 24px ou mais em até 450ms; VENDA para DESCER.",
-                        82
-                    )
-                else -> candleDecision
+            val decision = if (livePriceLine != null && movementTracker.isBrusque &&
+                liveImpulseSignal != TradeSignal.AGUARDAR) {
+                com.iutraderai.analysis.TradeSignalDecision(
+                    liveImpulseSignal,
+                    if (liveImpulseSignal == TradeSignal.COMPRA)
+                        "QUEDA BRUSCA AO VIVO: linha caiu pelo menos 14px em até 450ms; COMPRA para SUBIR."
+                    else
+                        "SUBIDA BRUSCA AO VIVO: linha subiu pelo menos 14px em até 450ms; VENDA para DESCER.",
+                    82
+                )
+            } else {
+                com.iutraderai.analysis.TradeSignalDecision(
+                    TradeSignal.AGUARDAR,
+                    "aguardando deslocamento brusco de 14px em até 450ms pela linha de preço",
+                    0
+                )
             }
-            // O motor novo é a única fonte da decisão de entrada.
-            // A leitura descritiva antiga acima não participa desta decisão.
             val candidateSignal = decision.signal
             signalReason = decision.reason
             if (candidateSignal == TradeSignal.AGUARDAR) {
