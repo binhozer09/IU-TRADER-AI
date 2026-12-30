@@ -15,30 +15,11 @@ object SpikeReversalEngine {
     private const val MIN_CANDLES = 12
     private const val BASELINE_COUNT = 10
     private const val MAX_IMPULSE_CANDLES = 3
-    private const val MIN_BODY_RATIO = 0.55
+    private const val MIN_BODY_RATIO = 0.65
+    // Critério inspirado no ATR: impulso precisa superar 2x a amplitude
+    // média recente. Não é um parâmetro oficial publicado pela IQ Option.
 
-    fun evaluate(
-        candles: List<Candle>,
-        liveDirection: CandleDirection? = null,
-        liveIsBrusque: Boolean = false
-    ): TradeSignalDecision {
-        // O movimento detectado pela linha de preço ao vivo tem prioridade.
-        // A queda brusca gera COMPRA; a subida brusca gera VENDA.
-        if (liveIsBrusque) {
-            when (liveDirection) {
-                CandleDirection.BAIXA -> return TradeSignalDecision(
-                    TradeSignal.COMPRA,
-                    "QUEDA BRUSCA detectada ao vivo: reversão para SUBIR",
-                    90
-                )
-                CandleDirection.ALTA -> return TradeSignalDecision(
-                    TradeSignal.VENDA,
-                    "SUBIDA BRUSCA detectada ao vivo: reversão para DESCER",
-                    90
-                )
-                else -> Unit
-            }
-        }
+    fun evaluate(candles: List<Candle>): TradeSignalDecision {
         fun wait(reason: String) = TradeSignalDecision(TradeSignal.AGUARDAR, reason, 0)
         if (candles.size < MIN_CANDLES) {
             return wait("aguardando pelo menos $MIN_CANDLES candles para medir um impulso brusco")
@@ -59,7 +40,7 @@ object SpikeReversalEngine {
             val totalRange = impulse.sumOf { max(it.high - it.low, 0.000001) }
             val totalBody = impulse.sumOf { it.close - it.open }
             val bodyRatio = abs(totalBody) / totalRange
-            val threshold = averageRange * (1.70 + 0.45 * (count - 1))
+            val threshold = averageRange * 2.0
             Triple(count, displacement, if (bodyRatio >= MIN_BODY_RATIO && abs(displacement) >= threshold) {
                 abs(displacement) / threshold
             } else 0.0)
@@ -74,13 +55,13 @@ object SpikeReversalEngine {
         return if (displacement < 0.0) {
             TradeSignalDecision(
                 TradeSignal.COMPRA,
-                "QUEDA BRUSCA detectada em $count candle(s): sinal de reversão para SUBIR",
+                "QUEDA BRUSCA: deslocamento >= 2x ATR médio em $count candle(s); reversão para SUBIR",
                 quality
             )
         } else {
             TradeSignalDecision(
                 TradeSignal.VENDA,
-                "ALTA BRUSCA detectada em $count candle(s): sinal de reversão para DESCER",
+                "SUBIDA BRUSCA: deslocamento >= 2x ATR médio em $count candle(s); reversão para DESCER",
                 quality
             )
         }
