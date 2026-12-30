@@ -63,7 +63,6 @@ class OverlayWindow(
     private val trendText = TextView(context)
     private val readingText = TextView(context)
     private val nextMoveText = TextView(context)
-    private val detailText = TextView(context)
     private val accuracyText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
@@ -187,12 +186,6 @@ class OverlayWindow(
         // detalhes técnicos e botão de calibragem.
         bodyViews.add(row("↗", trendText))
         bodyViews.add(row("◎", readingText))
-        detailText.apply {
-            text = "Detalhe: aguardando"; textSize = 13f
-            setTextColor(0xFFB0BEC5.toInt())
-            setPadding(dp(34), dp(2), 0, dp(6))
-        }
-        bodyViews.add(detailText)
         bodyViews.add(nextMoveText)
         accuracyText.apply {
             text = "BOT  •  Acertos: 0   Erros: 0"
@@ -700,11 +693,6 @@ class OverlayWindow(
         }
         readingText.text = "Movimento atual: $movementLabel"
         readingText.setTextColor(movementColor)
-        // Linha de detalhe só pra exibição; não alimenta o bot.
-        if (detailDisplay.isNotEmpty() && detailText.text.toString() != detailDisplay) {
-            detailText.text = detailDisplay
-        }
-
     }
 
     /** Mostra somente um sinal já validado; ele nunca fica disponível indefinidamente. */
