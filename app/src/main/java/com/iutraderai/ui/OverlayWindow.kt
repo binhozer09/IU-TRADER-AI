@@ -718,20 +718,25 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
     // vender (vermelho); quando o bot compra de verdade, caixa toda
     // verde "BOT COMPROU PARA SUBIR"; quando vende, toda vermelha
     // "BOT VENDEU PARA DESCER". So exibicao do que o bot ja decidiu.
+    private fun boxBg(fill: Int, stroke: Int, radius: Int = 18) =
+        GradientDrawable().apply {
+            setColor(fill); cornerRadius = dp(radius).toFloat(); setStroke(dp(2), stroke)
+        }
+
     private fun simpleBox(message: String): String {
         val v = message.uppercase()
         val comprou = v.contains("BOT MARCOU COMPRA") || v.contains("COMPROU") || v.contains("COMPRA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("SUBIR")
         val vendeu = v.contains("BOT MARCOU VENDA") || v.contains("VENDEU") || v.contains("VENDA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("DESCER")
         return when {
-            comprou -> { nextMoveText.background = bg(0xFF16A34A.toInt(), 0xFF4ADE80.toInt(), 18); "BOT COMPROU PARA SUBIR" }
-            vendeu -> { nextMoveText.background = bg(0xFFDC2626.toInt(), 0xFFF87171.toInt(), 18); "BOT VENDEU PARA DESCER" }
+            comprou -> { nextMoveText.background = boxBg(0xFF16A34A.toInt(), 0xFF4ADE80.toInt(), 18); "BOT COMPROU PARA SUBIR" }
+            vendeu -> { nextMoveText.background = boxBg(0xFFDC2626.toInt(), 0xFFF87171.toInt(), 18); "BOT VENDEU PARA DESCER" }
             v.contains("COMPRA") || v.contains("COMPRAR") || v.contains("SUBIR") || v.contains("SUBIDA") -> {
-                nextMoveText.background = bg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18); "POSSÍVEL ENTRADA: COMPRAR"
+                nextMoveText.background = boxBg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18); "POSSÍVEL ENTRADA: COMPRAR"
             }
             v.contains("VENDA") || v.contains("VENDER") || v.contains("DESCER") || v.contains("DESCIDA") -> {
-                nextMoveText.background = bg(0xF03D0303.toInt(), 0xFFEF4444.toInt(), 18); "POSSÍVEL ENTRADA: VENDER"
+                nextMoveText.background = boxBg(0xF03D0303.toInt(), 0xFFEF4444.toInt(), 18); "POSSÍVEL ENTRADA: VENDER"
             }
-            else -> { nextMoveText.background = bg(0xF01E0B45.toInt(), 0xFF7C3AED.toInt(), 18); message }
+            else -> { nextMoveText.background = boxBg(0xF01E0B45.toInt(), 0xFF7C3AED.toInt(), 18); message }
         }
     }
 
@@ -866,9 +871,9 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
         }
         cycleMessageUntil = 0L
         nextMoveText.background = when (prediction.direction) {
-            com.iutraderai.analysis.NextMove.SUBIR -> bg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18)
-            com.iutraderai.analysis.NextMove.DESCER -> bg(0xF03D0303.toInt(), 0xFFEF4444.toInt(), 18)
-            com.iutraderai.analysis.NextMove.AGUARDAR -> bg(0xF01E0B45.toInt(), 0xFF7C3AED.toInt(), 18)
+            com.iutraderai.analysis.NextMove.SUBIR -> boxBg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18)
+            com.iutraderai.analysis.NextMove.DESCER -> boxBg(0xF03D0303.toInt(), 0xFFEF4444.toInt(), 18)
+            com.iutraderai.analysis.NextMove.AGUARDAR -> boxBg(0xF01E0B45.toInt(), 0xFF7C3AED.toInt(), 18)
         }
         nextMoveText.text = label
         nextMoveText.setTextColor(color)
