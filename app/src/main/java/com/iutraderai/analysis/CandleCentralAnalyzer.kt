@@ -103,16 +103,19 @@ object CandleCentralAnalyzer {
         val active = groups.filter { abs(it) >= 0.12 }
         val positive = active.count { it > 0.0 }
         val negative = active.count { it < 0.0 }
+        // Um grupo isolado contra a direção não deve bloquear toda decisão.
+        // O conflito só é considerado forte quando os lados têm peso semelhante
+        // e a pontuação consolidada ainda não mostra vantagem suficiente.
         val conflict = positive > 0 && negative > 0 &&
-            minOf(positive, negative) >= 1 && abs(score) < 0.42
+            minOf(positive, negative) >= 1 && abs(score) < 0.34
         val agreement = if (active.isEmpty()) 0.0 else
             maxOf(positive, negative).toDouble() / active.size
         val confidence = (abs(score) * 0.55 + agreement * 0.45).coerceIn(0.0, 1.0)
 
         val direction = when {
             conflict -> NextMove.AGUARDAR
-            score >= 0.16 && positive >= 3 && agreement >= 0.70 -> NextMove.SUBIR
-            score <= -0.16 && negative >= 3 && agreement >= 0.70 -> NextMove.DESCER
+            score >= 0.13 && positive >= 2 && agreement >= 0.60 -> NextMove.SUBIR
+            score <= -0.13 && negative >= 2 && agreement >= 0.60 -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val strength = (abs(score) * 65.0 + agreement * 35.0)
