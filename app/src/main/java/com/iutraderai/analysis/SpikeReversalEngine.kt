@@ -17,7 +17,28 @@ object SpikeReversalEngine {
     private const val MAX_IMPULSE_CANDLES = 3
     private const val MIN_BODY_RATIO = 0.55
 
-    fun evaluate(candles: List<Candle>): TradeSignalDecision {
+    fun evaluate(
+        candles: List<Candle>,
+        liveDirection: CandleDirection? = null,
+        liveIsBrusque: Boolean = false
+    ): TradeSignalDecision {
+        // O movimento detectado pela linha de preço ao vivo tem prioridade.
+        // A queda brusca gera COMPRA; a subida brusca gera VENDA.
+        if (liveIsBrusque) {
+            when (liveDirection) {
+                CandleDirection.BAIXA -> return TradeSignalDecision(
+                    TradeSignal.COMPRA,
+                    "QUEDA BRUSCA detectada ao vivo: reversão para SUBIR",
+                    90
+                )
+                CandleDirection.ALTA -> return TradeSignalDecision(
+                    TradeSignal.VENDA,
+                    "SUBIDA BRUSCA detectada ao vivo: reversão para DESCER",
+                    90
+                )
+                else -> Unit
+            }
+        }
         fun wait(reason: String) = TradeSignalDecision(TradeSignal.AGUARDAR, reason, 0)
         if (candles.size < MIN_CANDLES) {
             return wait("aguardando pelo menos $MIN_CANDLES candles para medir um impulso brusco")
