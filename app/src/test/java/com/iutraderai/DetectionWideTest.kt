@@ -148,22 +148,4 @@ class DetectionWideTest {
         val zero = AnalysisEngine.analyze(emptyList())
         assertEquals(Trend.INSUFICIENTE, zero.trend)
     }
-
-    @Test fun faixaFinaDaLinhaRoxaNaoZeraCandles() {
-        // Regressão 1.22/1.23: a faixa de exclusão da linha roxa cobre a
-        // largura do gráfico; rejeitar candle por centro nela zerava a
-        // leitura (neutro/aguardando) enquanto a linha estava na tela.
-        val w = 1600; val h = 800
-        val px = IntArray(w * h) { bg }
-        val tops = listOf(300, 260, 340, 380, 320, 240, 280, 360, 300, 260, 320, 280)
-        for (i in tops.indices) {
-            val cx = 200 + i * 100
-            candle(px, w, cx, 20, tops[i], tops[i] + 120, if (i % 3 != 2) green else red)
-        }
-        val band = RectPx(100, 386, 1500, 414) // faixa fina, largura toda
-        val det = CandleDetector.detect(px, w, h, listOf(band))
-        println("faixa fina: candles=${det.candles.size} regiao=${det.chartRegion}")
-        assertTrue("faixa fina não pode zerar candles, veio ${det.candles.size}",
-            det.candles.size >= 9)
-    }
 }

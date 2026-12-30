@@ -86,10 +86,7 @@ data class Reading(
     /** 1.7: candles duplicados/fantasma descartados neste quadro. */
     val duplicatesRemoved: Int = 0,
     /** 1.7: extras descritivos (pavio, corpo, RSI, faixa, sequência). */
-    val extras: DescriptiveExtras? = null,
-    /** Fatores individuais do Expert para interpretação direta pelo preditor. */
-    val expertFactors: Map<String, Double> = emptyMap(),
-    val expertWeights: Map<String, Double> = emptyMap()
+    val extras: DescriptiveExtras? = null
 ) {
     /** Linha de detalhe existente: em formação + toques nos níveis. */
     fun detailLine(): String {

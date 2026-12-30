@@ -32,26 +32,6 @@ object CandleDetector {
     private const val COLOR_MARGIN = 28
     private const val MIN_COLUMN_PIXELS = 3
 
-    // Mapa de cor reutilizado: cada pixel é classificado UMA vez por
-    // quadro (0=nada, 1=verde, 2=vermelho) e reaproveitado na
-    // calibragem/extração, em vez de reclassificar a cada passada.
-    private var classMap = ByteArray(0)
-
-    /** Intervalos de x excluídos numa linha (pré-computados, sem
-     *  testar cada retângulo em cada pixel). */
-    internal fun rowIntervals(exclude: List<RectPx>, y: Int, width: Int): List<IntRange> {
-        if (exclude.isEmpty()) return emptyList()
-        val out = ArrayList<IntRange>(exclude.size)
-        for (r in exclude) {
-            if (y >= r.top && y < r.bottom) {
-                val l = r.left.coerceIn(0, width)
-                val rr = r.right.coerceIn(0, width)
-                if (rr > l) out.add(l until rr)
-            }
-        }
-        return out
-    }
-
     fun isGreen(argb: Int): Boolean {
         val r = (argb shr 16) and 0xFF
         val g = (argb shr 8) and 0xFF
@@ -81,23 +61,16 @@ object CandleDetector {
         val redRow = IntArray(height)
         val colTop = IntArray(width) { Int.MAX_VALUE }
         val colBottom = IntArray(width) { -1 }
-        if (classMap.size < width * height) classMap = ByteArray(width * height)
-        val cls = classMap
         var analyzed = 0L
         for (y in 0 until height) {
             val rowOff = y * width
-            val intervals = rowIntervals(exclude, y, width)
-            var iv = 0
             for (x in 0 until width) {
-                while (iv < intervals.size && x >= intervals[iv].last + 1) iv++
-                if (iv < intervals.size && x >= intervals[iv].first) {
-                    cls[rowOff + x] = 0; continue
-                }
+                if (exclude.any { it.contains(x, y) }) continue
                 analyzed++
                 val p = pixels[rowOff + x]
-                if (isGreen(p)) { cls[rowOff + x] = 1; greenCol[x]++; greenRow[y]++ }
-                else if (isRed(p)) { cls[rowOff + x] = 2; redCol[x]++; redRow[y]++ }
-                else { cls[rowOff + x] = 0; continue }
+                if (isGreen(p)) { greenCol[x]++; greenRow[y]++ }
+                else if (isRed(p)) { redCol[x]++; redRow[y]++ }
+                else continue
                 if (y < colTop[x]) colTop[x] = y
                 if (y > colBottom[x]) colBottom[x] = y
             }
@@ -113,19 +86,19 @@ object CandleDetector {
         val masked = uiMask(totalCol, width, height, colTop, colBottom)
         val maskedCount = masked.count { it }
 
-        val (region, rowMasked) = calibrate(cls, totalCol, masked, width, height, exclude)
+        val (region, rowMasked) = calibrate(pixels, totalCol, masked, width, height, exclude)
             ?: return DetectionResult(emptyList(), null, coloredColumns, analyzed, 0,
                 listOf("calibragem automática não encontrou região de gráfico",
                     "colunas de UI mascaradas=$maskedCount"))
 
-        val first = extract(cls, width, region, masked, rowMasked, exclude, relaxed = false)
+        val first = extract(pixels, width, region, masked, rowMasked, exclude, relaxed = false)
         if (first.candles.size >= 3) {
             return DetectionResult(first.candles, region, coloredColumns, analyzed,
                 first.rejected, first.reasons + "colunas de UI mascaradas=$maskedCount")
         }
         // Poucos/nenhum candle: segunda passada relaxada (vale mais baixo,
         // total/altura mínimos menores) antes de mostrar leitura vazia.
-        val second = extract(cls, width, region, masked, rowMasked, exclude, relaxed = true)
+        val second = extract(pixels, width, region, masked, rowMasked, exclude, relaxed = true)
         val best = if (second.candles.size > first.candles.size) second else first
         return DetectionResult(best.candles, region, coloredColumns, analyzed,
             best.rejected,
@@ -136,7 +109,7 @@ object CandleDetector {
 
     private class Extracted(val candles: List<Candle>, val rejected: Int, val reasons: List<String>)
 
-    private fun extract(cls: ByteArray, width: Int, region: RectPx,
+    private fun extract(pixels: IntArray, width: Int, region: RectPx,
                         masked: BooleanArray, rowMasked: BooleanArray, exclude: List<RectPx>,
                         relaxed: Boolean): Extracted {
         // Densidade por coluna restrita à região calibrada.
@@ -145,8 +118,9 @@ object CandleDetector {
             if (masked[x]) continue
             var c = 0
             for (y in region.top until region.bottom) {
-                if (rowMasked[y]) continue
-                if (cls[y * width + x].toInt() != 0) c++
+                if (rowMasked[y] || exclude.any { it.contains(x, y) }) continue
+                val p = pixels[y * width + x]
+                if (isGreen(p) || isRed(p)) c++
             }
             density[x] = c
         }
@@ -166,7 +140,7 @@ object CandleDetector {
         var rejected = 0
         val reasons = mutableListOf<String>()
         for ((gl, gr) in groups) {
-            val candle = buildCandle(cls, width, region, gl, gr, masked, rowMasked, exclude, relaxed)
+            val candle = buildCandle(pixels, width, region, gl, gr, masked, rowMasked, exclude, relaxed)
             if (candle == null) {
                 rejected++
                 reasons += "grupo x=$gl..$gr rejeitado (largura/altura/cor incompatível)"
@@ -267,7 +241,7 @@ object CandleDetector {
      * duas metades visíveis contam), depois acha a faixa vertical dos
      * candles dentro dela, cortando abas/botões de topo e base.
      */
-    private fun calibrate(cls: ByteArray, totalCol: IntArray, masked: BooleanArray,
+    private fun calibrate(pixels: IntArray, totalCol: IntArray, masked: BooleanArray,
                           width: Int, height: Int,
                           exclude: List<RectPx>): Pair<RectPx, BooleanArray>? {
         val bands = candidateBands(totalCol, masked, width, height)
@@ -292,8 +266,9 @@ object CandleDetector {
             var c = 0
             val rowOff = y * width
             for (x in left until right) {
-                if (masked[x]) continue
-                if (cls[rowOff + x].toInt() != 0) c++
+                if (masked[x] || exclude.any { it.contains(x, y) }) continue
+                val p = pixels[rowOff + x]
+                if (isGreen(p) || isRed(p)) c++
             }
             rowCount[y] = c
         }
@@ -427,19 +402,14 @@ object CandleDetector {
         return splitWide(density, l, cut, maxWidth) + splitWide(density, cut + 1, r, maxWidth)
     }
 
-    private fun buildCandle(cls: ByteArray, width: Int, region: RectPx,
+    private fun buildCandle(pixels: IntArray, width: Int, region: RectPx,
                             gl: Int, gr: Int, masked: BooleanArray,
                             rowMasked: BooleanArray,
                             exclude: List<RectPx>, relaxed: Boolean): Candle? {
         val gw = gr - gl
-        // Grupo com centro atrás da JANELA flutuante é resto de borda/
-        // texto da própria janela ou candle coberto: não conta. Só
-        // retângulo ALTO (janela) rejeita: a faixa fina da linha roxa
-        // cobre a largura toda do gráfico, e rejeitar por ela zerava
-        // TODOS os candles enquanto a linha estava na tela — a leitura
-        // caía pra neutro/aguardando e o ciclo parava (bug 1.22/1.23).
-        // A faixa fina já é ignorada pixel a pixel na classificação.
-        if (exclude.any { it.height > 48 && (gl + gr) / 2 in it.left until it.right }) return null
+        // Grupo com centro atrás da janela flutuante é resto de borda/
+        // texto da própria janela ou candle coberto: não conta.
+        if (exclude.any { (gl + gr) / 2 in it.left until it.right }) return null
         // Candle largo de timeframe curto / região visível estreita (janela
         // cobrindo metade): o teto antigo (largura da região/4) rejeitava.
         if (gw < 2 || gw > max(120, region.width / 2)) return null
@@ -449,9 +419,9 @@ object CandleDetector {
         for (x in gl until gr) {
             if (masked[x]) continue
             for (y in region.top until region.bottom) {
-                if (rowMasked[y]) continue
-                val k = cls[y * width + x].toInt()
-                val g = k == 1; val r = k == 2
+                if (rowMasked[y] || exclude.any { it.contains(x, y) }) continue
+                val p = pixels[y * width + x]
+                val g = isGreen(p); val r = if (!g) isRed(p) else false
                 if (g || r) {
                     if (g) green++ else red++
                     rowFill[y - region.top]++
@@ -490,20 +460,8 @@ object CandleDetector {
             else -> CandleDirection.NEUTRO
         }
         fun norm(y: Int) = (region.bottom - 1 - y).toDouble() / max(1, region.height - 1)
-        // Candle neutro/doji não deve ser forçado artificialmente para baixa.
-        // Mantém abertura e fechamento no centro do corpo quando as cores
-        // não permitem determinar uma direção confiável.
-        val bodyMid = (bodyTop + bodyBottom) / 2
-        val openY = when (dir) {
-            CandleDirection.ALTA -> bodyBottom
-            CandleDirection.BAIXA -> bodyTop
-            CandleDirection.NEUTRO -> bodyMid
-        }
-        val closeY = when (dir) {
-            CandleDirection.ALTA -> bodyTop
-            CandleDirection.BAIXA -> bodyBottom
-            CandleDirection.NEUTRO -> bodyMid
-        }
+        val openY = if (dir == CandleDirection.ALTA) bodyBottom else bodyTop
+        val closeY = if (dir == CandleDirection.ALTA) bodyTop else bodyBottom
         return Candle(
             centerX = (gl + gr) / 2, widthPx = gw, direction = dir,
             open = norm(openY), high = norm(wickTop), low = norm(wickBottom),

@@ -74,8 +74,7 @@ object AnalysisEngine {
                 "${votes.describe()}; confiança baixa; indicadores aguardam pelo menos $MIN_CANDLES_FULL candles válidos.$detailSuffix",
                 strength, votes, score, confidence, expert.regime,
                 expert.logLine() + " " + smart.logLine() + " " + refineLog,
-                forming, levelTouches, duplicatesRemoved, extras,
-                expertFactors = expert.factors, expertWeights = expert.weights)
+                forming, levelTouches, duplicatesRemoved, extras)
         }
         val macd = Indicators.macd(closes)
         val ind = IndicatorSet(
@@ -104,8 +103,7 @@ object AnalysisEngine {
         }
         return Reading(nowMs, candles.size, trend, provisional, ind, summary, strength, votes, score, confidence, expert.regime,
             expert.logLine() + " " + smart.logLine() + " " + refineLog,
-            forming, levelTouches, duplicatesRemoved, extras,
-            expertFactors = expert.factors, expertWeights = expert.weights)
+            forming, levelTouches, duplicatesRemoved, extras)
     }
 
     fun trendOf(candles: List<Candle>): Trend {

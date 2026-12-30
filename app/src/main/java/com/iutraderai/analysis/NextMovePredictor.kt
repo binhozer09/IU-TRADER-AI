@@ -14,32 +14,24 @@ data class NextMovePrediction(
 )
 
 /**
- * Estima o próximo candle usando a tendência geral recebida do analisador
- * e a estrutura dos candles visíveis. A linha de preço ao vivo é visual e
- * não é entrada do preditor. Reversões exigem confirmação estrutural.
+ * Estimativa direcional baseada nos candles visíveis.
+ * O candle em formação nunca decide sozinho; RSI extremo não é gatilho
+ * de reversão; movimentos contra a tendência exigem confirmação estrutural.
  */
 object NextMovePredictor {
     private const val MIN_CLOSED_CANDLES = 8
 
     /** Análise mais sensível usada apenas para criar a hipótese silenciosa. */
-    fun evaluateForCandidate(
-        candles: List<Candle>, reading: Reading? = null,
-        detailed: DetailedTrendSignals? = null,
-        tenReadings: TenReadingSignals? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, tenReadings, candidateMode = true)
+    fun evaluateForCandidate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
+        evaluateInternal(candles, reading, candidateMode = true)
 
     /** Análise mais exigente usada novamente antes de liberar o sinal público. */
-    fun evaluate(
-        candles: List<Candle>, reading: Reading? = null,
-        detailed: DetailedTrendSignals? = null,
-        tenReadings: TenReadingSignals? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, detailed, tenReadings, candidateMode = false)
+    fun evaluate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
+        evaluateInternal(candles, reading, candidateMode = false)
 
     private fun evaluateInternal(
         candles: List<Candle>,
         reading: Reading?,
-        detailed: DetailedTrendSignals?,
-        tenReadings: TenReadingSignals?,
         candidateMode: Boolean
     ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
@@ -81,203 +73,51 @@ object NextMovePredictor {
                 indicator += (hist / (avgRange * 1.5)).coerceIn(-1.0, 1.0) * 0.35
             }
         }
-        // Inclui SMA, linha MACD, rompimento, Fibonacci e consolidação.
-        if (indicators != null) {
-            val sf = indicators.smaFast; val ss = indicators.smaSlow
-            if (sf != null && ss != null)
-                indicator += ((sf - ss) / (avgRange * 2.5)).coerceIn(-1.0, 1.0) * 0.18
-            indicators.macd?.let { m -> indicators.macdSignal?.let { sig ->
-                indicator += ((m - sig) / (avgRange * 1.5)).coerceIn(-1.0, 1.0) * 0.10
-            } }
-            indicators.breakout?.let { b ->
-                if (b.contains("para cima")) indicator += 0.22
-                if (b.contains("para baixo")) indicator -= 0.22
-            }
-            if (indicators.fibLevels.isNotEmpty()) {
-                val last = valid.last()
-                val nearest = indicators.fibLevels.minByOrNull { abs(it - last.close) }
-                if (nearest != null && abs(nearest - last.close) <= avgRange * 0.18) {
-                    val upper = last.high - maxOf(last.open, last.close)
-                    val lower = minOf(last.open, last.close) - last.low
-                    if (lower > upper * 1.35) indicator += 0.08
-                    if (upper > lower * 1.35) indicator -= 0.08
-                }
-            }
-            if (indicators.consolidation) indicator *= 0.72
-            val confluenceText = indicators.confluence.joinToString(" ").lowercase()
-            if (confluenceText.contains("acima") || confluenceText.contains("positivo")) indicator += 0.06
-            if (confluenceText.contains("abaixo") || confluenceText.contains("negativo")) indicator -= 0.06
-        }
         indicator = indicator.coerceIn(-1.0, 1.0)
         val expert = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
-        val expertFactorInput = reading?.let { r ->
-            var numerator = 0.0
-            var denominator = 0.0
-            for ((name, value) in r.expertFactors) {
-                val weight = r.expertWeights[name] ?: continue
-                numerator += value.coerceIn(-1.0, 1.0) * weight
-                denominator += weight
-            }
-            if (denominator > 0.0) (numerator / denominator).coerceIn(-1.0, 1.0) else expert
-        } ?: 0.0
-        // O BOT recebe a tendência geral exibida pelo analisador.
-        // O movimento instantâneo da linha de preço não participa da previsão.
-        // A decisão é sobre o PRÓXIMO candle, combinando a tendência recebida
-        // com a estrutura e o histórico recente dos candles detectados.
         val trend = reading?.trend ?: inferTrend(short, medium, long, structure)
-        val trendInput = when (trend) {
-            Trend.ALTA -> 0.75
-            Trend.BAIXA -> -0.75
-            else -> 0.0
-        }
-        // Recebe a seção "Detalhe" que já aparece na tela: candles fechados
-        // ponderados, candle em formação e direção de topos/fundos.
-        val detailInput = detailed?.score?.coerceIn(-1.0, 1.0) ?: 0.0
-        val tenReadingsInput = tenReadings?.score?.coerceIn(-1.0, 1.0) ?: 0.0
-        // Dados adicionais exibidos na janela: níveis, extras, confluência,
-        // força, regime e confiança agora entram no cálculo e na votação.
-        val levelTouches = reading?.levelTouches
-        var levelTouchInput = 0.0
-        if (levelTouches != null) {
-            if (levelTouches.nearSupport) levelTouchInput += 0.18
-            if (levelTouches.nearResistance) levelTouchInput -= 0.18
-            levelTouchInput += (levelTouches.supportRejections * 0.07).coerceAtMost(0.21)
-            levelTouchInput -= (levelTouches.resistanceRejections * 0.07).coerceAtMost(0.21)
-            if (levelTouches.supportWeakening) levelTouchInput -= 0.08
-            if (levelTouches.resistanceWeakening) levelTouchInput += 0.08
-        }
-        levelTouchInput = levelTouchInput.coerceIn(-1.0, 1.0)
-        val extras = reading?.extras
-        var extrasInput = 0.0
-        if (extras != null) {
-            extrasInput += when {
-                extras.rsiDivergence?.contains("topo", ignoreCase = true) == true -> -0.28
-                extras.rsiDivergence?.contains("fundo", ignoreCase = true) == true -> 0.28
-                else -> 0.0
-            }
-            extrasInput += when (extras.streakDirection) {
-                CandleDirection.ALTA -> (extras.streak / 7.0).coerceAtMost(0.12)
-                CandleDirection.BAIXA -> -(extras.streak / 7.0).coerceAtMost(0.12)
-                else -> 0.0
-            }
-            if (extras.bodiesGrowing == true) extrasInput += bodyPressure * 0.10
-            if (extras.bodiesGrowing == false) extrasInput -= bodyPressure * 0.06
-            if (extras.wickRejections >= 2) extrasInput += tenReadings?.wick ?: 0.0
-            extras.rangePositionPct?.let { pct ->
-                if (pct >= 90) extrasInput -= 0.08
-                if (pct <= 10) extrasInput += 0.08
-            }
-        }
-        extrasInput = extrasInput.coerceIn(-1.0, 1.0)
-        val confluenceVotes = reading?.confluenceVotes
-        val confluenceInput = confluenceVotes?.let { votes ->
-            val total = votes.total.coerceAtLeast(1)
-            ((votes.alta - votes.baixa).toDouble() / total).coerceIn(-1.0, 1.0)
-        } ?: 0.0
-        val strengthInput = when (reading?.strength) {
-            TrendStrength.FORTE -> expert
-            TrendStrength.MODERADA -> expert * 0.65
-            TrendStrength.FRACA -> expert * 0.30
-            else -> 0.0
-        }
-        val confidenceInput = if (reading != null) expert * reading.confidence.coerceIn(0.0, 1.0) else 0.0
-        val regimeInput = when (reading?.regime) {
-            MarketRegime.TENDENCIA_FORTE -> expert * 0.20
-            MarketRegime.TENDENCIA -> expert * 0.12
-            MarketRegime.CALMO -> expert * 0.04
-            MarketRegime.VOLATIL -> expert * 0.02
-            MarketRegime.LATERAL, null -> 0.0
-        }
-        // Cérebro organizado em quatro grupos independentes.
-        // Cada grupo consolida sinais correlacionados antes de entrar na decisão,
-        // evitando que RSI/EMA/MACD ou leituras derivadas dos mesmos candles
-        // sejam contados como várias confirmações independentes.
-        fun groupAverage(values: List<Double>): Double =
-            if (values.isEmpty()) 0.0 else values.map { it.coerceIn(-1.0, 1.0) }.average().coerceIn(-1.0, 1.0)
 
-        // Tendência: combina os horizontes observados com a tendência geral
-        // e o resultado do Expert. A média limita a influência de sinais correlacionados.
-        val trendGroup = groupAverage(listOf(
-            short, medium, long, trendInput, expert, expertFactorInput
-        ))
-        // Estrutura: incorpora o resumo completo de Detalhe e das Dez Leituras,
-        // sem deixar de considerar topos/fundos e reações aos níveis.
-        val structureGroup = groupAverage(listOf(
-            structure, detailInput, tenReadingsInput, levelTouchInput
-        ))
-        // Momentum: inclui explicitamente a formação atual e as leituras
-        // numéricas de momentum; a linha de preço instantânea continua fora do cérebro.
-        val momentumGroup = groupAverage(listOf(
-            bodyPressure, acceleration, formingPressure,
-            detailed?.formingScore ?: 0.0,
-            indicator, tenReadings?.recent ?: 0.0,
-            tenReadings?.forming ?: 0.0, tenReadings?.body ?: 0.0,
-            tenReadings?.acceleration ?: 0.0
-        ))
-        // Confirmação: agrega rompimento, confluência, rejeições/divergências
-        // e qualidade do regime. Fatores derivados do Expert viram um só voto.
-        val expertQualityConfirmation = groupAverage(listOf(
-            strengthInput, confidenceInput, regimeInput
-        ))
-        val confirmationGroup = groupAverage(listOf(
-            breakout, confluenceInput, extrasInput,
-            tenReadings?.wick ?: 0.0,
-            tenReadings?.rsiDivergence ?: 0.0,
-            tenReadings?.streak ?: 0.0,
-            tenReadings?.rangePosition ?: 0.0,
-            expertQualityConfirmation
-        ))
+        var score = (
+            short * 0.18 + medium * 0.17 + long * 0.13 +
+            bodyPressure * 0.14 + structure * 0.13 + acceleration * 0.08 +
+            breakout * 0.07 + formingPressure * 0.03 + indicator * 0.04 +
+            expert * 0.03
+        ).coerceIn(-1.0, 1.0)
 
-        // Os quatro grupos têm peso fixo e somam 1.0. A direção geral recebida
-        // participa como contexto, mas não bloqueia uma reversão confirmada.
-        val score = (
-            trendGroup * 0.30 +
-            structureGroup * 0.25 +
-            momentumGroup * 0.25 +
-            confirmationGroup * 0.20
-        )
-        val boundedScore = score.coerceIn(-1.0, 1.0)
-        val factors = listOf(trendGroup, structureGroup, momentumGroup, confirmationGroup)
-        val voteCount = factors.size
-        val upVotes = factors.count { it > 0.08 }
-        val downVotes = factors.count { it < -0.08 }
+        val strongUp = trend == Trend.ALTA && medium > 0.08 && long > 0.10 && structure > -0.10
+        val strongDown = trend == Trend.BAIXA && medium < -0.08 && long < -0.10 && structure < 0.10
+        // Contra-tendência só é aceita quando há quebra + perda de força
+        // em vários horizontes, não por um pavio ou candle isolado.
+        val confirmedBearBreak = short < -0.28 && medium < -0.12 &&
+            acceleration < -0.12 && breakout < -0.20 && structure < -0.12
+        val confirmedBullBreak = short > 0.28 && medium > 0.12 &&
+            acceleration > 0.12 && breakout > 0.20 && structure > 0.12
+        if (strongUp && !confirmedBearBreak) score = max(score, 0.18)
+        if (strongDown && !confirmedBullBreak) score = minOf(score, -0.18)
+
+        val factors = listOf(short, medium, long, bodyPressure, structure, acceleration, breakout)
+        val upVotes = factors.count { it > 0.10 }
+        val downVotes = factors.count { it < -0.10 }
         val reasons = mutableListOf<String>()
-        reasons += "Grupos do cérebro: tendência ${fmt(trendGroup)}, estrutura ${fmt(structureGroup)}, momentum ${fmt(momentumGroup)}, confirmação ${fmt(confirmationGroup)}"
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
         if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
-        reasons += "Tendência geral recebida: ${trend.name} (contexto, não bloqueia reversão)"
-        detailed?.let {
-            reasons += "Detalhe recebido: fechados ${fmt(it.closedScore)}, candle em formação ${fmt(it.formingScore)}, topos/fundos ${fmt(it.structureScore)}"
-        }
-        tenReadings?.let {
-            reasons += "Dez leituras: recente ${fmt(it.recent)}, formação ${fmt(it.forming)}, estrutura ${fmt(it.structure)}, corpo ${fmt(it.body)}, pavio ${fmt(it.wick)}, nível ${fmt(it.level)}, sequência ${fmt(it.streak)}, RSI ${fmt(it.rsiDivergence)}, faixa ${fmt(it.rangePosition)}, aceleração ${fmt(it.acceleration)}"
-        }
-        levelTouches?.let { reasons += "Níveis: suporte ${it.supportTouches} toques/${it.supportRejections} rejeições; resistência ${it.resistanceTouches}/${it.resistanceRejections}; perto suporte=${it.nearSupport}, resistência=${it.nearResistance}" }
-        extras?.let { reasons += "Extras: pavios=${it.wickRejections}, corposCrescendo=${it.bodiesGrowing}, divergênciaRSI=${it.rsiDivergence}, faixa=${it.rangePositionPct}, sequência=${it.streak}/${it.streakDirection}" }
-        indicators?.let { reasons += "Indicadores: SMA ${it.smaFast}/${it.smaSlow}; MACD ${it.macd}/${it.macdSignal}; Fibonacci ${it.fibLevels.size}; rompimento=${it.breakout}; consolidação=${it.consolidation}; confluências=${it.confluence.size}" }
-        reasons += "Força=${reading?.strength}; regime=${reading?.regime}; confiança=${reading?.confidence}; confluência=${confluenceVotes?.describe()}"
-        reasons += "Concordância por grupos independentes: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
+        reasons += "Tendência de contexto: ${trend.name}"
 
-        // Não exigir três grupos em todas as situações: isso travava entradas
-        // quando dois grupos fortes concordavam e os outros estavam neutros.
-        // Ainda exige pontuação mínima, maioria direcional e ausência de veto forte.
-        val minVotes = 2
-        val threshold = if (candidateMode) 0.17 else 0.23
-        val strongOppositionUp = factors.any { it <= -0.62 }
-        val strongOppositionDown = factors.any { it >= 0.62 }
+        val conflictsWithUp = trend == Trend.ALTA && !confirmedBearBreak
+        val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
         val direction = when {
-            boundedScore >= threshold && upVotes >= minVotes &&
-                upVotes > downVotes && !strongOppositionUp -> NextMove.SUBIR
-            boundedScore <= -threshold && downVotes >= minVotes &&
-                downVotes > upVotes && !strongOppositionDown -> NextMove.DESCER
+            score >= (if (candidateMode) 0.16 else 0.22) &&
+                upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown -> NextMove.SUBIR
+            score <= -(if (candidateMode) 0.16 else 0.22) &&
+                downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
-        val agreement = max(upVotes, downVotes).toDouble() / voteCount
+        val agreement = max(upVotes, downVotes) / 7.0
         val quality = when (direction) {
-            NextMove.AGUARDAR -> (35 + abs(boundedScore) * 22 + agreement * 8).toInt().coerceIn(35, 58)
+            NextMove.AGUARDAR -> (35 + abs(score) * 22 + agreement * 8).toInt().coerceIn(35, 58)
             else -> (52 + abs(score) * 22 + agreement * 10).toInt().coerceIn(52, 84)
         }
         val detail = when (direction) {
@@ -285,7 +125,7 @@ object NextMovePredictor {
             NextMove.DESCER -> "Os horizontes e a pressão vendedora estão alinhados, com confirmação além de um candle isolado. É uma estimativa, não garantia de queda."
             NextMove.AGUARDAR -> "Os sinais ainda não confirmam uma direção com concordância suficiente. Melhor aguardar."
         }
-        return NextMovePrediction(direction, quality, reasons.take(14), detail)
+        return NextMovePrediction(direction, quality, reasons.take(6), detail)
     }
 
     private fun normalizedMove(values: List<Double>, bars: Int, avgRange: Double): Double {
