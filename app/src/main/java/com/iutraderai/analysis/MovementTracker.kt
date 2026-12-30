@@ -47,6 +47,10 @@ class MovementTracker {
 
         val elapsed = now - windowStartedAt
         val windowDelta = y - start
+        if (abs(windowDelta) >= 2) {
+            direction = if (windowDelta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
+            lastEventAt = now
+        }
         if (elapsed in 0..450 && abs(windowDelta) >= 24 && !isBrusque) {
             brusqueDirection = if (windowDelta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
             isBrusque = true
