@@ -58,7 +58,8 @@ object AnalysisEngine {
         val recent = TwoScale.recentOf(candles)
         val smart = smarter?.combine(expert, recent)
             ?: TwoScale.combineStateless(expert, recent)
-        val score = (0.75 * smart.score + 0.25 * Descriptive.score(candles)).coerceIn(-1.0, 1.0)
+        val rawScore = (0.75 * smart.score + 0.25 * Descriptive.score(candles)).coerceIn(-1.0, 1.0)
+        val score = guardAgainstVisibleMove(candles, rawScore)
         val trend = trendOf(candles, score, expert)
         // 3-7 candles: leitura provisória com confiança baixa (teto),
         // mesmo já dando para calcular indicadores a partir de 5.
@@ -106,6 +107,30 @@ object AnalysisEngine {
             expert.logLine() + " " + smart.logLine() + " " + refineLog,
             forming, levelTouches, duplicatesRemoved, extras,
             expertFactors = expert.factors, expertWeights = expert.weights)
+    }
+
+    /**
+     * Trava descritiva: deslocamento recente forte e consistente dos
+     * fechamentos não pode sair com score de sinal oposto por memória/
+     * exaustão/suporte. Só atua em movimento claro (>=35% da faixa
+     * visível nos últimos 9 candles, inclinação e pressão concordando);
+     * fora isso devolve o score intacto.
+     */
+    fun guardAgainstVisibleMove(candles: List<Candle>, score: Double): Double {
+        if (candles.size < 6) return score
+        val recent = candles.takeLast(minOf(9, candles.size))
+        val range = (candles.maxOf { it.high } - candles.minOf { it.low })
+            .coerceAtLeast(0.01)
+        val displacement = (recent.last().close - recent.first().close) / range
+        val slope = linearSlope(recent.map { it.close }) * (recent.size - 1) / range
+        val pressure = Expert.candlePressure(candles)
+        return when {
+            displacement <= -0.35 && slope < 0 && pressure < 0 ->
+                minOf(score, -0.30)
+            displacement >= 0.35 && slope > 0 && pressure > 0 ->
+                maxOf(score, 0.30)
+            else -> score
+        }
     }
 
     fun trendOf(candles: List<Candle>): Trend {

@@ -151,7 +151,7 @@ class CaptureService : Service() {
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
     // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
-    private var movementReferencePrice: Double? = null
+    private var movementReferenceY: Int? = null
     private var currentMovementDirection: CandleDirection? = null
     // 1.30: leitura da linha de preço SÓ pra exibição na janelinha
     // (igual ao detalhe de tendência). Não alimenta o bot nem muda
@@ -468,23 +468,37 @@ class CaptureService : Service() {
             }
             // Movimento atual calculado já no começo do quadro, direto da
             // linha de preço, sem esperar cena/análise/refinos (1.20).
-            livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
-                val reference = movementReferencePrice
-                if (reference == null) {
-                    movementReferencePrice = line.normalizedPrice
-                } else {
-                    val delta = line.normalizedPrice - reference
-                    if (kotlin.math.abs(delta) >= 0.0015) {
-                        currentMovementDirection = if (delta > 0.0)
-                            CandleDirection.ALTA else CandleDirection.BAIXA
-                        movementReferencePrice = line.normalizedPrice
-                        movementLastChangedAt = now
+            // Movimento pelos candles do quadro (sinal real); o preço
+            // normalizado pela região detectada invertia quando o
+            // gráfico rolava/reescalava (foto 30/12: caindo = SUBINDO).
+            val candleMovement =
+                com.iutraderai.analysis.MovementDirection.fromCandles(det.candles)
+            if (candleMovement != null) {
+                if (candleMovement != CandleDirection.NEUTRO) {
+                    currentMovementDirection = candleMovement
+                    movementLastChangedAt = now
+                }
+            } else {
+                // Sem candles suficientes: Y absoluto da linha de preço
+                // (preço caindo = Y descendo na tela = BAIXA).
+                livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
+                    val reference = movementReferenceY
+                    if (reference == null) {
+                        movementReferenceY = line.y
+                    } else {
+                        val deltaY = line.y - reference
+                        if (kotlin.math.abs(deltaY) >= 3) {
+                            currentMovementDirection = if (deltaY < 0)
+                                CandleDirection.ALTA else CandleDirection.BAIXA
+                            movementReferenceY = line.y
+                            movementLastChangedAt = now
+                        }
                     }
                 }
             }
             if (movementLastChangedAt > 0L && now - movementLastChangedAt >= 1_800L) {
                 currentMovementDirection = CandleDirection.NEUTRO
-                livePriceLine?.let { movementReferencePrice = it.normalizedPrice }
+                livePriceLine?.let { movementReferenceY = it.y }
                 movementLastChangedAt = 0L
             }
             // Calibragem: manual pendente ou mudanca brusca de cena

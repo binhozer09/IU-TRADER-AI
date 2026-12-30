@@ -100,6 +100,9 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
     @Synchronized fun next(raw: Trend, score: Double, regime: MarketRegime?,
                            confidence: Double): Trend {
         val needed = when {
+            // Oposto forte não fica preso na histerese segurando a
+            // direção antiga enquanto o gráfico já virou (30/12).
+            abs(score) >= 0.65 -> 1
             regime == MarketRegime.LATERAL || regime == MarketRegime.VOLATIL -> confirmFrames + 2
             confidence < 0.40 -> confirmFrames + 1
             abs(score) >= 0.62 && confidence >= 0.68 -> 2
@@ -124,5 +127,31 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
         if (pending == effective) pendingCount++ else { pending = effective; pendingCount = 1 }
         if (pendingCount >= needed) { shown = effective; pending = null; pendingCount = 0 }
         return shown
+    }
+}
+
+/**
+ * Movimento atual descritivo a partir dos candles do próprio quadro.
+ * Comparar o preço normalizado entre quadros engana: a região detectada
+ * é a caixa dos candles coloridos e muda quando o gráfico rola/reescala,
+ * então o preço caindo podia parecer subindo (bug foto 30/12 15:30).
+ * Dentro de um quadro a normalização é a mesma para todos os candles,
+ * logo o deslocamento recente dos fechamentos tem o sinal real.
+ */
+object MovementDirection {
+    fun fromCandles(candles: List<Candle>): CandleDirection? {
+        val ordered = candles.sortedBy { it.centerX }
+        if (ordered.size < 4) return null
+        val recent = ordered.takeLast(minOf(6, ordered.size))
+        val range = (ordered.maxOf { it.high } - ordered.minOf { it.low })
+            .coerceAtLeast(0.01)
+        val displacement = recent.last().close - recent.first().close
+        val slope = AnalysisEngine.linearSlope(recent.map { it.close }) * (recent.size - 1)
+        val move = 0.6 * displacement + 0.4 * slope
+        return when {
+            move <= -0.06 * range -> CandleDirection.BAIXA
+            move >= 0.06 * range -> CandleDirection.ALTA
+            else -> CandleDirection.NEUTRO
+        }
     }
 }
