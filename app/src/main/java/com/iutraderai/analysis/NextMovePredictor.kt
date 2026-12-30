@@ -22,16 +22,23 @@ object NextMovePredictor {
     private const val MIN_CLOSED_CANDLES = 8
 
     /** Análise mais sensível usada apenas para criar a hipótese silenciosa. */
-    fun evaluateForCandidate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
-        evaluateInternal(candles, reading, candidateMode = true)
+    fun evaluateForCandidate(
+        candles: List<Candle>,
+        reading: Reading? = null,
+        tenReadings: TenReadingSignals? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, tenReadings, candidateMode = true)
 
     /** Análise mais exigente usada novamente antes de liberar o sinal público. */
-    fun evaluate(candles: List<Candle>, reading: Reading? = null): NextMovePrediction =
-        evaluateInternal(candles, reading, candidateMode = false)
+    fun evaluate(
+        candles: List<Candle>,
+        reading: Reading? = null,
+        tenReadings: TenReadingSignals? = null
+    ): NextMovePrediction = evaluateInternal(candles, reading, tenReadings, candidateMode = false)
 
     private fun evaluateInternal(
         candles: List<Candle>,
         reading: Reading?,
+        tenReadings: TenReadingSignals?,
         candidateMode: Boolean
     ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
@@ -82,7 +89,12 @@ object NextMovePredictor {
             bodyPressure * 0.14 + structure * 0.13 + acceleration * 0.08 +
             breakout * 0.07 + formingPressure * 0.03 + indicator * 0.04 +
             expert * 0.03
-        ).coerceIn(-1.0, 1.0)
+        ).let { baseScore ->
+            // Blend limitado: evita contar as mesmas características duas vezes
+            // com peso excessivo; as dez leituras servem como confirmação cruzada.
+            (baseScore * 0.85 + (tenReadings?.score ?: 0.0) * 0.15)
+                .coerceIn(-1.0, 1.0)
+        }
 
         val strongUp = trend == Trend.ALTA && medium > 0.08 && long > 0.10 && structure > -0.10
         val strongDown = trend == Trend.BAIXA && medium < -0.08 && long < -0.10 && structure < 0.10
@@ -98,6 +110,9 @@ object NextMovePredictor {
         val factors = listOf(short, medium, long, bodyPressure, structure, acceleration, breakout)
         val upVotes = factors.count { it > 0.10 }
         val downVotes = factors.count { it < -0.10 }
+        val tenScore = tenReadings?.score ?: 0.0
+        val tenConfirmsUp = tenReadings == null || tenScore > -0.25
+        val tenConfirmsDown = tenReadings == null || tenScore < 0.25
         val reasons = mutableListOf<String>()
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
@@ -110,9 +125,11 @@ object NextMovePredictor {
         val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
         val direction = when {
             score >= (if (candidateMode) 0.16 else 0.22) &&
-                upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown -> NextMove.SUBIR
+                upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown &&
+                (candidateMode || tenConfirmsUp) -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.16 else 0.22) &&
-                downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp -> NextMove.DESCER
+                downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp &&
+                (candidateMode || tenConfirmsDown) -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 7.0
