@@ -27,12 +27,12 @@ import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.FrameBuffer
-import com.iutraderai.analysis.NextMovePredictor
+import com.iutraderai.analysis.NextMovePrediction
+import com.iutraderai.analysis.SpikeReversalEngine
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.TrendStabilizer
 import com.iutraderai.analysis.TradeSignal
-import com.iutraderai.analysis.TradeSignalEngine
 import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
 import com.iutraderai.ui.OverlayWindow
@@ -381,13 +381,25 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            val nextMove = if (heldLastValid) NextMovePredictor.evaluate(emptyList())
-                else NextMovePredictor.evaluate(det.candles, reading)
-            val decision = if (!heldLastValid && !reading.provisional)
-                TradeSignalEngine.evaluateDetailed(det.candles, reading.trend)
+            // Estratégia exclusiva desta branch: reversão após impulso brusco.
+            // Não consulta tendência, médias, RSI, MACD nem o preditor antigo.
+            val decision = if (!heldLastValid) SpikeReversalEngine.evaluate(det.candles)
             else com.iutraderai.analysis.TradeSignalDecision(
-                TradeSignal.AGUARDAR,
-                if (heldLastValid) "aguardando novo quadro válido" else "leitura provisória"
+                TradeSignal.AGUARDAR, "aguardando novo quadro válido"
+            )
+            val nextMove = NextMovePrediction(
+                direction = when (decision.signal) {
+                    TradeSignal.COMPRA -> com.iutraderai.analysis.NextMove.SUBIR
+                    TradeSignal.VENDA -> com.iutraderai.analysis.NextMove.DESCER
+                    TradeSignal.AGUARDAR -> com.iutraderai.analysis.NextMove.AGUARDAR
+                },
+                quality = decision.confidence.coerceIn(0, 100),
+                reasons = listOf(decision.reason),
+                detail = when (decision.signal) {
+                    TradeSignal.COMPRA -> "Queda brusca detectada: sinal de reversão para SUBIR."
+                    TradeSignal.VENDA -> "Alta brusca detectada: sinal de reversão para DESCER."
+                    TradeSignal.AGUARDAR -> "Aguardando uma subida ou descida realmente brusca."
+                }
             )
             val candidateSignal = decision.signal
             signalReason = decision.reason
@@ -398,7 +410,7 @@ class CaptureService : Service() {
                 lastLoggedTradeSignal = TradeSignal.AGUARDAR
             } else if (candidateSignal == pendingTradeSignal) {
                 pendingTradeSignalFrames++
-                if (pendingTradeSignalFrames >= 3) confirmedTradeSignal = candidateSignal
+                if (pendingTradeSignalFrames >= 2) confirmedTradeSignal = candidateSignal
             } else {
                 pendingTradeSignal = candidateSignal
                 pendingTradeSignalFrames = 1
