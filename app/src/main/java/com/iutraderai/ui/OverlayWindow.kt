@@ -35,8 +35,8 @@ object OverlayGeometry {
 
     /** Largura (dp): minimizada ~36% da largura em paisagem, legível. */
     fun widthDp(minimized: Boolean, screenWidthDp: Int): Int =
-        if (minimized) (screenWidthDp * 0.36f).toInt().coerceIn(280, 340)
-        else (screenWidthDp * 0.42f).toInt().coerceIn(300, 380)
+        if (minimized) (screenWidthDp * 0.30f).toInt().coerceIn(250, 300)
+        else (screenWidthDp * 0.34f).toInt().coerceIn(280, 330)
 }
 
 /**
