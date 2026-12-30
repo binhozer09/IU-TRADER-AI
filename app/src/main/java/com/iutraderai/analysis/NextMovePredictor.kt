@@ -156,9 +156,11 @@ object NextMovePredictor {
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
-        if (forming != null) reasons += if (forming.bodyFraction >= 0.60)
-            "Candle em formação observado ao vivo: corpo " + fmt(forming.bodyFraction) + "; conflito bloqueia entrada"
-        else "Candle em formação observado ao vivo com peso reduzido"
+        if (forming != null) {
+            reasons += "Candle em formação observado ao vivo: direção ${forming.direction.name}, corpo " +
+                fmt(forming.bodyFraction) + "; é monitorado separadamente e não substitui os candles fechados"
+            reasons += "Pressão intravela observada: ${fmt(formingPressure)} (confirmação/veto, não tendência histórica)"
+        }
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
         reasons += "Tendência de contexto: ${trend.name}"
         reasons += "Padrão: ${pattern.description}"
@@ -181,10 +183,10 @@ object NextMovePredictor {
         val direction = when {
             score >= (if (candidateMode) 0.10 else 0.15) &&
                 (upVotes >= 1 || strongUp || alignedUp) && !conflictsWithUp &&
-                tenConfirmsUp && (!formingOpposesUp || strongUp || alignedUp) && !patternOpposesUp -> NextMove.SUBIR
+                tenConfirmsUp && !formingOpposesUp && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.10 else 0.15) &&
                 (downVotes >= 1 || strongDown || alignedDown) && !conflictsWithDown &&
-                tenConfirmsDown && (!formingOpposesDown || strongDown || alignedDown) && !patternOpposesDown -> NextMove.DESCER
+                tenConfirmsDown && !formingOpposesDown && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 4.0
