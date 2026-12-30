@@ -88,4 +88,22 @@ object CandleAnchorTracker {
         val span = (matched.wickBottomPx - matched.wickTopPx).coerceAtLeast(1)
         return (matched.wickTopPx + span * anchor.entryWickFraction).toInt()
     }
+    /** Captura as assinaturas de todos os candles atravessados pela linha de entrada. */
+    fun captureAll(candles: List<Candle>, entryY: Int): List<CandleAnchor> {
+        if (candles.isEmpty()) return emptyList()
+        return candles.sortedBy { it.centerX }
+            .filter { entryY >= it.wickTopPx && entryY <= it.wickBottomPx && it.wickBottomPx > it.wickTopPx }
+            .mapNotNull { candle -> capture(listOf(candle), entryY) }
+    }
+
+    /** Localiza cada assinatura e usa a mediana para reduzir saltos por uma correspondência isolada. */
+    fun locateMedian(anchors: List<CandleAnchor>, candles: List<Candle>): Int? {
+        if (anchors.isEmpty() || candles.isEmpty()) return null
+        val positions = anchors.mapNotNull { locate(it, candles) }.sorted()
+        if (positions.isEmpty()) return null
+        val middle = positions.size / 2
+        return if (positions.size % 2 == 1) positions[middle]
+        else ((positions[middle - 1].toLong() + positions[middle].toLong()) / 2L).toInt()
+    }
+
 }
