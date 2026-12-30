@@ -107,7 +107,7 @@ object CandleCentralAnalyzer {
         // O conflito só é considerado forte quando os lados têm peso semelhante
         // e a pontuação consolidada ainda não mostra vantagem suficiente.
         val conflict = positive > 0 && negative > 0 &&
-            minOf(positive, negative) >= 1 && abs(score) < 0.34
+            minOf(positive, negative) >= 2 && abs(score) < 0.22
         val agreement = if (active.isEmpty()) 0.0 else
             maxOf(positive, negative).toDouble() / active.size
         val confidence = (abs(score) * 0.55 + agreement * 0.45).coerceIn(0.0, 1.0)
