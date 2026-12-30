@@ -76,6 +76,11 @@ object OutcomeLearningEngine {
         }
         if (totalWeight <= 0.0) return 0.0
         val winRate = weightedWins / totalWeight
-        return ((winRate - 0.5) * 0.24).coerceIn(-0.12, 0.12)
+        // O ajuste é expresso no eixo global do score: SUBIR positivo,
+        // DESCER negativo. Sem inverter DESCER, acertos de queda acabavam
+        // aumentando o score e empurrando a próxima leitura para SUBIR.
+        val directionalSign = if (current.direction == NextMove.SUBIR) 1.0 else -1.0
+        val confidenceAdjustment = ((winRate - 0.5) * 0.24).coerceIn(-0.12, 0.12)
+        return confidenceAdjustment * directionalSign
     }
 }
