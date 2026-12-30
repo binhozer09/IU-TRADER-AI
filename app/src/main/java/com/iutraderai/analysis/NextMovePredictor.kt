@@ -172,12 +172,12 @@ object NextMovePredictor {
             medium > 0.16 && structure > 0.12 && !confirmedBearBreak
         val direction = when {
             score >= (if (candidateMode) 0.10 else 0.15) &&
-                upVotes >= 2 && !conflictsWithDown &&
-                central.direction == NextMove.SUBIR && !central.conflict &&
+                upVotes >= 1 && !conflictsWithDown &&
+                central.score >= 0.10 && !central.conflict &&
                 tenConfirmsUp && !formingOpposesUp && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.10 else 0.15) &&
-                downVotes >= 2 && !conflictsWithUp &&
-                central.direction == NextMove.DESCER && !central.conflict &&
+                downVotes >= 1 && !conflictsWithUp &&
+                central.score <= -0.10 && !central.conflict &&
                 tenConfirmsDown && !formingOpposesDown && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
