@@ -31,7 +31,6 @@ import com.iutraderai.analysis.NextMovePrediction
 import com.iutraderai.analysis.SpikeReversalEngine
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.ReadingHistory
-import com.iutraderai.analysis.TrendStabilizer
 import com.iutraderai.analysis.TradeSignal
 import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
@@ -103,7 +102,6 @@ class CaptureService : Service() {
     // vier com <3 candles, mantem esta (sem inventar) por ate 60s em
     // vez de zerar tendencia/leitura/confirmação na tela dele.
     @Volatile private var lastValidReading: Reading? = null
-    private val stabilizer = TrendStabilizer()
     @Volatile private var lastValidCandles = 0
     @Volatile private var lastValidAt = 0L
     @Volatile private var stallLogged = false
@@ -361,13 +359,6 @@ class CaptureService : Service() {
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
             var reading = AnalysisEngine.analyze(det.candles, now)
-            if (det.candles.size >= 3) {
-                val stable = stabilizer.next(reading.trend, reading.score)
-                if (stable != reading.trend) {
-                    LogStore.log("analise", "estabilidade: leitura bruta=${reading.trend} exibida=$stable score=${"%.2f".format(reading.score)}")
-                    reading = reading.copy(trend = stable)
-                }
-            }
             var displayCandles = det.candles.size
             var heldLastValid = false
             if (det.candles.size >= 3) {
