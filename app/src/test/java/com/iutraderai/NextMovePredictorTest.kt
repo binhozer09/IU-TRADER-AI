@@ -31,6 +31,16 @@ class NextMovePredictorTest {
         assertEquals(NextMove.SUBIR, result.direction)
     }
 
+    @Test fun candleEmFormacaoMuitoForteContraTendenciaBloqueiaEntrada() {
+        val rising = (0..23).map { 0.30 + it * 0.018 }
+        // Queda intravela grande: não deve ser confundida com um candle
+        // fechado, mas precisa bloquear temporariamente a compra.
+        val formingDrop = rising.last() - 0.35
+        val result = NextMovePredictor.evaluate(candles(rising + formingDrop))
+        assertEquals(NextMove.AGUARDAR, result.direction)
+        assertTrue(result.reasons.any { it.contains("Candle em formação observado ao vivo") })
+    }
+
     @Test fun tendenciaDeBaixaConsistentePodeIndicarDescer() {
         val falling = (0..25).map { 0.82 - it * 0.018 }
         val result = NextMovePredictor.evaluate(candles(falling))
