@@ -23,6 +23,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      # Mesma chave de assinatura em toda compilacao, para instalar
+      # atualizando por cima sem desinstalar.
+      - name: Restore fixed signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: iu-trader-ai-signing-key-v1
       - name: Build debug APK
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
       - name: Upload APK
