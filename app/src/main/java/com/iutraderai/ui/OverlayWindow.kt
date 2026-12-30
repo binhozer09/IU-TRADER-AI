@@ -405,7 +405,7 @@ class OverlayWindow(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = segmentLeft
-            y = y - markerHeight / 2
+            this.y = y - markerHeight / 2
             windowAnimations = 0
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             if (Build.VERSION.SDK_INT >= 28) {
