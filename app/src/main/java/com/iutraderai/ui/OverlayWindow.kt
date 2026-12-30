@@ -272,11 +272,21 @@ class OverlayWindow(
         body.addView(rowOf(cTrend, cStruct))
         body.addView(rowOf(cMom, cConf))
         body.addView(section("Resumo da Análise"))
-        body.addView(resumo); body.addView(check); body.addView(timeCard)
+        body.addView(resumo); body.addView(check)
         bodyViews.add(body)
         // 1.39: sem rolagem — painel compacto, cabe inteiro em paisagem.
-        expandOnlyViews.add(body); expandOnlyViews.add(preview)
-        root.addView(header); root.addView(body)
+        expandOnlyViews.add(body); expandOnlyViews.add(preview); expandOnlyViews.add(timeCard)
+        // 1.44: corpo rola se precisar; temporizador fixo embaixo,
+        // sempre visivel na altura do retrato do Redmi 12.
+        val scroll = android.widget.ScrollView(context).apply {
+            isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(body)
+        }
+        expandOnlyViews.add(scroll)
+        root.addView(header); root.addView(scroll); root.addView(timeCard)
+        params.height = (screenSize().second * 0.92f).toInt()
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshCachedBounds() }
         installDrag(header)
     }
@@ -345,7 +355,11 @@ class OverlayWindow(
         // Largura acompanha a orientacao atual (paisagem = fracao dela).
         val density = context.resources.displayMetrics.density
         val newWidth = (OverlayGeometry.widthDp(minimized, screenWidthDp()) * density).toInt()
-        if (params.width != newWidth) { params.width = newWidth; updateLayout(reason) }
+        val newHeight = if (minimized) WindowManager.LayoutParams.WRAP_CONTENT
+            else (screenSize().second * 0.92f).toInt()
+        if (params.width != newWidth || params.height != newHeight) {
+            params.width = newWidth; params.height = newHeight; updateLayout(reason)
+        }
         val oldX = params.x; val oldY = params.y
         clampToScreen()
         if (params.x != oldX || params.y != oldY) {
@@ -394,7 +408,7 @@ class OverlayWindow(
         }
         val density = context.resources.displayMetrics.density
         params.width = (OverlayGeometry.widthDp(minimized, screenWidthDp()) * density).toInt()
-        titleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (minimized) 13f else 17f)
+        titleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (minimized) 13f else 20f)
         btnMin.text = if (minimized) "\u2922" else "\u2014"
         updateLayout("minimizar/restaurar")
         root.post { ensureVisible("minimizar/restaurar") }
