@@ -30,6 +30,22 @@ class SpikeReversalEngineTest {
         assertTrue(result.reason.contains("SUBIDA BRUSCA"))
     }
 
+    @Test fun quedaForteMasFechamentoLongeDoFundoAguarda() {
+        val base = (0..13).map { 1.0 + it * 0.001 }
+        val values = candles(base + listOf(1.014, 0.970)).toMutableList()
+        values[values.lastIndex] = values.last().copy(close = 1.005)
+        val result = SpikeReversalEngine.evaluate(values)
+        assertEquals(TradeSignal.AGUARDAR, result.signal)
+    }
+
+    @Test fun subidaBruscaExigeRegiaoSuperior() {
+        val base = (0..13).map { 1.0 + it * 0.001 }
+        val values = candles(base + listOf(1.014, 1.060)).toMutableList()
+        values[values.lastIndex] = values.last().copy(close = 1.020)
+        val result = SpikeReversalEngine.evaluate(values)
+        assertEquals(TradeSignal.AGUARDAR, result.signal)
+    }
+
     @Test fun movimentoNormalNaoGeraEntrada() {
         val base = (0..15).map { 1.0 + it * 0.001 }
         val result = SpikeReversalEngine.evaluate(candles(base))
