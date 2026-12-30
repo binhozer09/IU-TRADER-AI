@@ -718,10 +718,12 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
     // vender (vermelho); quando o bot compra de verdade, caixa toda
     // verde "BOT COMPROU PARA SUBIR"; quando vende, toda vermelha
     // "BOT VENDEU PARA DESCER". So exibicao do que o bot ja decidiu.
-    private fun boxBg(fill: Int, stroke: Int, radius: Int = 18) =
-        GradientDrawable().apply {
-            setColor(fill); cornerRadius = dp(radius).toFloat(); setStroke(dp(2), stroke)
+    private fun boxBg(fill: Int, stroke: Int, radius: Int = 18): GradientDrawable {
+        val density = context.resources.displayMetrics.density
+        return GradientDrawable().apply {
+            setColor(fill); cornerRadius = radius * density; setStroke((2 * density).toInt(), stroke)
         }
+    }
 
     private fun simpleBox(message: String): String {
         val v = message.uppercase()
