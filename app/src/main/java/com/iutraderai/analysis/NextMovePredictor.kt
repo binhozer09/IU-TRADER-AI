@@ -195,40 +195,45 @@ object NextMovePredictor {
         fun groupAverage(values: List<Double>): Double =
             if (values.isEmpty()) 0.0 else values.map { it.coerceIn(-1.0, 1.0) }.average().coerceIn(-1.0, 1.0)
 
+        // Tendência: combina os horizontes observados com a tendência geral
+        // e o resultado do Expert. A média limita a influência de sinais correlacionados.
         val trendGroup = groupAverage(listOf(
-            short, medium, long, expertFactorInput
+            short, medium, long, trendInput, expert, expertFactorInput
         ))
-        val structureGroup = groupAverage(listOfNotNull(
-            structure,
-            detailed?.structureScore,
-            tenReadings?.structure,
-            levelTouchInput
+        // Estrutura: incorpora o resumo completo de Detalhe e das Dez Leituras,
+        // sem deixar de considerar topos/fundos e reações aos níveis.
+        val structureGroup = groupAverage(listOf(
+            structure, detailInput, tenReadingsInput, levelTouchInput
         ))
-        // Indicadores técnicos correlacionados ficam juntos e têm peso coletivo
-        // limitado; as dez leituras não voltam a votar como um bloco duplicado.
-        val momentumGroup = groupAverage(listOfNotNull(
+        // Momentum: inclui explicitamente a formação atual e as leituras
+        // numéricas de momentum; a linha de preço instantânea continua fora do cérebro.
+        val momentumGroup = groupAverage(listOf(
             bodyPressure, acceleration, formingPressure,
-            if (indicators != null) indicator else null,
-            tenReadings?.recent, tenReadings?.body, tenReadings?.acceleration
+            detailed?.formingScore ?: 0.0,
+            indicator, tenReadings?.recent ?: 0.0,
+            tenReadings?.forming ?: 0.0, tenReadings?.body ?: 0.0,
+            tenReadings?.acceleration ?: 0.0
         ))
-        val confirmationGroup = groupAverage(listOfNotNull(
-            breakout,
-            confluenceVotes?.let { confluenceInput },
-            tenReadings?.wick,
-            tenReadings?.rsiDivergence,
-            tenReadings?.streak,
-            tenReadings?.rangePosition,
-            reading?.let { strengthInput },
-            reading?.let { confidenceInput },
-            reading?.regime?.let { regimeInput }
+        // Confirmação: agrega rompimento, confluência, rejeições/divergências
+        // e qualidade do regime. Fatores derivados do Expert viram um só voto.
+        val expertQualityConfirmation = groupAverage(listOf(
+            strengthInput, confidenceInput, regimeInput
+        ))
+        val confirmationGroup = groupAverage(listOf(
+            breakout, confluenceInput, extrasInput,
+            tenReadings?.wick ?: 0.0,
+            tenReadings?.rsiDivergence ?: 0.0,
+            tenReadings?.streak ?: 0.0,
+            tenReadings?.rangePosition ?: 0.0,
+            expertQualityConfirmation
         ))
 
-        // Pesos dos grupos somam 1.0. A ausência de um analisador não cria
-        // voto neutro artificial dentro de outro grupo.
+        // Os quatro grupos têm peso fixo e somam 1.0. A direção geral recebida
+        // participa como contexto, mas não bloqueia uma reversão confirmada.
         val score = (
-            trendGroup * 0.28 +
-            structureGroup * 0.26 +
-            momentumGroup * 0.26 +
+            trendGroup * 0.30 +
+            structureGroup * 0.25 +
+            momentumGroup * 0.25 +
             confirmationGroup * 0.20
         )
         val boundedScore = score.coerceIn(-1.0, 1.0)
@@ -256,12 +261,18 @@ object NextMovePredictor {
         reasons += "Força=\${reading?.strength}; regime=\${reading?.regime}; confiança=\${reading?.confidence}; confluência=\${confluenceVotes?.describe()}"
         reasons += "Concordância por grupos independentes: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
-        val minVotes = if (candidateMode) 2 else 3
+        // Não exigir três grupos em todas as situações: isso travava entradas
+        // quando dois grupos fortes concordavam e os outros estavam neutros.
+        // Ainda exige pontuação mínima, maioria direcional e ausência de veto forte.
+        val minVotes = 2
+        val threshold = if (candidateMode) 0.17 else 0.23
+        val strongOppositionUp = factors.any { it <= -0.62 }
+        val strongOppositionDown = factors.any { it >= 0.62 }
         val direction = when {
-            boundedScore >= (if (candidateMode) 0.16 else 0.22) &&
-                upVotes >= minVotes && upVotes > downVotes -> NextMove.SUBIR
-            boundedScore <= -(if (candidateMode) 0.16 else 0.22) &&
-                downVotes >= minVotes && downVotes > upVotes -> NextMove.DESCER
+            boundedScore >= threshold && upVotes >= minVotes &&
+                upVotes > downVotes && !strongOppositionUp -> NextMove.SUBIR
+            boundedScore <= -threshold && downVotes >= minVotes &&
+                downVotes > upVotes && !strongOppositionDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes).toDouble() / voteCount
