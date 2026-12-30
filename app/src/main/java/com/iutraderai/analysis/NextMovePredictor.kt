@@ -91,6 +91,7 @@ object NextMovePredictor {
         // A direção dos candles entra como uma única leitura composta.
         // Indicadores/Expert continuam participando, mas sem recontar as
         // dez leituras que derivam da mesma série de candles.
+        val central = CandleCentralAnalyzer.analyze(valid)
         var score = (central.score * 0.78 + indicator * 0.14 +
             expert * 0.08).coerceIn(-1.0, 1.0)
 
@@ -105,10 +106,6 @@ object NextMovePredictor {
         if (strongUp && !confirmedBearBreak) score = max(score, 0.18)
         if (strongDown && !confirmedBullBreak) score = minOf(score, -0.18)
 
-        // Uma leitura central consolida as características correlacionadas dos
-        // candles em quatro grupos; o preditor não conta corpo, pavio e momentum
-        // como votos independentes.
-        val central = CandleCentralAnalyzer.analyze(valid)
         val factors = listOf(central.momentum, central.anatomy,
             central.structure, central.acceleration)
         val upVotes = factors.count { it > 0.12 }
