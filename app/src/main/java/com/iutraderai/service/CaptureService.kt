@@ -546,9 +546,26 @@ class CaptureService : Service() {
             // (DetailedTrendDisplay) não é calculado nem alimenta o bot.
             val predictorCandles = dedupedCandles
             val tenReadingSignals = TenReadingsDisplay.analyze(predictorCandles)
+            val closedForLearning = ClosedCandles.split(predictorCandles).first
+            val learningAssessment = CandleCentralAnalyzer.analyze(closedForLearning)
+            val currentLearningSnapshot = if (learningAssessment.direction != NextMove.AGUARDAR) {
+                OutcomeLearningSnapshot(
+                    direction = learningAssessment.direction,
+                    score = learningAssessment.score,
+                    momentum = learningAssessment.momentum,
+                    anatomy = learningAssessment.anatomy,
+                    structure = learningAssessment.structure,
+                    acceleration = learningAssessment.acceleration,
+                    strength = learningAssessment.strength,
+                    confidence = learningAssessment.confidence
+                )
+            } else null
+            val learningAdjustment = currentLearningSnapshot?.let {
+                OutcomeLearningEngine.adjustment(it, outcomeLearningHistory)
+            } ?: 0.0
             val internalMove = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluateForCandidate(
-                    predictorCandles, reading, tenReadingSignals
+                    predictorCandles, reading, tenReadingSignals, learningAdjustment
                 )
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
@@ -557,7 +574,7 @@ class CaptureService : Service() {
             }
             // Segunda avaliação mais exigente antes de publicar o sinal.
             val nextMove = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluate(predictorCandles, reading, tenReadingSignals)
+                NextMovePredictor.evaluate(predictorCandles, reading, tenReadingSignals, learningAdjustment)
             } else internalMove
             if (calibrationDone != null) signalCycle.reset()
             // O ciclo continua mesmo quando a linha de preço não é detectada:
@@ -596,17 +613,15 @@ class CaptureService : Service() {
                                 pendingLearningSnapshot = null
                                 if (event.direction == NextMove.SUBIR ||
                                     event.direction == NextMove.DESCER) {
-                                    val closedForLearning = ClosedCandles.split(predictorCandles).first
-                                    val centralAtEntry = CandleCentralAnalyzer.analyze(closedForLearning)
                                     pendingLearningSnapshot = OutcomeLearningSnapshot(
                                         direction = event.direction!!,
-                                        score = centralAtEntry.score,
-                                        momentum = centralAtEntry.momentum,
-                                        anatomy = centralAtEntry.anatomy,
-                                        structure = centralAtEntry.structure,
-                                        acceleration = centralAtEntry.acceleration,
-                                        strength = centralAtEntry.strength,
-                                        confidence = centralAtEntry.confidence
+                                        score = learningAssessment.score,
+                                        momentum = learningAssessment.momentum,
+                                        anatomy = learningAssessment.anatomy,
+                                        structure = learningAssessment.structure,
+                                        acceleration = learningAssessment.acceleration,
+                                        strength = learningAssessment.strength,
+                                        confidence = learningAssessment.confidence
                                     )
                                 }
                                 activeMarkerUntilElapsed =
