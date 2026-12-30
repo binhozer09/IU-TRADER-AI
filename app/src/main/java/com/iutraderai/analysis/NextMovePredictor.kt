@@ -125,12 +125,24 @@ object NextMovePredictor {
             tenUp >= 4 && tenDown <= 2)
         val tenConfirmsDown = tenReadings == null || (tenScore <= -0.10 &&
             tenDown >= 4 && tenUp <= 2)
+        // A vela em formação é observada a cada quadro capturado. Ela nunca
+        // cria uma entrada sozinha; quando mostra corpo forte contra a direção
+        // candidata, bloqueia temporariamente a entrada até os sinais voltarem
+        // a concordar. Isso evita reagir a uma virada intravela ainda instável.
+        val formingOpposesUp = forming?.let {
+            it.direction == CandleDirection.BAIXA && it.bodyFraction >= 0.60
+        } ?: false
+        val formingOpposesDown = forming?.let {
+            it.direction == CandleDirection.ALTA && it.bodyFraction >= 0.60
+        } ?: false
         val reasons = mutableListOf<String>()
         reasons += "Dez leituras: ${tenUp} para alta, ${tenDown} para baixa; confirmação ${if (tenConfirmsUp) "SUBIR" else if (tenConfirmsDown) "DESCER" else "insuficiente/conflitante"}"
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
-        if (forming != null) reasons += "Candle em formação tem peso reduzido e não dispara reversão"
+        if (forming != null) reasons += if (forming.bodyFraction >= 0.60)
+            "Candle em formação observado ao vivo: corpo " + fmt(forming.bodyFraction) + "; conflito bloqueia entrada"
+        else "Candle em formação observado ao vivo com peso reduzido"
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
         reasons += "Tendência de contexto: ${trend.name}"
 
@@ -139,10 +151,10 @@ object NextMovePredictor {
         val direction = when {
             score >= (if (candidateMode) 0.16 else 0.22) &&
                 upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown &&
-                tenConfirmsUp -> NextMove.SUBIR
+                tenConfirmsUp && !formingOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.16 else 0.22) &&
                 downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp &&
-                tenConfirmsDown -> NextMove.DESCER
+                tenConfirmsDown && !formingOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 7.0
