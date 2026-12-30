@@ -451,7 +451,7 @@ class CaptureService : Service() {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason, currentMovementDirection)
+                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason, currentMovementDirection, movementTracker.isBrusque)
                 if (heldLastValid) overlay?.setStatus(
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")
