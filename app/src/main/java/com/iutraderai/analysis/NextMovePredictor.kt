@@ -129,10 +129,10 @@ object NextMovePredictor {
         // Compatibilidade dos testes/chamadas antigas sem dez leituras.
         // No fluxo de captura, com 9+ candles detectados, TenReadingsDisplay
         // fornece o conjunto e o veto rigoroso é aplicado normalmente.
-        val tenConfirmsUp = tenReadings == null || (tenScore >= 0.06 &&
-            tenUp >= 3 && tenDown <= 3)
-        val tenConfirmsDown = tenReadings == null || (tenScore <= -0.06 &&
-            tenDown >= 3 && tenUp <= 3)
+        val tenConfirmsUp = tenReadings == null || (tenScore >= 0.04 &&
+            tenUp >= 2 && tenDown <= 3)
+        val tenConfirmsDown = tenReadings == null || (tenScore <= -0.04 &&
+            tenDown >= 2 && tenUp <= 3)
         // A vela em formação é observada a cada quadro capturado. Ela nunca
         // cria uma entrada sozinha; quando mostra corpo forte contra a direção
         // candidata, bloqueia temporariamente a entrada até os sinais voltarem
@@ -163,15 +163,20 @@ object NextMovePredictor {
         reasons += "Tendência de contexto: ${trend.name}"
         reasons += "Padrão: ${pattern.description}"
 
-        val conflictsWithUp = trend == Trend.ALTA && !confirmedBearBreak
-        val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
+        // Tendência de contexto não é veto absoluto: ela só bloqueia
+        // uma reversão quando curto, médio e estrutura ainda apontam juntos
+        // com força para a tendência contrária.
+        val conflictsWithUp = trend == Trend.BAIXA && short < -0.30 &&
+            medium < -0.16 && structure < -0.12 && !confirmedBullBreak
+        val conflictsWithDown = trend == Trend.ALTA && short > 0.30 &&
+            medium > 0.16 && structure > 0.12 && !confirmedBearBreak
         val direction = when {
-            score >= (if (candidateMode) 0.12 else 0.18) &&
-                upVotes >= (if (candidateMode) 2 else 3) && !conflictsWithDown &&
+            score >= (if (candidateMode) 0.10 else 0.15) &&
+                upVotes >= 2 && !conflictsWithDown &&
                 central.direction == NextMove.SUBIR && !central.conflict &&
                 tenConfirmsUp && !formingOpposesUp && !patternOpposesUp -> NextMove.SUBIR
-            score <= -(if (candidateMode) 0.12 else 0.18) &&
-                downVotes >= (if (candidateMode) 2 else 3) && !conflictsWithUp &&
+            score <= -(if (candidateMode) 0.10 else 0.15) &&
+                downVotes >= 2 && !conflictsWithUp &&
                 central.direction == NextMove.DESCER && !central.conflict &&
                 tenConfirmsDown && !formingOpposesDown && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
