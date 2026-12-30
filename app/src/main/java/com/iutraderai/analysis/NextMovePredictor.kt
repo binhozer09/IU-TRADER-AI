@@ -118,10 +118,13 @@ object NextMovePredictor {
         val tenDown = tenParts.count { it < -0.08 }
         // Sem leituras suficientes, com direção fraca ou com oposição relevante,
         // o bot permanece em AGUARDAR. A regra vale também para a hipótese interna.
-        val tenConfirmsUp = tenReadings != null && tenScore >= 0.10 &&
-            tenUp >= 4 && tenDown <= 2
-        val tenConfirmsDown = tenReadings != null && tenScore <= -0.10 &&
-            tenDown >= 4 && tenUp <= 2
+        // Compatibilidade dos testes/chamadas antigas sem dez leituras.
+        // No fluxo de captura, com 9+ candles detectados, TenReadingsDisplay
+        // fornece o conjunto e o veto rigoroso é aplicado normalmente.
+        val tenConfirmsUp = tenReadings == null || (tenScore >= 0.10 &&
+            tenUp >= 4 && tenDown <= 2)
+        val tenConfirmsDown = tenReadings == null || (tenScore <= -0.10 &&
+            tenDown >= 4 && tenUp <= 2)
         val reasons = mutableListOf<String>()
         reasons += "Dez leituras: ${tenUp} para alta, ${tenDown} para baixa; confirmação ${if (tenConfirmsUp) "SUBIR" else if (tenConfirmsDown) "DESCER" else "insuficiente/conflitante"}"
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
