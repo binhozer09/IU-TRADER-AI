@@ -147,13 +147,13 @@ class AnalysisTest {
     @Test fun bufferInvalidoEhRejeitado() {
         val errors = mutableListOf<String>()
         val small = ByteBuffer.allocate(100)
-        assertNull(FrameBuffer.toArgb(small, 1280, 720, 4, 5120) { errors += it })
+        assertNull(FrameBuffer.toArgb(small, 1280, 720, 4, 5120, onError = { errors += it }))
         assertTrue(errors.isNotEmpty())
         errors.clear()
-        assertNull(FrameBuffer.toArgb(ByteBuffer.allocate(1280 * 720 * 4), 1280, 720, 4, 100) { errors += it })
+        assertNull(FrameBuffer.toArgb(ByteBuffer.allocate(1280 * 720 * 4), 1280, 720, 4, 100, onError = { errors += it }))
         assertTrue(errors.any { it.contains("rowStride") })
         errors.clear()
-        assertNull(FrameBuffer.toArgb(ByteBuffer.allocate(10), 0, 720, 4, 0) { errors += it })
+        assertNull(FrameBuffer.toArgb(ByteBuffer.allocate(10), 0, 720, 4, 0, onError = { errors += it }))
         assertTrue(errors.isNotEmpty())
     }
 
