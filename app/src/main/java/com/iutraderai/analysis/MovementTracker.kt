@@ -3,39 +3,60 @@ package com.iutraderai.analysis
 import kotlin.math.abs
 
 /**
- * Leitura do movimento atual em tempo real, separada da tendência geral.
- * Também identifica impulsos bruscos de preço para o detector de reversão.
+ * Leitura do movimento atual e detecção de impulso brusco ao vivo.
+ * A janela acumula deslocamento por até 450ms; assim, a leitura não perde
+ * uma queda/subida rápida quando a captura processa muitos quadros por segundo.
  */
 class MovementTracker {
     var direction: CandleDirection? = null
         private set
     var isBrusque: Boolean = false
         private set
-    private var referenceY: Int? = null
+    var brusqueDirection: CandleDirection? = null
+        private set
+
+    private var previousY: Int? = null
+    private var windowStartY: Int? = null
+    private var windowStartedAt = 0L
     private var lastEventAt = 0L
     private var brusqueUntil = 0L
 
     fun onPriceY(y: Int, now: Long): CandleDirection? {
-        val reference = referenceY
-        if (reference == null) {
-            referenceY = y
+        val previous = previousY
+        val start = windowStartY
+        if (previous == null || start == null) {
+            previousY = y
+            windowStartY = y
+            windowStartedAt = now
             return current(now)
         }
-        val deltaY = y - reference
-        when {
-            // Mudança maior costuma ser rolagem/reescalonamento da tela.
-            abs(deltaY) > 120 -> referenceY = y
-            abs(deltaY) >= 2 -> {
-                direction = if (deltaY < 0) CandleDirection.ALTA else CandleDirection.BAIXA
-                referenceY = y
-                lastEventAt = now
-                // Exige deslocamento forte: 24px ou mais em um intervalo de captura
-                // (~450ms). Oscilações pequenas não são impulso brusco.
-                if (abs(deltaY) >= 24) {
-                    isBrusque = true
-                    brusqueUntil = now + 1_800L
-                }
-            }
+
+        val step = y - previous
+        if (abs(step) > 120) {
+            // Salto grande costuma ser reescala/troca de cena, não preço.
+            previousY = y
+            windowStartY = y
+            windowStartedAt = now
+            return current(now)
+        }
+
+        if (abs(step) >= 2) {
+            direction = if (step < 0) CandleDirection.ALTA else CandleDirection.BAIXA
+            lastEventAt = now
+        }
+
+        val elapsed = now - windowStartedAt
+        val windowDelta = y - start
+        if (elapsed in 0..450 && abs(windowDelta) >= 24 && !isBrusque) {
+            brusqueDirection = if (windowDelta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
+            isBrusque = true
+            brusqueUntil = now + 1_800L
+        }
+
+        previousY = y
+        if (elapsed > 450L) {
+            windowStartY = y
+            windowStartedAt = now
         }
         return current(now)
     }
@@ -46,16 +67,18 @@ class MovementTracker {
             step >= 0.004 -> {
                 direction = CandleDirection.ALTA
                 lastEventAt = now
-                if (step >= 0.025) {
+                if (step >= 0.025 && !isBrusque) {
                     isBrusque = true
+                    brusqueDirection = CandleDirection.ALTA
                     brusqueUntil = now + 1_800L
                 }
             }
             step <= -0.004 -> {
                 direction = CandleDirection.BAIXA
                 lastEventAt = now
-                if (step <= -0.025) {
+                if (step <= -0.025 && !isBrusque) {
                     isBrusque = true
+                    brusqueDirection = CandleDirection.BAIXA
                     brusqueUntil = now + 1_800L
                 }
             }
@@ -66,13 +89,17 @@ class MovementTracker {
     fun current(now: Long): CandleDirection? {
         if (brusqueUntil > 0L && now >= brusqueUntil) {
             isBrusque = false
+            brusqueDirection = null
             brusqueUntil = 0L
         }
         if (lastEventAt > 0L && now - lastEventAt >= 1_800L) {
             direction = CandleDirection.NEUTRO
             lastEventAt = 0L
-            referenceY = null
+            previousY = null
+            windowStartY = null
+            windowStartedAt = 0L
             isBrusque = false
+            brusqueDirection = null
             brusqueUntil = 0L
         }
         return direction
