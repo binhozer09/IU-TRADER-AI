@@ -24,10 +24,7 @@ class FactorMemory(private val alpha: Double = 0.45) {
         val out = linkedMapOf<String, Double>()
         for ((k, v) in factors) {
             val prev = smoothed[k]
-            // Virada forte de sinal: memória antiga não segura a leitura
-            // na direção anterior (gráfico caindo lido como alta, 30/12).
-            val a = if (prev != null && prev * v < 0 && abs(v) >= 0.35) 0.85 else alpha
-            val s = if (prev == null) v else prev + a * (v - prev)
+            val s = if (prev == null) v else prev + alpha * (v - prev)
             smoothed[k] = s
             out[k] = s.coerceIn(-1.0, 1.0)
         }

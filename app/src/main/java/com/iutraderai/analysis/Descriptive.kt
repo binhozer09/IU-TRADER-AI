@@ -102,7 +102,7 @@ class TrendStabilizer(private val confirmFrames: Int = 3) {
         val needed = when {
             // Oposto forte não fica preso na histerese segurando a
             // direção antiga enquanto o gráfico já virou (30/12).
-            abs(score) >= 0.65 -> 1
+            abs(score) >= 0.65 -> 2
             regime == MarketRegime.LATERAL || regime == MarketRegime.VOLATIL -> confirmFrames + 2
             confidence < 0.40 -> confirmFrames + 1
             abs(score) >= 0.62 && confidence >= 0.68 -> 2
