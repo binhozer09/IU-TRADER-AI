@@ -22,19 +22,13 @@ object CandleAnchorTracker {
     fun capture(candles: List<Candle>, entryY: Int): CandleAnchor? {
         if (candles.isEmpty()) return null
         val ordered = candles.sortedBy { it.centerX }
-        val index = ordered.indexOfLast {
+        // A linha horizontal pode atravessar vários candles. Usamos o mais
+        // recente cujo pavio realmente contém o preço de entrada.
+        val candle = ordered.lastOrNull {
             entryY >= it.wickTopPx && entryY <= it.wickBottomPx &&
                 it.wickBottomPx > it.wickTopPx
-        }
-        if (index < 0) return null
-        return captureAt(ordered, index, entryY)
-    }
-
-    /** Captura um candle específico mantendo o contexto dos vizinhos do gráfico. */
-    private fun captureAt(ordered: List<Candle>, index: Int, entryY: Int): CandleAnchor? {
-        val candle = ordered.getOrNull(index) ?: return null
-        if (entryY < candle.wickTopPx || entryY > candle.wickBottomPx ||
-            candle.wickBottomPx <= candle.wickTopPx) return null
+        } ?: return null
+        val index = ordered.indexOf(candle)
         val rangePx = (candle.wickBottomPx - candle.wickTopPx).toDouble()
         val entryFraction = ((entryY - candle.wickTopPx) / rangePx).coerceIn(0.0, 1.0)
         val priceRange = (candle.high - candle.low).coerceAtLeast(0.000001)
@@ -94,21 +88,67 @@ object CandleAnchorTracker {
         val span = (matched.wickBottomPx - matched.wickTopPx).coerceAtLeast(1)
         return (matched.wickTopPx + span * anchor.entryWickFraction).toInt()
     }
-    /** Captura as assinaturas de todos os candles atravessados pela linha de entrada. */
-    fun captureAll(candles: List<Candle>, entryY: Int): List<CandleAnchor> {
+
+    /**
+     * Âncoras de vários candles fechados recentes (1.25): a linha fica
+     * GRUDADA no nível/candle da compra mesmo se o gráfico mudar de
+     * posição, escala ou zoom. Cada âncora guarda onde o Y da compra
+     * fica em relação ao pavio daquele candle (fração pode sair de
+     * 0..1 para candles que a linha não atravessa). Reencontrando os
+     * mesmos candles no quadro atual, cada um implica o Y atual do
+     * nível da compra; a mediana é o Y grudado no gráfico.
+     * O candle em formação fica fora: ele muda de forma a cada quadro.
+     */
+    fun captureAll(candles: List<Candle>, entryY: Int, maxAnchors: Int = 10): List<CandleAnchor> {
         if (candles.isEmpty()) return emptyList()
         val ordered = candles.sortedBy { it.centerX }
-        return ordered.indices.mapNotNull { index -> captureAt(ordered, index, entryY) }
+        val pool = if (ordered.size >= 4) ordered.dropLast(1) else ordered
+        val widths = ordered.map { it.widthPx.toDouble() }.sorted()
+        val medianWidth = widths.getOrNull(widths.size / 2)?.coerceAtLeast(1.0) ?: 1.0
+        return pool.takeLast(maxAnchors).mapNotNull { candle ->
+            val span = candle.wickBottomPx - candle.wickTopPx
+            if (span < 8) return@mapNotNull null
+            // 1.26: só âncoras perto do nível da compra. Extrapolar de
+            // candle longe amplifica erro de pavio e deslocava a linha
+            // sistematicamente (acima do nível) e fazia oscilar.
+            val frac = (entryY - candle.wickTopPx).toDouble() / span.toDouble()
+            if (frac < -1.0 || frac > 2.0) return@mapNotNull null
+            val index = ordered.indexOf(candle)
+            val priceRange = (candle.high - candle.low).coerceAtLeast(0.000001)
+            val body = abs(candle.close - candle.open)
+            val upper = (candle.high - max(candle.open, candle.close)).coerceAtLeast(0.0)
+            val lower = (minOf(candle.open, candle.close) - candle.low).coerceAtLeast(0.0)
+            CandleAnchor(
+                direction = candle.direction,
+                bodyRatio = (body / priceRange).coerceIn(0.0, 1.0),
+                upperWickRatio = (upper / priceRange).coerceIn(0.0, 1.0),
+                lowerWickRatio = (lower / priceRange).coerceIn(0.0, 1.0),
+                widthRatio = (candle.widthPx / medianWidth).coerceIn(0.1, 10.0),
+                neighbors = (-2..2).mapNotNull { offset ->
+                    ordered.getOrNull(index + offset)?.direction
+                },
+                // Sem clamp: extrapola o nível da compra a partir
+                // deste candle mesmo se a linha não o atravessa.
+                entryWickFraction = frac
+            )
+        }
     }
 
-    /** Localiza cada assinatura e usa a mediana para reduzir saltos por uma correspondência isolada. */
+    /**
+     * Y atual do nível da compra pela mediana das âncoras reencontradas.
+     * Exige pelo menos 2 âncoras concordando (ou 1 se só havia 1);
+     * senão null e quem chama mantém o último Y / usa a fração da região.
+     */
     fun locateMedian(anchors: List<CandleAnchor>, candles: List<Candle>): Int? {
         if (anchors.isEmpty() || candles.isEmpty()) return null
-        val positions = anchors.mapNotNull { locate(it, candles) }.sorted()
-        if (positions.isEmpty()) return null
-        val middle = positions.size / 2
-        return if (positions.size % 2 == 1) positions[middle]
-        else ((positions[middle - 1].toLong() + positions[middle].toLong()) / 2L).toInt()
+        val ys = anchors.mapNotNull { locate(it, candles) }.sorted()
+        if (ys.isEmpty()) return null
+        if (anchors.size >= 3 && ys.size < 3) return null
+        val median = ys[ys.size / 2]
+        // 1.26: descarta âncoras discrepantes (candle errado/ruído) e
+        // tira a média das que concordam: sem deslocamento sistemático.
+        val inliers = ys.filter { kotlin.math.abs(it - median) <= 12 }
+        if (inliers.size < 2 && ys.size >= 3) return null
+        return inliers.average().toInt()
     }
-
 }

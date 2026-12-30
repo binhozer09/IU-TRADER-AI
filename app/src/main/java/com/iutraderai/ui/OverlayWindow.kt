@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -19,7 +20,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.iutraderai.analysis.RectPx
-import com.iutraderai.log.LogStore
 
 /** Geometria pura (testável): mantém a janela dentro da tela atual. */
 object OverlayGeometry {
@@ -63,6 +63,7 @@ class OverlayWindow(
     private val trendText = TextView(context)
     private val readingText = TextView(context)
     private val nextMoveText = TextView(context)
+    private val detailText = TextView(context)
     private val accuracyText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
@@ -78,6 +79,24 @@ class OverlayWindow(
     private var botMarkerView: BotMarkerView? = null
     @Volatile private var botMarkerBounds: RectPx? = null
     private var botMarkerExpiry: Runnable? = null
+    // TRAVA da linha roxa (1.22): uma vez desenhada no Y absoluto da
+    // compra, NADA reposiciona, apaga-redesenha ou reinicia o prazo
+    // até expirar — nem novo ciclo, nem recalibragem/mudança de cena
+    // (apertar botão na plataforma muda a cena, reseta o ciclo e um
+    // novo início tentava redesenhar em outro Y: era o pulo), nem
+    // clearBotMarker comum. Só hide() (fechar tudo) força a remoção.
+    @Volatile private var botMarkerFrozenUntilElapsed = 0L
+    private var botMarkerGeneration = 0
+    private var botMarkerFrozenLeft = 0
+    private var botMarkerFrozenY = 0
+    private var botMarkerFrozenRight = 0
+    private var botMarkerTick: Runnable? = null
+    private var botMarkerParams: WindowManager.LayoutParams? = null
+    private var botMarkerHeightPx = 0
+    private var progressTemplate: String? = null
+
+    fun isBotMarkerFrozen(): Boolean =
+        SystemClock.elapsedRealtime() < botMarkerFrozenUntilElapsed
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -134,7 +153,6 @@ class OverlayWindow(
         }
         val btnClose = Button(context).apply {
             text = "\u2715"; textSize = 11f; setOnClickListener {
-                LogStore.log("overlay", "botao fechar tocado pelo usuario")
                 onClose()
             }
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(28))
@@ -169,6 +187,12 @@ class OverlayWindow(
         // detalhes técnicos e botão de calibragem.
         bodyViews.add(row("↗", trendText))
         bodyViews.add(row("◎", readingText))
+        detailText.apply {
+            text = "Detalhe: aguardando"; textSize = 13f
+            setTextColor(0xFFB0BEC5.toInt())
+            setPadding(dp(34), dp(2), 0, dp(6))
+        }
+        bodyViews.add(detailText)
         bodyViews.add(nextMoveText)
         accuracyText.apply {
             text = "BOT  •  Acertos: 0   Erros: 0"
@@ -241,7 +265,6 @@ class OverlayWindow(
         } catch (t: Throwable) {
             // View removida pelo sistema: marca para a vigia reexibir.
             added = false
-            LogStore.logError("overlay", "updateViewLayout falhou ($reason); janela sera reexibida pela vigia", t)
         }
     }
 
@@ -255,7 +278,6 @@ class OverlayWindow(
         val oldX = params.x; val oldY = params.y
         clampToScreen()
         if (params.x != oldX || params.y != oldY) {
-            LogStore.log("overlay", "reposicionada para dentro da tela ($reason): ($oldX,$oldY) -> (${params.x},${params.y}) tela=${screenSize()}")
             updateLayout(reason)
         } else {
             refreshCachedBounds()
@@ -272,22 +294,18 @@ class OverlayWindow(
                 try { wm.removeViewImmediate(root) } catch (_: Throwable) { }
             }
             wm.addView(root, params); added = true
-            LogStore.log("overlay", "janela flutuante exibida em (${params.x},${params.y}) tela=${screenSize()}")
             root.post { refreshCachedBounds() }
             true
         } catch (t: Throwable) {
             added = false
-            LogStore.logError("overlay", "falha ao exibir janela flutuante (permissao de sobreposicao?)", t)
             false
         }
     }
 
     fun hide(reason: String) {
-        clearBotMarker()
+        clearBotMarker(force = true)
         if (!added) return
-        LogStore.log("overlay", "removendo janela flutuante: $reason")
         try { wm.removeView(root) } catch (t: Throwable) {
-            LogStore.logError("overlay", "falha ao remover janela ($reason)", t)
         }
         added = false
     }
@@ -307,7 +325,6 @@ class OverlayWindow(
         params.width = (OverlayGeometry.widthDp(minimized, screenWidthDp()) * density).toInt()
         titleText.textSize = if (minimized) 16f else 21f
         btnMin.text = if (minimized) "\u2922" else "\u2014"
-        LogStore.log("overlay", if (minimized) "minimizada; sinal e etapa da análise permanecem visíveis" else "expandida")
         updateLayout("minimizar/restaurar")
         root.post { ensureVisible("minimizar/restaurar") }
     }
@@ -329,60 +346,11 @@ class OverlayWindow(
     fun botMarkerBoundsOnScreen(): RectPx? = botMarkerBounds
 
     /**
-     * Desenha uma linha roxa em uma camada transparente de tela inteira.
-     * chartRegion vem do bitmap da captura; escalamos para o display real.
+     * Desenha a linha roxa no Y ABSOLUTO da tela capturado no instante
+     * da compra e congela esse pixel por [durationMs]. Enquanto
+     * congelada, qualquer chamada nova é ignorada por completo: não
+     * muda o Y, não muda esquerda/direita, não reinicia o prazo.
      */
-    fun showBotMarker(
-        anchorPrice: Double,
-        chartRegion: RectPx?,
-        durationMs: Long = 30_000L,
-        captureWidth: Int,
-        captureHeight: Int
-    ) {
-        if (chartRegion == null || !anchorPrice.isFinite() || chartRegion.height < 2 ||
-            captureWidth < 1 || captureHeight < 1) {
-            LogStore.log("marcador", "linha não desenhada: dados inválidos region=$chartRegion price=$anchorPrice captura=${captureWidth}x$captureHeight")
-            return
-        }
-        val dm = context.resources.displayMetrics
-        val screenW = dm.widthPixels
-        val screenH = dm.heightPixels
-        val sx = screenW.toFloat() / captureWidth.toFloat()
-        val sy = screenH.toFloat() / captureHeight.toFloat()
-        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
-        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
-        val y = ((chartRegion.bottom - 1 - anchorPrice.coerceIn(0.0, 1.0) *
-            (chartRegion.height - 1)) * sy).toInt().coerceIn(0, screenH - 1)
-        val density = dm.density
-        val marker = botMarkerView ?: BotMarkerView(context).also { botMarkerView = it }
-        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; this.y = 0 }
-        try {
-            if (marker.parent == null) wm.addView(marker, lp) else wm.updateViewLayout(marker, lp)
-            marker.invalidate()
-            val half = (3f * density).toInt().coerceAtLeast(2)
-            botMarkerBounds = RectPx(left, y - half, right, y + half)
-            LogStore.log("marcador", "LINHA ROXA exibida x=$left..$right y=$y anchor=$anchorPrice captura=${captureWidth}x$captureHeight display=${screenW}x$screenH")
-            botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
-            val expiry = Runnable { clearBotMarker() }
-            botMarkerExpiry = expiry
-            markerHandler.postDelayed(expiry, durationMs)
-        } catch (t: Throwable) {
-            LogStore.logError("marcador", "falha ao desenhar linha roxa", t)
-            clearBotMarker()
-        }
-    }
-
-    /** Exibe a linha no Y exato detectado no quadro capturado. */
     fun showBotMarkerAtY(
         yCapture: Int,
         chartRegion: RectPx?,
@@ -390,93 +358,193 @@ class OverlayWindow(
         captureWidth: Int,
         captureHeight: Int
     ) {
+        if (isBotMarkerFrozen()) return
         if (chartRegion == null || captureWidth < 1 || captureHeight < 1) return
-        val dm = context.resources.displayMetrics
-        val screenW = dm.widthPixels
-        val screenH = dm.heightPixels
+        // Tamanho REAL da tela (inclui barras/cutout), igual ao da
+        // captura. displayMetrics exclui barra de navegação e muda
+        // quando as barras aparecem/somem: escalar por ele deslocava
+        // a linha ao tocar na plataforma.
+        val (screenW, screenH) = screenSize()
         val sx = screenW.toFloat() / captureWidth.toFloat()
         val sy = screenH.toFloat() / captureHeight.toFloat()
         val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
         val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
         val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
-        val density = dm.density
-        val marker = botMarkerView ?: BotMarkerView(context).also { botMarkerView = it }
-        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+        // Exclusão da captura em coordenadas da CAPTURA (não da tela),
+        // faixa fina com folga pro brilho/sombra da linha: a análise
+        // ignora só esses pixels, sem perder candle nenhum.
+        val halfCap = 14
+        val captureBand = RectPx(chartRegion.left, yCapture - halfCap,
+            chartRegion.right, yCapture + halfCap)
+        showFrozenMarker(left, y, right, durationMs, captureBand)
+    }
+
+    /** Compatibilidade: mesma trava, Y absoluto calculado uma única vez. */
+    fun showBotMarker(
+        anchorPrice: Double,
+        chartRegion: RectPx?,
+        durationMs: Long = 30_000L,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        if (isBotMarkerFrozen()) return
+        if (chartRegion == null || !anchorPrice.isFinite() || chartRegion.height < 2 ||
+            captureWidth < 1 || captureHeight < 1) return
+        val yCapture = (chartRegion.bottom - 1 - anchorPrice.coerceIn(0.0, 1.0) *
+            (chartRegion.height - 1)).toInt()
+        showBotMarkerAtY(yCapture, chartRegion, durationMs, captureWidth, captureHeight)
+    }
+
+    /**
+     * Janela PRÓPRIA só da linha (1.24): fina, largura da tela,
+     * gravity TOP|START, x=0, y=pixel absoluto congelado na compra.
+     * Adicionada UMA vez e nunca mais tocada durante os 30s: sem
+     * updateViewLayout, sem remover/reanexar, sem redesenhar — não
+     * existe caminho pra ela pular. Só é removida ao expirar.
+     */
+    /**
+     * Recorte do segmento (1.26): só sobre o gráfico. Não passa por
+     * cima da janelinha do app (se o Y cruza a janela, começa depois
+     * dela) nem do painel/botões da direita (teto em 86,5% da tela).
+     */
+    private fun clipMarkerSegment(left: Int, right: Int, y: Int, screenW: Int): Pair<Int, Int> {
+        var l = left
+        var r = minOf(right, (screenW * 0.865f).toInt())
+        val b = cachedBounds
+        if (y in b.top..b.bottom && l < b.right + 6 && b.left < r) {
+            l = maxOf(l, b.right + 6)
+        }
+        if (r < l + 40) r = minOf(screenW, l + 40)
+        return l to r
+    }
+
+    private fun markerLayoutParams(frozenY: Int, heightPx: Int, left: Int, widthPx: Int): WindowManager.LayoutParams {
+        return WindowManager.LayoutParams(
+            widthPx.coerceAtLeast(40), heightPx,
             if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; this.y = 0 }
-        try {
-            if (marker.parent == null) wm.addView(marker, lp) else wm.updateViewLayout(marker, lp)
-            marker.invalidate()
-            val half = (3f * density).toInt().coerceAtLeast(2)
-            botMarkerBounds = RectPx(left, y - half, right, y + half)
-            botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
-            val expiry = Runnable { clearBotMarker() }
-            botMarkerExpiry = expiry
-            markerHandler.postDelayed(expiry, durationMs)
-        } catch (t: Throwable) {
-            LogStore.logError("marcador", "falha ao desenhar linha pela coordenada de captura", t)
-            clearBotMarker()
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START; x = left; y = frozenY - heightPx / 2
+            windowAnimations = 0
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
         }
     }
 
-    /** Reposiciona a linha pelo Y calculado a partir do preço real e do eixo atual. */
+    private fun showFrozenMarker(left: Int, y: Int, right: Int, durationMs: Long, captureBand: RectPx? = null) {
+        if (isBotMarkerFrozen()) return
+        val density = context.resources.displayMetrics.density
+        // Altura PAR: centro da janelinha = Y exato da compra, sem
+        // deslocamento de meio pixel/divisão inteira.
+        val heightPx = ((16f * density).toInt().coerceAtLeast(12) / 2) * 2
+        val (screenW, _) = screenSize()
+        val (segLeft, segRight) = clipMarkerSegment(left, right, y, screenW)
+        // View nova a cada entrada: nenhum estado da anterior reaproveitado.
+        val marker = BotMarkerView(context)
+        botMarkerView = marker
+        val generation = ++botMarkerGeneration
+        botMarkerFrozenLeft = segLeft; botMarkerFrozenY = y; botMarkerFrozenRight = segRight
+        botMarkerFrozenUntilElapsed = SystemClock.elapsedRealtime() + durationMs
+        // Linha no centro da janelinha fina; a posição na tela é o y
+        // da janela, congelado na compra e nunca atualizado.
+        marker.setLine(0f, heightPx / 2f, (segRight - segLeft).toFloat(), 3f * density)
+        try {
+            val mp = markerLayoutParams(y, heightPx, segLeft, segRight - segLeft)
+            botMarkerParams = mp; botMarkerHeightPx = heightPx
+            wm.addView(marker, mp)
+            val half = (3f * density).toInt().coerceAtLeast(2)
+            botMarkerBounds = captureBand ?: RectPx(segLeft, y - half, segRight, y + half)
+            botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
+            val expiry = Runnable {
+                if (generation == botMarkerGeneration &&
+                    SystemClock.elapsedRealtime() >= botMarkerFrozenUntilElapsed) {
+                    clearBotMarker(force = true)
+                }
+            }
+            botMarkerExpiry = expiry
+            markerHandler.postDelayed(expiry, durationMs)
+            startMarkerTick(generation)
+            renderProgressCountdown()
+        } catch (t: Throwable) {
+            if (generation == botMarkerGeneration) clearBotMarker(force = true)
+        }
+    }
+
+    /**
+     * Tique próprio de 200ms, desacoplado dos quadros: o contador anda
+     * pelo tempo real mesmo se a tela ficar estática/sem quadro novo
+     * (antes só atualizava quando um quadro era processado e pulava
+     * segundos, de 2 em 2). Não toca na janela da linha.
+     */
+    private fun startMarkerTick(generation: Int) {
+        botMarkerTick?.let { markerHandler.removeCallbacks(it) }
+        val tick = object : Runnable {
+            override fun run() {
+                if (generation != botMarkerGeneration) return
+                if (!isBotMarkerFrozen()) return
+                // Só o contador. A janela da linha NÃO é tocada aqui:
+                // nada de pin, reanexar ou updateViewLayout.
+                renderProgressCountdown()
+                markerHandler.postDelayed(this, 200L)
+            }
+        }
+        botMarkerTick = tick
+        markerHandler.postDelayed(tick, 200L)
+    }
+
+    private val secondsPattern = Regex("""\b\d{1,2}\s*(s|seg|segundos)\b""")
+
+    /** Segundos restantes pelo relógio real: 30 na compra, 29, 28... */
+    private fun remainingSeconds(): Int {
+        val ms = botMarkerFrozenUntilElapsed - SystemClock.elapsedRealtime()
+        return ((ms + 999L) / 1000L).toInt().coerceIn(0, 30)
+    }
+
+    private fun withCorrectedSeconds(message: String): String {
+        if (!isBotMarkerFrozen()) return message
+        return secondsPattern.replaceFirst(message, "${remainingSeconds()}s")
+    }
+
+    private fun renderProgressCountdown() {
+        val template = progressTemplate ?: return
+        if (!isBotMarkerFrozen()) return
+        if (System.currentTimeMillis() < cycleMessageUntil) return
+        val text = withCorrectedSeconds(template)
+        if (nextMoveText.text.toString() != text) {
+            nextMoveText.text = text
+            nextMoveText.setTextColor(botDirectionColor(template))
+        }
+    }
+
+    // 1.29: NÃO existe função de mover a linha. A janela nasce no
+    // pixel absoluto da compra (showFrozenMarker) e nenhum caminho
+    // chama updateViewLayout nela durante os 30s. O antigo
+    // moveBotMarkerToCaptureY (âncoras/gate) foi removido: era por
+    // ele que a linha subia junto com o gráfico.
+
+    /** Compatibilidade antiga: reposicionar direto continua proibido. */
     fun updateBotMarkerAtY(
         yCapture: Float,
         chartRegion: RectPx?,
         captureWidth: Int,
         captureHeight: Int
-    ) {
-        val marker = botMarkerView ?: return
-        if (marker.parent == null || chartRegion == null || !yCapture.isFinite() ||
-            captureWidth < 1 || captureHeight < 1) return
-        val dm = context.resources.displayMetrics
-        val screenW = dm.widthPixels
-        val screenH = dm.heightPixels
-        val sx = screenW.toFloat() / captureWidth.toFloat()
-        val sy = screenH.toFloat() / captureHeight.toFloat()
-        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
-        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
-        val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
-        val density = dm.density
-        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
-        marker.invalidate()
-        val half = (3f * density).toInt().coerceAtLeast(2)
-        botMarkerBounds = RectPx(left, y - half, right, y + half)
-    }
+    ) { /* linha congelada no pixel da compra: nunca move */ }
 
-    /** Atualiza a posição da linha existente sem reiniciar seus 30 segundos. */
+    /** Reposicionar a linha congelada é proibido: no-op permanente. */
     fun updateBotMarker(
         anchorPrice: Double,
         chartRegion: RectPx?,
         captureWidth: Int,
         captureHeight: Int
-    ) {
-        val marker = botMarkerView ?: return
-        if (marker.parent == null || chartRegion == null || !anchorPrice.isFinite() ||
-            chartRegion.height < 2 || captureWidth < 1 || captureHeight < 1) return
-        val dm = context.resources.displayMetrics
-        val screenW = dm.widthPixels
-        val screenH = dm.heightPixels
-        val sx = screenW.toFloat() / captureWidth.toFloat()
-        val sy = screenH.toFloat() / captureHeight.toFloat()
-        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
-        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
-        val y = ((chartRegion.bottom - 1 - anchorPrice.coerceIn(0.0, 1.0) *
-            (chartRegion.height - 1)) * sy).toInt().coerceIn(0, screenH - 1)
-        val density = dm.density
-        marker.setLine(left.toFloat(), y.toFloat(), right.toFloat(), 3f * density)
-        marker.invalidate()
-        val half = (3f * density).toInt().coerceAtLeast(2)
-        botMarkerBounds = RectPx(left, y - half, right, y + half)
-    }
+    ) { /* linha fixa no Y da compra até expirar */ }
 
     private class BotMarkerView(context: Context) : View(context) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -497,13 +565,23 @@ class OverlayWindow(
         }
     }
 
-    fun clearBotMarker() {
+    fun clearBotMarker(force: Boolean = false) {
+        // Durante os 30s, clear comum (novo ciclo, recalibragem, quadro
+        // sem linha de preço) NÃO apaga a linha congelada.
+        if (!force && isBotMarkerFrozen()) return
+        botMarkerGeneration++
+        botMarkerFrozenUntilElapsed = 0L
+        progressTemplate = null
+        botMarkerTick?.let { markerHandler.removeCallbacks(it) }
+        botMarkerTick = null
         botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
         botMarkerExpiry = null
         botMarkerView?.let { view ->
             try { if (view.parent != null) wm.removeView(view) } catch (_: Throwable) { }
         }
+        botMarkerView = null
         botMarkerBounds = null
+        botMarkerParams = null
     }
 
     /** A calibragem é automática; só informa a etapa, sem botão na janela. */
@@ -535,16 +613,43 @@ class OverlayWindow(
         accuracyText.text = "BOT  •  Acertos: $hits   Erros: $misses"
     }
 
+    private fun botDirectionColor(message: String): Int {
+        val value = message.uppercase()
+        return when {
+            value.contains("COMPRA") || value.contains("SUBIDA") ||
+                value.contains("SUBIR") || value.contains("ALTA /") ->
+                0xFF4CAF50.toInt()
+            value.contains("VENDA") || value.contains("DESCIDA") ||
+                value.contains("DESCER") || value.contains("BAIXA /") ||
+                value.contains("NÃO CONFIRMADA") || value.contains("CONTRA A HIPÓTESE") ||
+                value.contains("FALHOU") ->
+                0xFFF44336.toInt()
+            else -> 0xFFFFD54F.toInt()
+        }
+    }
+
     fun setAnalysisProgress(message: String) {
         if (System.currentTimeMillis() < cycleMessageUntil) return
-        nextMoveText.text = message
-        nextMoveText.setTextColor(0xFFFFD54F.toInt())
+        // 1.26: contando os 30s da marcação, o painel FICA na tela da
+        // marcação com o contador. Mensagem sem contador (ex.: voltar
+        // pro NEUTRO no meio) não sobrescreve — era o pisca-pisca.
+        if (isBotMarkerFrozen() && progressTemplate != null &&
+            !secondsPattern.containsMatchIn(message)) return
+        // Guarda o molde da mensagem do contador: o tique de 200ms
+        // reexibe com o segundo certo pelo relógio real, e mensagem
+        // atrasada de quadro velho nunca mostra número pulado/velho.
+        if (isBotMarkerFrozen() && secondsPattern.containsMatchIn(message)) {
+            progressTemplate = message
+        }
+        nextMoveText.text = withCorrectedSeconds(message)
+        nextMoveText.setTextColor(botDirectionColor(message))
     }
 
     fun showCycleResult(message: String, durationMs: Long = 1_400L) {
+        if (isBotMarkerFrozen() && progressTemplate != null) return
         cycleMessageUntil = System.currentTimeMillis() + durationMs
         nextMoveText.text = message
-        nextMoveText.setTextColor(if (message.contains("FALHOU")) 0xFFF44336.toInt() else 0xFF4CAF50.toInt())
+        nextMoveText.setTextColor(botDirectionColor(message))
     }
 
     /**
@@ -564,9 +669,14 @@ class OverlayWindow(
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
         confidence: Double = -1.0,
-        detail: String = ""
+        detail: String = "",
+        currentDirection: com.iutraderai.analysis.CandleDirection? = null,
+        detailDisplay: String = ""
     ) {
-        val (trendLabel, color) = when (trend) {
+        // A tendência geral é calculada pelos candles fechados e mantém
+        // sua própria força. O candle em formação é mostrado separadamente,
+        // para não rotular uma subida atual como "baixa fraca" (ou vice-versa).
+        val (trendLabel, trendColor) = when (trend) {
             com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
             com.iutraderai.analysis.Trend.BAIXA -> "Baixa" to 0xFFF44336.toInt()
             com.iutraderai.analysis.Trend.LATERAL -> "Lateral" to 0xFFFFD54F.toInt()
@@ -578,14 +688,21 @@ class OverlayWindow(
             com.iutraderai.analysis.TrendStrength.FRACA -> " fraca"
             com.iutraderai.analysis.TrendStrength.INDEFINIDA -> ""
         }
-        trendText.text = "Tendência: $trendLabel$strengthLabel" + if (provisional && candleCount >= 3) " (provisória)" else ""
-        trendText.setTextColor(color)
-        if (trend == com.iutraderai.analysis.Trend.INSUFICIENTE) {
-            readingText.text = "Leitura: AGUARDANDO LEITURA"
-            readingText.setTextColor(0xFFFFD54F.toInt())
-        } else {
-            readingText.text = "Leitura: ${trendLabel.uppercase()} EM TEMPO REAL"
-            readingText.setTextColor(color)
+        trendText.text = "Tendência geral: $trendLabel$strengthLabel" +
+            if (provisional && candleCount >= 3) " (provisória)" else ""
+        trendText.setTextColor(trendColor)
+
+        val (movementLabel, movementColor) = when (currentDirection) {
+            com.iutraderai.analysis.CandleDirection.ALTA -> "SUBINDO" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.CandleDirection.BAIXA -> "DESCENDO" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.CandleDirection.NEUTRO -> "SEM MOVIMENTO" to 0xFFFFD54F.toInt()
+            null -> "AGUARDANDO MOVIMENTO" to 0xFFFFD54F.toInt()
+        }
+        readingText.text = "Movimento atual: $movementLabel"
+        readingText.setTextColor(movementColor)
+        // Linha de detalhe só pra exibição; não alimenta o bot.
+        if (detailDisplay.isNotEmpty() && detailText.text.toString() != detailDisplay) {
+            detailText.text = detailDisplay
         }
 
     }
@@ -606,6 +723,8 @@ class OverlayWindow(
 
     /** Limpa o sinal expirado sem alterar a leitura descritiva do gráfico. */
     fun clearNextMove() {
+        // Contando a marcação: não troca o painel no meio da contagem.
+        if (isBotMarkerFrozen() && progressTemplate != null) return
         signalToken++
         cycleMessageUntil = 0L
         nextMoveText.text = "ANALISANDO O GRÁFICO\nGerando uma nova previsão interna."

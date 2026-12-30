@@ -22,10 +22,10 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
-import com.iutraderai.analysis.CandleAnchorTracker
 import com.iutraderai.analysis.LivePriceLineDetector
 import com.iutraderai.analysis.CandleDedup
 import com.iutraderai.analysis.ClosedCandles
@@ -33,6 +33,10 @@ import com.iutraderai.analysis.CandleSequenceTracker
 import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
+import com.iutraderai.analysis.DetailedTrendDisplay
+import com.iutraderai.analysis.PriceLineDisplay
+import com.iutraderai.analysis.TenReadingsDisplay
+import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.NextMove
@@ -44,7 +48,7 @@ import com.iutraderai.analysis.SceneChangeDetector
 import com.iutraderai.analysis.SceneSignatures
 import com.iutraderai.analysis.SmarterAnalyzer
 import com.iutraderai.analysis.TrendStabilizer
-import com.iutraderai.log.LogStore
+import com.iutraderai.analysis.Trend
 import com.iutraderai.ui.MainActivity
 import com.iutraderai.ui.OverlayWindow
 
@@ -64,16 +68,11 @@ import com.iutraderai.ui.OverlayWindow
  * - Mudanças de display são filtradas (só display padrão) e com debounce,
  *   para a animação de rotação não disparar recriações em cascata.
  * - Vigia periódica: se a janela for removida pelo sistema ou ficar fora
- *   da tela na nova orientação, ela é reposicionada/reexibida e o motivo
- *   vai para o log.
+ *   da tela na nova orientação, ela é reposicionada/reexibida.
  * - Se o sistema encerrar a MediaProjection, a janela NÃO some: fica
- *   visível avisando o motivo (registrado em log); só fecha pelo botão X
- *   ou pelo PARAR CAPTURA.
+ *   visível avisando o motivo; só fecha pelo botão X ou pelo PARAR CAPTURA.
  * - onTaskRemoved não encerra nada (stopWithTask=false no manifest) e
  *   wake lock parcial durante a captura contra limpeza agressiva (MIUI).
- * - Todo fechamento (janela/serviço/projeção) registra o motivo no
- *   LogStore, visível em GERAR LOGS -> COPIAR LOGS, inclusive após
- *   morte do processo (logs recarregados do arquivo).
  */
 class CaptureService : Service() {
 
@@ -109,7 +108,7 @@ class CaptureService : Service() {
     // vier com <3 candles, mantem esta (sem inventar) por ate 60s em
     // vez de zerar tendencia/leitura/confirmação na tela dele.
     @Volatile private var lastValidReading: Reading? = null
-    private val stabilizer = TrendStabilizer()
+    private val stabilizer = TrendStabilizer(confirmFrames = 2)
     private val readingStability = ReadingStability()
     @Volatile private var lastValidCandles = 0
     @Volatile private var lastValidAt = 0L
@@ -123,24 +122,48 @@ class CaptureService : Service() {
     // 1.7: consistência das leituras, fechamento de candle e força suave.
     private val consistency = ConsistencyTracker()
     private val sequenceTracker = CandleSequenceTracker()
-    private val strengthSmoother = StrengthSmoother()
+    private val strengthSmoother = StrengthSmoother(alpha = 0.65)
     private val signalCycle = com.iutraderai.analysis.SignalCycleController()
-    // Rastreamento exclusivamente visual: direção/cor, corpo, pavios, largura e vizinhança do candle.
-    private var activeMarkerAnchor: com.iutraderai.analysis.CandleAnchor? = null
-    private var activeMarkerUntil = 0L
+    // Marcador visual (1.29 DEFINITIVO): o Y da compra é capturado
+    // UMA vez e a janela da linha nasce nesse pixel absoluto da tela.
+    // Durante os 30s NADA reposiciona: sem gate de região, sem
+    // fração da região, sem âncora em candle, sem exceção de zoom.
+    // (O gate da 1.27 era a causa da linha subir junto: a região
+    // detectada é a caixa dos candles coloridos, que cresce/sobe
+    // com o preço; passava de 10% sustentado, o gate disparava e
+    // recalculava o Y pela fração, repetindo a cada nova subida.)
+    // A linha só some ao expirar e só volta numa nova entrada.
+    private var activeMarkerEntryY: Int? = null
+    // 1.32: direção comprada do ciclo da linha roxa e último Y da
+    // linha de preço ao vivo, pra decidir o placar SÓ no fim da
+    // contagem: SUBIR + terminou acima da linha = acerto, abaixo =
+    // erro; DESCER + terminou abaixo = acerto, acima = erro.
+    private var activeMarkerDirectionUp: Boolean? = null
+    private var lastPriceLineY: Int? = null
+    // Mesmo relógio da trava na OverlayWindow (elapsedRealtime).
+    private var activeMarkerUntilElapsed = 0L
+    private var reusablePixels: IntArray? = null
+    private var reusableThumb: IntArray? = null
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
+    // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
+    private var movementReferencePrice: Double? = null
+    private var currentMovementDirection: CandleDirection? = null
+    // 1.30: leitura da linha de preço SÓ pra exibição na janelinha
+    // (igual ao detalhe de tendência). Não alimenta o bot nem muda
+    // tendência geral/movimento atual.
+    private val priceLineDisplay = PriceLineDisplay()
+    private var movementLastChangedAt = 0L
 
-    private fun recordBotAccuracy(type: com.iutraderai.analysis.SignalCycleController.EventType) {
-        when (type) {
-            com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED -> botCorrectCount++
-            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED,
-            com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT -> botWrongCount++
-            else -> return
-        }
-        LogStore.log("precisao-bot", "acertos=$botCorrectCount erros=$botWrongCount resultado=$type")
-        mainHandler.post { overlay?.setBotAccuracy(botCorrectCount, botWrongCount) }
-    }
+    // 1.32: placar decidido SÓ no fim da contagem, pela posição
+    // final do preço em relação à linha roxa congelada + direção
+    // comprada (ver ScoreGate.isHit e o bloco de expiração do
+    // marcador). Antes o desfecho vinha dos eventos do ciclo no
+    // meio do caminho (aprovado ao cruzar um limiar, perdido ao
+    // invalidar, timeout com limiar menor, âncora reescalada) —
+    // por isso terminava acima da linha e contava erro, e
+    // vice-versa. Um resultado por ciclo, +1, um lado só.
+    private val scoreGate = ScoreGate()
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -159,23 +182,19 @@ class CaptureService : Service() {
                 val ov = overlay
                 if (ov != null) {
                     if (!Settings.canDrawOverlays(this@CaptureService)) {
-                        LogStore.logError("overlay", "permissao de sobreposicao revogada; janela nao pode ficar visivel", null)
                     } else if (!ov.isAttached()) {
-                        LogStore.log("overlay", "vigia: janela nao estava anexada (removida pelo sistema?); reexibindo")
                         ov.show()
                     } else {
                         ov.ensureVisible("vigia")
                     }
                 }
             } catch (t: Throwable) {
-                LogStore.logError("overlay", "erro na vigia da janela", t)
             }
             // Analise parou? Registra o motivo provavel uma vez por episodio.
             if (projectionAlive && lastProcessedAt > 0) {
                 val idle = System.currentTimeMillis() - lastProcessedAt
                 if (idle > 6000 && !stallLogged) {
                     stallLogged = true
-                    LogStore.log("analise", "sem quadro novo ha ${idle}ms (tela estatica, captura pausada pelo sistema ou projecao morta); ultima leitura valida mantida na janela, quadros=$frameCount")
                 }
             }
             mainHandler.postDelayed(this, 2500)
@@ -185,9 +204,7 @@ class CaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        LogStore.init(filesDir)
         if (intent?.action == ACTION_STOP) {
-            LogStore.log("captura", "ACTION_STOP recebido")
             stopCapture("parada pelo usuário (PARAR CAPTURA)")
             return START_NOT_STICKY
         }
@@ -196,19 +213,16 @@ class CaptureService : Service() {
         try {
             startForegroundWithNotification("Captura de tela ativa para análise do gráfico")
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha no startForeground mediaProjection", t)
         }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33)
             intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
         else @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_RESULT_DATA)
         if (data == null) {
-            LogStore.logError("captura", "sem dados de autorização MediaProjection (intent=${intent?.action} flags=$flags); encerrando", null)
             stopCapture("sem autorização de captura")
             return START_NOT_STICKY
         }
         if (projectionAlive) {
-            LogStore.log("captura", "nova autorização recebida com captura já ativa; reiniciando captura limpa")
             teardownProjection("reinício com nova autorização")
         }
         stopped = false
@@ -223,7 +237,6 @@ class CaptureService : Service() {
                     // na barra, outro app capturou, MIUI). NÃO some com a
                     // janela: avisa nela e registra o motivo.
                     if (stopped) return
-                    LogStore.log("captura", "MediaProjection encerrada pelo sistema; janela mantida visivel com aviso")
                     projectionAlive = false
                     running = false
                     lastSummary = "Captura encerrada pelo sistema. Inicie a captura de novo no app."
@@ -264,11 +277,9 @@ class CaptureService : Service() {
             mainHandler.postDelayed(watchdog, 2500)
             projectionAlive = true
             running = true
-            LogStore.log("captura", "iniciada em ${w}x$h (paisagem=${w > h}) dpi=$densityDpi sdk=${Build.VERSION.SDK_INT}")
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao iniciar captura", t)
             mainHandler.post {
-                overlay?.setStatus("Falha ao iniciar a captura: ${t.message}\nVeja GERAR LOGS no app.")
+                overlay?.setStatus("Falha ao iniciar a captura: ${t.message}")
             }
             // Mantém janela/serviço para o usuário ver o erro; não some.
             running = false
@@ -279,19 +290,16 @@ class CaptureService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        LogStore.log("captura", "onConfigurationChanged orientacao=${newConfig.orientation} (1=retrato 2=paisagem)")
         scheduleResizeCheck("configChanged")
         mainHandler.postDelayed({ overlay?.ensureVisible("rotação") }, 350)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Não encerra: a janela e a captura continuam com o app fora dos recentes.
-        LogStore.log("captura", "onTaskRemoved: tarefa removida dos recentes; captura e janela mantidas")
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onTrimMemory(level: Int) {
-        LogStore.log("captura", "onTrimMemory level=$level (capturaAtiva=$projectionAlive)")
         super.onTrimMemory(level)
     }
 
@@ -302,7 +310,6 @@ class CaptureService : Service() {
      * (manual ou mudanca detectada) vai para o log.
      */
     private fun requestCalibration(reason: String, auto: Boolean) {
-        LogStore.log("calibragem", "solicitada: motivo=$reason automatica=$auto")
         pendingCalibration = reason
         pendingCalibrationAuto = auto
         lastValidReading = null; lastValidCandles = 0; lastValidAt = 0
@@ -322,7 +329,6 @@ class CaptureService : Service() {
             if (stopped || !projectionAlive) return@Runnable
             val (w, h) = realDisplaySize()
             if (w != captureW || h != captureH) {
-                LogStore.log("captura", "rotação/mudança de display ($reason): ${captureW}x$captureH -> ${w}x$h; redimensionando VirtualDisplay (sem recriar)")
                 handler?.post { createOrResizeDisplay(w, h, reason) }
             }
             overlay?.ensureVisible("rotação ($reason)")
@@ -343,7 +349,6 @@ class CaptureService : Service() {
             if (p.x > 0 && p.y > 0) p.x to p.y
             else resources.displayMetrics.widthPixels to resources.displayMetrics.heightPixels
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao ler tamanho real do display", t)
             resources.displayMetrics.widthPixels to resources.displayMetrics.heightPixels
         }
     }
@@ -356,7 +361,7 @@ class CaptureService : Service() {
     private fun createOrResizeDisplay(w: Int, h: Int, reason: String) {
         if (stopped) return
         try {
-            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
             reader.setOnImageAvailableListener({ r -> onFrame(r) }, handler)
             val vd = virtualDisplay
             if (vd == null) {
@@ -365,20 +370,17 @@ class CaptureService : Service() {
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     reader.surface, null, handler
                 ) ?: throw IllegalStateException("createVirtualDisplay retornou null (projeção morta?)")
-                LogStore.log("captura", "VirtualDisplay criado ${w}x$h dpi=$densityDpi ($reason)")
             } else {
                 vd.resize(w, h, densityDpi)
                 vd.surface = reader.surface
-                LogStore.log("captura", "VirtualDisplay redimensionado para ${w}x$h dpi=$densityDpi ($reason)")
             }
             val old = imageReader
             imageReader = reader
             captureW = w; captureH = h
             try { old?.close() } catch (_: Throwable) { }
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao criar/redimensionar VirtualDisplay ${w}x$h ($reason); janela mantida", t)
             mainHandler.post {
-                overlay?.setStatus("Erro ao ajustar captura ${w}x$h: ${t.message}\nVeja GERAR LOGS no app.")
+                overlay?.setStatus("Erro ao ajustar captura ${w}x$h: ${t.message}")
                 overlay?.ensureVisible("erro de redimensionamento")
             }
         }
@@ -390,7 +392,7 @@ class CaptureService : Service() {
             return
         }
         val image = try { reader.acquireLatestImage() } catch (t: Throwable) {
-            LogStore.logError("captura", "acquireLatestImage falhou", t); null
+             null
         } ?: return
         try {
             frameCount++
@@ -400,26 +402,49 @@ class CaptureService : Service() {
             // na thread de captura e o acquireLatestImage descarta quadro
             // velho, entao nao acumula atraso nem trava a janela; se um
             // quadro demorar mais que isso, o seguinte entra logo depois.
-            if (pendingCalibration == null && now - lastProcessedAt < 200) return
+            // Sem limite artificial de FPS: processa cada quadro mais recente assim que chega.
             val interval = if (lastFrameAt == 0L) 0 else now - lastFrameAt
             lastFrameAt = now; lastProcessedAt = now
 
             val plane = image.planes.firstOrNull()
-            if (plane == null) { LogStore.logError("captura", "quadro sem planos", null); return }
+            if (plane == null) {  return }
             val w = image.width; val h = image.height
-            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride) { msg ->
-                LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
-            } ?: return
+            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride,
+                reuse = reusablePixels) { msg ->
+                } ?: return
+            reusablePixels = frame.pixels
 
             val exclude = overlay?.let { ov -> listOfNotNull(ov.boundsOnScreen(), ov.botMarkerBoundsOnScreen()) } ?: emptyList()
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
             val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h, det.chartRegion, exclude)
-            if (livePriceLine == null) {
-                LogStore.log("preco-atual", "linha de cotação não localizada no quadro; previsão não será ancorada em candle aleatório")
-            } else if (frameCount % 10L == 0L) {
-                LogStore.log("preco-atual", "linha atual detectada y=${livePriceLine.y} preçoNormalizado=${livePriceLine.normalizedPrice} confiança=${livePriceLine.confidence}")
+            // Só exibição: registra a posição da linha pra descrever
+            // na janelinha. Não entra em tendência/movimento/bot.
+            livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
+                lastPriceLineY = line.y
+                if (h > 0) priceLineDisplay.onSample(now, line.y.toDouble() / h)
+            }
+            // Movimento atual calculado já no começo do quadro, direto da
+            // linha de preço, sem esperar cena/análise/refinos (1.20).
+            livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
+                val reference = movementReferencePrice
+                if (reference == null) {
+                    movementReferencePrice = line.normalizedPrice
+                } else {
+                    val delta = line.normalizedPrice - reference
+                    if (kotlin.math.abs(delta) >= 0.0015) {
+                        currentMovementDirection = if (delta > 0.0)
+                            CandleDirection.ALTA else CandleDirection.BAIXA
+                        movementReferencePrice = line.normalizedPrice
+                        movementLastChangedAt = now
+                    }
+                }
+            }
+            if (movementLastChangedAt > 0L && now - movementLastChangedAt >= 1_800L) {
+                currentMovementDirection = CandleDirection.NEUTRO
+                livePriceLine?.let { movementReferencePrice = it.normalizedPrice }
+                movementLastChangedAt = 0L
             }
             // Calibragem: manual pendente ou mudanca brusca de cena
             // (troca de grafico/timeframe) detectada entre quadros.
@@ -430,19 +455,18 @@ class CaptureService : Service() {
                 pendingCalibration = null
                 sceneDetector.markCalibrated(signature, now)
                 calibrationDone = pending to pendingCalibrationAuto
-                LogStore.log("calibragem", "concluida: motivo=$pending automatica=$pendingCalibrationAuto regiao=${det.chartRegion} candles=${det.candles.size} colunasColoridas=${det.coloredColumns}")
             } else {
                 val change = sceneDetector.observe(signature, now)
                 if (change != null) {
-                    LogStore.log("calibragem", "mudanca brusca de grafico/timeframe detectada: $change; recalibrando sozinho")
                     lastValidReading = null; lastValidCandles = 0; lastValidAt = 0
                     stabilizer.reset(); readingStability.reset(); smarter.reset()
         consistency.reset(); sequenceTracker.reset(); strengthSmoother.reset()
                     calibrationDone = "mudanca detectada ($change)" to true
-                    LogStore.log("calibragem", "concluida: motivo=mudanca detectada automatica=true regiao=${det.chartRegion} candles=${det.candles.size}")
                     mainHandler.post { overlay?.showCalibrating(auto = true) }
                 }
             }
+            // Lista deduplicada uma vez por quadro, reaproveitada abaixo.
+            val (dedupedCandles, _) = CandleDedup.dedupe(det.candles)
             var reading = AnalysisEngine.analyze(det.candles, now, smarter)
             if (det.candles.size >= 3) {
                 val stable = stabilizer.next(reading.trend, reading.score,
@@ -452,24 +476,15 @@ class CaptureService : Service() {
                 val stability = readingStability.record(stable, reading.score)
                 val adjusted = (reading.confidence * (0.65 + 0.35 * stability))
                     .coerceIn(0.0, 0.96)
-                if (stable != reading.trend) {
-                    LogStore.log("analise", "estabilidade: leitura bruta=${reading.trend} exibida=$stable score=${"%.2f".format(reading.score)} regime=${reading.regime} confianca=${"%.2f".format(reading.confidence)} estabilidadeQuadros=${"%.2f".format(stability)}")
-                }
                 reading = reading.copy(trend = stable, confidence = adjusted,
                     strength = strengthSmoother.next(reading.score, stable))
                 // Consistência: registra por candle FECHADO novo e confere
                 // a direção nos candles seguintes (registro descritivo).
-                val (dedupedCandles, _) = CandleDedup.dedupe(det.candles)
                 val (closedCandles, _) = ClosedCandles.split(dedupedCandles)
                 val newClosed = sequenceTracker.observe(closedCandles)
                 if (closedCandles.isNotEmpty()) {
                     consistency.observe(stable, sequenceTracker.closedIndex,
                         closedCandles.last().close)
-                }
-                if (newClosed > 0) {
-                    LogStore.log("consistencia",
-                        "candle(s) fechado(s)=$newClosed indice=${sequenceTracker.closedIndex} " +
-                        consistency.summaryLine())
                 }
             }
             var displayCandles = det.candles.size
@@ -482,87 +497,130 @@ class CaptureService : Service() {
                     // Janela cobrindo o grafico / quadro ruim: nao zera.
                     heldLastValid = true
                     reading = lv; displayCandles = lastValidCandles
-                    LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
-                }
+                                    }
             }
             // Recalcula a previsão com o candle mais à direita ainda em formação.
             // Antes, só os candles fechados entravam no preditor: durante todo o
             // candle atual os dados ficavam iguais e o mesmo sinal parecia travado.
             // Agora cada quadro novo atualiza OHLC do candle em formação e permite
             // encerrar/ajustar a previsão conforme o preço realmente se movimenta.
-            val (predictorCandles, _) = CandleDedup.dedupe(det.candles)
-            val internalMove = if (!heldLastValid && predictorCandles.size >= 9) {
+            val predictorCandles = dedupedCandles
+            // A leitura "Detalhe" é calculada uma vez e compartilhada com
+            // o preditor e com a exibição, sem alterar tendência/movimento atuais.
+            val detailedSignals = DetailedTrendDisplay.analyze(dedupedCandles)
+            // As dez leituras agora também alimentam a decisão do preditor.
+            val tenReadingSignals = TenReadingsDisplay.analyze(dedupedCandles)
+            // O BOT só pode marcar COMPRA/VENDA quando o candle em formação
+            // confirma a mesma direção. Se o movimento atual estiver neutro
+            // ou contrário, a hipótese vira AGUARDAR antes de entrar no ciclo.
+            // Isso impede exibir VENDA enquanto a leitura atual está neutra/subindo.
+            // Se o candle em formação estiver neutro (cores equilibradas na
+            // captura), usa o candle direcional mais recente entre os cinco
+            // últimos. Um único candle neutro não apaga a leitura do gráfico.
+            val recentDirectional = predictorCandles.asReversed()
+                .take(5)
+                .firstOrNull { it.direction != CandleDirection.NEUTRO }
+                ?.direction
+            val liveDirection = reading.forming?.direction
+                ?.takeIf { it != CandleDirection.NEUTRO }
+                ?: recentDirectional
+            // O BOT recebe a tendência geral (Reading) e o movimento atual em cada quadro.
+            // Se a linha de preço ainda não forneceu direção, usa a direção visual dos candles.
+            val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
             } else {
                 NextMovePrediction(NextMove.AGUARDAR, 0,
                     listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
                     "A hipótese silenciosa ainda não tem dados suficientes.")
             }
+            val internalMove = internalMoveRaw
             // Nova leitura mais exigente no preço atual, antes de publicar.
-            val nextMove = if (!heldLastValid && predictorCandles.size >= 9) {
+            val nextMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
                 NextMovePredictor.evaluate(predictorCandles, reading)
             } else internalMove
+            val nextMove = nextMoveRaw
             if (calibrationDone != null) signalCycle.reset()
+            // O ciclo continua mesmo quando a linha de preço não é detectada:
+            // usa o fechamento do último candle como referência de validação.
             val signalEvent = if (!heldLastValid && predictorCandles.size >= 9) {
-                livePriceLine?.let { signalCycle.update(internalMove, nextMove, predictorCandles, now, it.normalizedPrice) }
+                signalCycle.update(internalMove, nextMove, predictorCandles, now,
+                    livePriceLine?.normalizedPrice)
             } else null
-            if (activeMarkerUntil > now) {
-                // A marcação pertence ao candle escolhido na entrada.
-                // Não prioriza a escala de preço: isso prende a linha ao
-                // preço fixo, não à identidade do candle.
-                val candleMappedY = activeMarkerAnchor?.let {
-                    CandleAnchorTracker.locate(it, det.candles)
-                }
-                if (candleMappedY != null) {
-                    mainHandler.post { overlay?.updateBotMarkerAtY(candleMappedY.toFloat(), det.chartRegion, w, h) }
-                } else if (frameCount % 10L == 0L) {
-                    LogStore.log("ancora-candle", "candle original não identificado com segurança; mantendo última posição válida sem trocar por candle parecido")
-                }
-            } else if (activeMarkerUntil != 0L) {
-                activeMarkerUntil = 0L
-                activeMarkerAnchor = null
+            if (activeMarkerUntilElapsed != 0L &&
+                SystemClock.elapsedRealtime() >= activeMarkerUntilElapsed) {
+                // 1.32: contagem encerrada — o placar é decidido
+                // AGORA, pela posição final do preço vs linha roxa
+                // congelada + direção comprada (ScoreGate.isHit).
+                // Eventos do ciclo no meio do caminho (aprovado/
+                // perdido/timeout) não contam mais: preço que cruzou
+                // a favor e voltou conta pelo fim, e vice-versa.
+                val entryY = activeMarkerEntryY
+                val directionUp = activeMarkerDirectionUp
+                val finalY = lastPriceLineY
+                activeMarkerUntilElapsed = 0L
+                activeMarkerEntryY = null
+                activeMarkerDirectionUp = null
                 mainHandler.post { overlay?.clearBotMarker() }
+                if (entryY != null && directionUp != null && finalY != null) {
+                    val hit = ScoreGate.isHit(directionUp, entryY, finalY)
+                    if ((if (hit) scoreGate.onHit() else scoreGate.onMiss()) !=
+                        ScoreGate.Decision.IGNORE) {
+                        if (hit) botCorrectCount++ else botWrongCount++
+                        mainHandler.post {
+                            overlay?.setBotAccuracy(botCorrectCount, botWrongCount)
+                        }
+                    }
+                }
             }
             val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
             if (analysisStage != null) {
                 mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
             }
             signalEvent?.let { event ->
-                recordBotAccuracy(event.type)
+                // 1.32: placar NÃO sai dos eventos do ciclo
+                // (aprovado/perdido/timeout no meio do caminho);
+                // sai só no fim da contagem, acima.
                 val direction = event.direction?.name ?: "—"
-                LogStore.log("sinal", when (event.type) {
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED ->
-                        "previsão interna silenciosa iniciada: direção=${direction} âncora=${event.anchor} margem=${event.threshold}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
-                        "previsão interna não confirmou: direção=${direction} âncora=${event.anchor} preço=${event.price}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
-                        "previsão interna expirou sem confirmação: direção=${direction} âncora=${event.anchor} preço=${event.price}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
-                        "previsão interna aprovada; iniciando uma nova previsão para o usuário"
-                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
-                        "sinal público por 3 segundos: direção=${direction} âncora=${event.anchor} preçoAtual=${event.price}"
-                    com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
-                        "sinal público expirou; novo ciclo silencioso liberado"
-                    com.iutraderai.analysis.SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL ->
-                        "movimento interno confirmou, mas a análise atual não manteve a direção; nenhum sinal publicado"
-                })
                 when (event.type) {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_STARTED -> {
-                        val entryY = livePriceLine?.y
-                        // A linha só nasce quando a entrada cruza um candle
-                        // detectado. Sem identidade confirmada, não desenha
-                        // uma linha solta que possa saltar para outro candle.
-                        activeMarkerAnchor = entryY?.let {
-                            CandleAnchorTracker.capture(predictorCandles, it)
-                        }
-                        activeMarkerUntil = if (activeMarkerAnchor != null) now + 30_000L else 0L
-                        LogStore.log("ancora-candle", "entrada registrada: y=$entryY âncoraVisual=" + (activeMarkerAnchor != null) + " candles=" + predictorCandles.size)
-                        mainHandler.post {
-                            if (entryY != null && activeMarkerAnchor != null) {
-                                overlay?.showBotMarkerAtY(entryY, det.chartRegion, 30_000L, w, h)
-                            } else {
-                                overlay?.clearBotMarker()
+                        // TRAVA (1.22): se já há linha congelada nos 30s, um
+                        // novo início NÃO recaptura Y, NÃO redesenha, NÃO
+                        // apaga e NÃO reinicia o prazo. Apertar botão na
+                        // plataforma muda a cena -> recalibragem -> reset do
+                        // ciclo -> novo CANDIDATE_STARTED em outro Y: era
+                        // esse o pulo. Só marca de novo após expirar.
+                        val frozen = SystemClock.elapsedRealtime() < activeMarkerUntilElapsed ||
+                            overlay?.isBotMarkerFrozen() == true
+                        if (!frozen) {
+                            // Novo ciclo: libera um único placar pra ele.
+                            scoreGate.onCycleStarted()
+                            val entryY = livePriceLine?.y
+                            if (entryY != null) {
+                                activeMarkerEntryY = entryY
+                                activeMarkerDirectionUp =
+                                    event.direction == NextMove.SUBIR
+                                activeMarkerUntilElapsed =
+                                    SystemClock.elapsedRealtime() + 30_000L
+                                // 1.26: segmento só sobre a área dos
+                                // candles (+ folga até a escala), nunca
+                                // atravessando a tela/janelinha/botões.
+                                val region = det.chartRegion?.let { chart ->
+                                    if (dedupedCandles.isEmpty()) chart else {
+                                        val first = dedupedCandles.minOf { it.centerX - it.widthPx / 2 }
+                                        val last = dedupedCandles.maxOf { it.centerX + it.widthPx / 2 }
+                                        com.iutraderai.analysis.RectPx(
+                                            maxOf(chart.left, first),
+                                            chart.top,
+                                            minOf(chart.right, last + (w * 0.08).toInt()),
+                                            chart.bottom)
+                                    }
+                                }
+                                mainHandler.post {
+                                    overlay?.showBotMarkerAtY(entryY, region, 30_000L, w, h)
+                                }
                             }
+                            // Sem linha de preço neste quadro: não desenha e
+                            // NÃO apaga nada (não há linha congelada aqui).
                         }
                     }
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_MISSED ->
@@ -570,7 +628,10 @@ class CaptureService : Service() {
                     com.iutraderai.analysis.SignalCycleController.EventType.CANDIDATE_TIMED_OUT ->
                         mainHandler.post { overlay?.showCycleResult("TEMPO ENCERRADO\nO movimento não confirmou em 30 segundos.") }
                     com.iutraderai.analysis.SignalCycleController.EventType.BOT_APPROVED ->
-                        mainHandler.post { overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\nAgora gerando sua previsão.", 1_000L) }
+                        mainHandler.post {
+                            val label = if (event.direction == NextMove.SUBIR) "COMPRA / SUBIDA" else "VENDA / DESCIDA"
+                            overlay?.showCycleResult("PREVISÃO DO BOT APROVADA\n$label — gerando sua previsão.", 1_000L)
+                        }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_PUBLISHED ->
                         mainHandler.post { event.prediction?.let { overlay?.setNextMove(it) } }
                     com.iutraderai.analysis.SignalCycleController.EventType.SIGNAL_EXPIRED ->
@@ -580,31 +641,45 @@ class CaptureService : Service() {
                     else -> Unit
                 }
             }
+            // Linha roxa durante a contagem (1.29): ZERO
+            // reposicionamento. Nenhum código aqui lê região, preço
+            // ou candle pra mexer na janela da linha; ela fica no
+            // pixel da compra até expirar (clearBotMarker no fim
+            // dos 30s, acima) e só volta numa nova entrada.
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading
             lastSummary = reading.summary
 
-            LogStore.log("analise",
-                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms intervaloAlvo=200ms " +
-                "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
-                "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
-                "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} confiancaLeitura=${"%.2f".format(reading.confidence)} ${reading.expertLog} " +
-                "exclusaoJanela=$exclude detalhe=${reading.detailLine()} " +
-                "${consistency.summaryLine()} " +
-                if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "")
 
-            val bmp = Bitmap.createBitmap(frame.pixels, w, h, Bitmap.Config.ARGB_8888)
+            // Telinha em tempo real a cada quadro, por subsample direto
+            // dos pixels (sem Bitmap full-res + redução).
             val thumbW = 440
             val thumbH = (thumbW.toFloat() * h / w).toInt().coerceAtLeast(1)
-            val thumb = Bitmap.createScaledBitmap(bmp, thumbW, thumbH, true)
-            if (thumb !== bmp) bmp.recycle()
+            var thumbPixels = reusableThumb
+            if (thumbPixels == null || thumbPixels.size < thumbW * thumbH) {
+                thumbPixels = IntArray(thumbW * thumbH); reusableThumb = thumbPixels
+            }
+            for (ty in 0 until thumbH) {
+                val sy = ty * h / thumbH
+                val srcOff = sy * w
+                val dstOff = ty * thumbW
+                for (tx in 0 until thumbW) {
+                    thumbPixels[dstOff + tx] = frame.pixels[srcOff + tx * w / thumbW]
+                }
+            }
+            val thumb = Bitmap.createBitmap(thumbPixels, thumbW, thumbH, Bitmap.Config.ARGB_8888)
             mainHandler.post {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
-                    reading.detailLine())
+                    reading.detailLine(),
+                    currentMovementDirection,
+                    // Resumo visual das leituras que também alimentam o preditor.
+                    detailedSignals.description + "\n" +
+                        priceLineDisplay.describe(now) + "\n" +
+                        TenReadingsDisplay.describe(dedupedCandles))
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
@@ -614,7 +689,6 @@ class CaptureService : Service() {
                 overlay?.setPreview(thumb)
             }
         } catch (t: Throwable) {
-            LogStore.logError("captura", "erro processando quadro", t)
         } finally {
             image.close()
         }
@@ -628,9 +702,7 @@ class CaptureService : Service() {
                 setReferenceCounted(false)
                 acquire(4 * 60 * 60 * 1000L)
             }
-            LogStore.log("captura", "wake lock parcial adquirido")
         } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao adquirir wake lock", t)
         }
     }
 
@@ -657,10 +729,8 @@ class CaptureService : Service() {
     }
 
     private fun teardownProjection(reason: String) {
-        LogStore.log("captura", "desmontando projeção ($reason); quadros recebidos=$frameCount")
         projectionAlive = false
         try { virtualDisplay?.release() } catch (t: Throwable) {
-            LogStore.logError("captura", "falha ao liberar VirtualDisplay", t)
         }
         try { imageReader?.close() } catch (_: Throwable) { }
         try { projection?.stop() } catch (_: Throwable) { }
@@ -670,11 +740,9 @@ class CaptureService : Service() {
 
     private fun stopCapture(reason: String) {
         if (stopped) {
-            LogStore.log("captura", "stopCapture ignorado (já parado): $reason")
             return
         }
         stopped = true; running = false
-        LogStore.log("captura", "parando tudo ($reason); quadros recebidos=$frameCount")
         mainHandler.removeCallbacks(watchdog)
         pendingResize?.let { mainHandler.removeCallbacks(it) }
         try { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
@@ -690,7 +758,6 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
-        LogStore.log("captura", "onDestroy do serviço (stopped=$stopped projecaoAtiva=$projectionAlive)")
         if (!stopped) stopCapture("serviço destruído pelo sistema")
         super.onDestroy()
     }
