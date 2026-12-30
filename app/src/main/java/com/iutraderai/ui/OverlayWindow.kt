@@ -280,7 +280,7 @@ class OverlayWindow(
         // sempre visivel na altura do retrato do Redmi 12.
         // 1.45: sem rolagem em paisagem; conteudo compacto inteiro.
         root.addView(header); root.addView(body); root.addView(timeCard)
-        params.height = (screenSize().second * 0.92f).toInt()
+        params.height = WindowManager.LayoutParams.WRAP_CONTENT
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshCachedBounds() }
         installDrag(header)
     }
@@ -349,8 +349,7 @@ class OverlayWindow(
         // Largura acompanha a orientacao atual (paisagem = fracao dela).
         val density = context.resources.displayMetrics.density
         val newWidth = (OverlayGeometry.widthDp(minimized, screenWidthDp()) * density).toInt()
-        val newHeight = if (minimized) WindowManager.LayoutParams.WRAP_CONTENT
-            else (screenSize().second * 0.92f).toInt()
+val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
         if (params.width != newWidth || params.height != newHeight) {
             params.width = newWidth; params.height = newHeight; updateLayout(reason)
         }
