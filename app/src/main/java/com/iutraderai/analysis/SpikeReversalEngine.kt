@@ -25,7 +25,6 @@ object SpikeReversalEngine {
 
         // Mede a volatilidade normal antes do possível impulso, sem deixar
         // que o próprio candle extremo aumente a referência.
-        val last = candles.last()
         val candidates = (1..MAX_IMPULSE_CANDLES).mapNotNull { count ->
             val baselineEnd = candles.size - count
             val baselineStart = (baselineEnd - BASELINE_COUNT).coerceAtLeast(0)
