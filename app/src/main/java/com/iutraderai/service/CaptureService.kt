@@ -499,46 +499,26 @@ class CaptureService : Service() {
                     reading = lv; displayCandles = lastValidCandles
                                     }
             }
-            // Recalcula a previsão com o candle mais à direita ainda em formação.
-            // Antes, só os candles fechados entravam no preditor: durante todo o
-            // candle atual os dados ficavam iguais e o mesmo sinal parecia travado.
-            // Agora cada quadro novo atualiza OHLC do candle em formação e permite
-            // encerrar/ajustar a previsão conforme o preço realmente se movimenta.
-            val predictorCandles = dedupedCandles
-            // A leitura "Detalhe" é calculada uma vez e compartilhada com
-            // o preditor e com a exibição, sem alterar tendência/movimento atuais.
-            val detailedSignals = DetailedTrendDisplay.analyze(dedupedCandles)
-            // As dez leituras agora também alimentam a decisão do preditor.
-            val tenReadingSignals = TenReadingsDisplay.analyze(dedupedCandles)
-            // O BOT só pode marcar COMPRA/VENDA quando o candle em formação
-            // confirma a mesma direção. Se o movimento atual estiver neutro
-            // ou contrário, a hipótese vira AGUARDAR antes de entrar no ciclo.
-            // Isso impede exibir VENDA enquanto a leitura atual está neutra/subindo.
-            // Se o candle em formação estiver neutro (cores equilibradas na
-            // captura), usa o candle direcional mais recente entre os cinco
-            // últimos. Um único candle neutro não apaga a leitura do gráfico.
-            val recentDirectional = predictorCandles.asReversed()
-                .take(5)
-                .firstOrNull { it.direction != CandleDirection.NEUTRO }
-                ?.direction
-            val liveDirection = reading.forming?.direction
-                ?.takeIf { it != CandleDirection.NEUTRO }
-                ?: recentDirectional
-            // O BOT recebe a tendência geral (Reading) e o movimento atual em cada quadro.
-            // Se a linha de preço ainda não forneceu direção, usa a direção visual dos candles.
-            val internalMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluateForCandidate(predictorCandles, reading)
-            } else {
-                NextMovePrediction(NextMove.AGUARDAR, 0,
-                    listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
-                    "A hipótese silenciosa ainda não tem dados suficientes.")
+            // O BOT recebe somente os dois campos principais exibidos:
+            // tendência geral e movimento atual. Detalhes, leituras extras,
+            // indicadores e fatores técnicos não participam mais da decisão.
+            val liveDirection = currentMovementDirection
+            val alignedMove = when {
+                !heldLastValid && reading.trend == Trend.ALTA &&
+                    liveDirection == CandleDirection.ALTA -> NextMove.SUBIR
+                !heldLastValid && reading.trend == Trend.BAIXA &&
+                    liveDirection == CandleDirection.BAIXA -> NextMove.DESCER
+                else -> NextMove.AGUARDAR
             }
-            val internalMove = internalMoveRaw
-            // Nova leitura mais exigente no preço atual, antes de publicar.
-            val nextMoveRaw = if (!heldLastValid && predictorCandles.size >= 9) {
-                NextMovePredictor.evaluate(predictorCandles, reading)
-            } else internalMove
-            val nextMove = nextMoveRaw
+            val alignedQuality = if (alignedMove == NextMove.AGUARDAR) 0 else 70
+            val alignedReason = when (alignedMove) {
+                NextMove.SUBIR -> "Tendência de alta e movimento atual subindo."
+                NextMove.DESCER -> "Tendência de baixa e movimento atual descendo."
+                NextMove.AGUARDAR -> "Tendência e movimento sem concordância clara."
+            }
+            val internalMove = NextMovePrediction(alignedMove, alignedQuality,
+                listOf(alignedReason), alignedReason)
+            val nextMove = internalMove
             if (calibrationDone != null) signalCycle.reset()
             // O ciclo continua mesmo quando a linha de preço não é detectada:
             // usa o fechamento do último candle como referência de validação.
@@ -674,12 +654,9 @@ class CaptureService : Service() {
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
                     reading.strength, reading.confluenceVotes, reading.confidence,
-                    reading.detailLine(),
+                    "",
                     currentMovementDirection,
-                    // Resumo visual das leituras que também alimentam o preditor.
-                    detailedSignals.description + "\n" +
-                        priceLineDisplay.describe(now) + "\n" +
-                        TenReadingsDisplay.describe(dedupedCandles))
+                    "")
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
