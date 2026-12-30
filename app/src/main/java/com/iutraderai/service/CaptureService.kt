@@ -390,7 +390,9 @@ class CaptureService : Service() {
             }
             // Estratégia exclusiva desta branch: reversão após impulso brusco.
             // Não consulta tendência, médias, RSI, MACD nem o preditor antigo.
-            val decision = if (!heldLastValid) SpikeReversalEngine.evaluate(det.candles)
+            val decision = if (!heldLastValid) SpikeReversalEngine.evaluate(
+                det.candles, currentMovementDirection, movementTracker.isBrusque
+            )
             else com.iutraderai.analysis.TradeSignalDecision(
                 TradeSignal.AGUARDAR, "aguardando novo quadro válido"
             )
