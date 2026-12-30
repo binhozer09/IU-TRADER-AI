@@ -779,6 +779,59 @@ class CaptureService : Service() {
         stopSelf()
     }
 
+    private fun loadOutcomeLearningHistory(): MutableList<OutcomeLearningSample> {
+        val history = mutableListOf<OutcomeLearningSample>()
+        return try {
+            val raw = getSharedPreferences("iu_trader_ai_outcome_learning", Context.MODE_PRIVATE)
+                .getString("samples", "[]") ?: "[]"
+            val array = org.json.JSONArray(raw)
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val direction = runCatching {
+                    NextMove.valueOf(item.optString("direction"))
+                }.getOrNull() ?: continue
+                if (direction == NextMove.AGUARDAR) continue
+                val snapshot = OutcomeLearningSnapshot(
+                    direction = direction,
+                    score = item.optDouble("score", 0.0),
+                    momentum = item.optDouble("momentum", 0.0),
+                    anatomy = item.optDouble("anatomy", 0.0),
+                    structure = item.optDouble("structure", 0.0),
+                    acceleration = item.optDouble("acceleration", 0.0),
+                    strength = item.optInt("strength", 0),
+                    confidence = item.optDouble("confidence", 0.0)
+                )
+                history += OutcomeLearningSample(snapshot, item.optBoolean("correct", false))
+            }
+            history.takeLast(OutcomeLearningEngine.MAX_SAMPLES).toMutableList()
+        } catch (_: Throwable) {
+            mutableListOf()
+        }
+    }
+
+    /** Persiste um exemplo somente após o ScoreGate confirmar o resultado final. */
+    private fun saveOutcomeLearning(snapshot: OutcomeLearningSnapshot, wasCorrect: Boolean) {
+        val updated = OutcomeLearningEngine.append(outcomeLearningHistory, snapshot, wasCorrect)
+        outcomeLearningHistory.clear()
+        outcomeLearningHistory.addAll(updated)
+        val array = org.json.JSONArray()
+        updated.forEach { sample ->
+            val s = sample.snapshot
+            array.put(org.json.JSONObject()
+                .put("direction", s.direction.name)
+                .put("score", s.score)
+                .put("momentum", s.momentum)
+                .put("anatomy", s.anatomy)
+                .put("structure", s.structure)
+                .put("acceleration", s.acceleration)
+                .put("strength", s.strength)
+                .put("confidence", s.confidence)
+                .put("correct", sample.wasCorrect))
+        }
+        getSharedPreferences("iu_trader_ai_outcome_learning", Context.MODE_PRIVATE)
+            .edit().putString("samples", array.toString()).apply()
+    }
+
     override fun onDestroy() {
         if (!stopped) stopCapture("serviço destruído pelo sistema")
         super.onDestroy()
