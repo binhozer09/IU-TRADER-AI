@@ -24,16 +24,21 @@ object TenReadingsDisplay {
     fun analyze(candles: List<Candle>): TenReadingSignals? {
         if (candles.size < 6) return null
         val ordered = candles.sortedBy { it.centerX }
-        val formingCandle = ordered.last()
-        val closed = ordered.dropLast(1).takeLast(30)
+        // Usa a mesma separação do analisador principal e do preditor:
+        // candles fechados formam o histórico; o último é acompanhado à parte.
+        val (closedFrame, formingInfo) = ClosedCandles.split(ordered)
+        val formingCandle = ordered.lastOrNull().takeIf { formingInfo != null }
+        val closed = closedFrame.takeLast(30)
         val recent = weightedRecentScore(closed)
-        val forming = when (formingCandle.direction) {
-            CandleDirection.ALTA -> ((formingCandle.close - formingCandle.open) /
-                (formingCandle.high - formingCandle.low).coerceAtLeast(0.0001)).coerceIn(0.0, 1.0)
-            CandleDirection.BAIXA -> ((formingCandle.close - formingCandle.open) /
-                (formingCandle.high - formingCandle.low).coerceAtLeast(0.0001)).coerceIn(-1.0, 0.0)
-            CandleDirection.NEUTRO -> 0.0
-        }
+        val forming = formingCandle?.let { live ->
+            when (live.direction) {
+                CandleDirection.ALTA -> ((live.close - live.open) /
+                    (live.high - live.low).coerceAtLeast(0.0001)).coerceIn(0.0, 1.0)
+                CandleDirection.BAIXA -> ((live.close - live.open) /
+                    (live.high - live.low).coerceAtLeast(0.0001)).coerceIn(-1.0, 0.0)
+                CandleDirection.NEUTRO -> 0.0
+            }
+        } ?: 0.0
         val structure = structureScore(closed)
         val body = closed.takeLast(5).map {
             ((it.close - it.open) / (it.high - it.low).coerceAtLeast(0.0001)).coerceIn(-1.0, 1.0)
@@ -72,11 +77,12 @@ object TenReadingsDisplay {
     fun describe(candles: List<Candle>): String {
         if (candles.size < 6) return "Leituras: aguardando"
         val ordered = candles.sortedBy { it.centerX }
-        val forming = ordered.last()
-        val closed = ordered.dropLast(1).takeLast(30)
+        val (closedFrame, formingInfo) = ClosedCandles.split(ordered)
+        val forming = ordered.lastOrNull().takeIf { formingInfo != null }
+        val closed = closedFrame.takeLast(30)
 
         val recent = arrow(weightedRecentScore(closed))
-        val formingArrow = when (forming.direction) {
+        val formingArrow = when (forming?.direction ?: CandleDirection.NEUTRO) {
             CandleDirection.ALTA -> "↑"
             CandleDirection.BAIXA -> "↓"
             CandleDirection.NEUTRO -> "→"
