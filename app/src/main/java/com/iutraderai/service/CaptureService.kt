@@ -412,7 +412,7 @@ class CaptureService : Service() {
                 pendingTradeSignalFrames = 0
                 confirmedTradeSignal = TradeSignal.AGUARDAR
                 lastLoggedTradeSignal = TradeSignal.AGUARDAR
-                lastConsumedTradeSignal = TradeSignal.AGUARDAR
+                if (activeEntrySignal == TradeSignal.AGUARDAR) lastConsumedTradeSignal = TradeSignal.AGUARDAR
             } else if (candidateSignal == pendingTradeSignal) {
                 pendingTradeSignalFrames++
                 if (pendingTradeSignalFrames >= 2) confirmedTradeSignal = candidateSignal
