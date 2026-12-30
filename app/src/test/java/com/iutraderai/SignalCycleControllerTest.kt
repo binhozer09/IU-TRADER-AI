@@ -18,7 +18,7 @@ class SignalCycleControllerTest {
             )
         }
 
-    private val buy = NextMovePrediction(NextMove.SUBIR, 70, listOf("teste"), "teste")
+    private val buy = NextMovePrediction(NextMove.SUBIR, 55, listOf("teste"), "teste")
 
     @Test fun aprovaBotDepoisGeraNovaPrevisaoEExpiraEmTresSegundos() {
         val cycle = SignalCycleController()
@@ -42,6 +42,18 @@ class SignalCycleControllerTest {
         assertEquals(
             SignalCycleController.EventType.SIGNAL_EXPIRED,
             cycle.update(buy, candles(0.505), 6_800L)?.type
+        )
+    }
+
+
+    @Test fun sinalDeAltaQualidadeIniciaValidacaoMaisRapido() {
+        val cycle = SignalCycleController()
+        val strongBuy = NextMovePrediction(NextMove.SUBIR, 75, listOf("forte"), "forte")
+        assertNull(cycle.update(strongBuy, candles(), 1_000L))
+        assertNull(cycle.update(strongBuy, candles(), 1_300L))
+        assertEquals(
+            SignalCycleController.EventType.CANDIDATE_STARTED,
+            cycle.update(strongBuy, candles(), 1_700L)?.type
         )
     }
 
