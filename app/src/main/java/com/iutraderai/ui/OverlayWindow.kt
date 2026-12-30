@@ -360,38 +360,25 @@ class OverlayWindow(
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
         signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR,
-        signalReason: String = "aguardando impulso brusco"
+        signalReason: String = "aguardando impulso brusco",
+        currentDirection: com.iutraderai.analysis.CandleDirection? = null
     ) {
-        // Mantém a leitura direcional em tempo real como monitor independente.
-        // Ela informa se o preço está subindo/descendo, mas não decide entradas.
-        when (trend) {
-            com.iutraderai.analysis.Trend.ALTA -> {
-                trendText.text = "Movimento em tempo real: SUBINDO"
-                trendText.setTextColor(0xFF4CAF50.toInt())
-                readingText.text = "Tendência atual: ALTA"
-                readingText.setTextColor(0xFF4CAF50.toInt())
-            }
-            com.iutraderai.analysis.Trend.BAIXA -> {
-                trendText.text = "Movimento em tempo real: DESCENDO"
-                trendText.setTextColor(0xFFF44336.toInt())
-                readingText.text = "Tendência atual: BAIXA"
-                readingText.setTextColor(0xFFF44336.toInt())
-            }
-            com.iutraderai.analysis.Trend.LATERAL -> {
-                trendText.text = "Movimento em tempo real: LATERAL"
-                trendText.setTextColor(0xFFFFD54F.toInt())
-                readingText.text = "Tendência atual: SEM DIREÇÃO"
-                readingText.setTextColor(0xFFFFD54F.toInt())
-            }
-            else -> {
-                trendText.text = "Movimento em tempo real: ANALISANDO"
-                trendText.setTextColor(0xFFFFD54F.toInt())
-                readingText.text = "Tendência atual: INSUFICIENTE"
-                readingText.setTextColor(0xFFFFD54F.toInt())
-            }
+        // Substitui o indicador antigo pelo "Movimento atual" do Expert 1.7.
+        // A leitura é descritiva e independente do motor de entradas bruscas.
+        val (movementLabel, movementColor) = when (currentDirection) {
+            com.iutraderai.analysis.CandleDirection.ALTA -> "SUBINDO" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.CandleDirection.BAIXA -> "DESCENDO" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.CandleDirection.NEUTRO -> "SEM MOVIMENTO" to 0xFFFFD54F.toInt()
+            null -> "AGUARDANDO MOVIMENTO" to 0xFFFFD54F.toInt()
         }
-        val provisionalLabel = if (provisional) " (candle em formação)" else ""
-        confirmText.text = "Leitura ao vivo$provisionalLabel · $candleCount candles"
+        val movementShown = "Movimento atual: $movementLabel"
+        if (movementShown != lastMovementShown) {
+            lastMovementShown = movementShown
+            trendText.text = movementShown
+            trendText.setTextColor(movementColor)
+        }
+        readingText.text = ""
+        confirmText.text = "Leitura em tempo real · $candleCount candles"
         when (signal) {
             com.iutraderai.analysis.TradeSignal.COMPRA -> {
                 signalText.text = "ENTRADA: COMPRA / SUBIR — QUEDA BRUSCA"
