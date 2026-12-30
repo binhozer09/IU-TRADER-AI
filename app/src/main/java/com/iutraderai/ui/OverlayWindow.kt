@@ -361,7 +361,8 @@ class OverlayWindow(
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
         signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR,
         signalReason: String = "aguardando impulso brusco",
-        currentDirection: com.iutraderai.analysis.CandleDirection? = null
+        currentDirection: com.iutraderai.analysis.CandleDirection? = null,
+        movementIsBrusque: Boolean = false
     ) {
         // Substitui o indicador antigo pelo "Movimento atual" do Expert 1.7.
         // A leitura é descritiva e independente do motor de entradas bruscas.
@@ -371,7 +372,13 @@ class OverlayWindow(
             com.iutraderai.analysis.CandleDirection.NEUTRO -> "SEM MOVIMENTO" to 0xFFFFD54F.toInt()
             null -> "AGUARDANDO MOVIMENTO" to 0xFFFFD54F.toInt()
         }
-        val movementShown = "Movimento atual: $movementLabel"
+        val movementShown = when {
+            movementIsBrusque && currentDirection == com.iutraderai.analysis.CandleDirection.ALTA ->
+                "MOVIMENTO ATUAL: SUBIDA BRUSCA"
+            movementIsBrusque && currentDirection == com.iutraderai.analysis.CandleDirection.BAIXA ->
+                "MOVIMENTO ATUAL: DESCIDA BRUSCA"
+            else -> "Movimento atual: $movementLabel"
+        }
         if (movementShown != lastMovementShown) {
             lastMovementShown = movementShown
             trendText.text = movementShown
