@@ -40,6 +40,9 @@ class SignalCycleController(
     private var retryAfter = 0L
     private var publicUntil = 0L
     private var approvedAt = 0L
+    // Direção que passou pela validação. A publicação nunca pode substituí-la
+    // por uma nova leitura de direção oposta durante a tela de aprovação.
+    private var approvedDirection: NextMove? = null
     private val userForecastWaitMs = 4_000L
     private val approvedDisplayMs = 1_000L
     private val requiredStableFrames = 5
@@ -62,13 +65,30 @@ class SignalCycleController(
         if (approvedAt > 0L) {
             val elapsed = now - approvedAt
             if (elapsed < approvedDisplayMs) return null
+            val validatedDirection = approvedDirection
+            if (validatedDirection == null) {
+                approvedAt = 0L
+                return Event(EventType.VALIDATED_WITHOUT_SIGNAL)
+            }
+            // Só publica se a segunda leitura confirmar EXATAMENTE a direção
+            // aprovada. Uma leitura oposta cancela a publicação; não pode
+            // transformar uma COMPRA aprovada em VENDA (ou vice-versa).
+            if (currentPrediction.direction == validatedDirection) {
+                approvedAt = 0L
+                approvedDirection = null
+                publicUntil = now + publicSignalDurationMs
+                val lockedPrediction = currentPrediction.copy(direction = validatedDirection)
+                return Event(EventType.SIGNAL_PUBLISHED, validatedDirection, prediction = lockedPrediction)
+            }
             if (currentPrediction.direction != NextMove.AGUARDAR) {
                 approvedAt = 0L
-                publicUntil = now + publicSignalDurationMs
-                return Event(EventType.SIGNAL_PUBLISHED, currentPrediction.direction, prediction = currentPrediction)
+                approvedDirection = null
+                retryAfter = now + retryCooldownMs
+                return Event(EventType.VALIDATED_WITHOUT_SIGNAL)
             }
             if (elapsed >= userForecastWaitMs) {
                 approvedAt = 0L
+                approvedDirection = null
                 return Event(EventType.VALIDATED_WITHOUT_SIGNAL)
             }
             return null
@@ -127,6 +147,7 @@ class SignalCycleController(
             // alvo mais exigente durante a janela de 30 segundos.
             if (directionalMove >= active.threshold * 0.20) {
                 approvedAt = now
+                approvedDirection = active.direction
                 return Event(EventType.BOT_APPROVED, active.direction, active.anchor, price, active.threshold)
             }
             return Event(EventType.CANDIDATE_TIMED_OUT, active.direction, active.anchor, price, active.threshold)
@@ -150,6 +171,7 @@ class SignalCycleController(
         // A hipótese interna foi validada pelo movimento observado.
         // Agora começa uma nova leitura independente para o usuário.
         approvedAt = now
+        approvedDirection = active.direction
         return Event(EventType.BOT_APPROVED, active.direction, active.anchor, price, active.threshold)
     }
 
@@ -207,5 +229,6 @@ class SignalCycleController(
         retryAfter = 0L
         publicUntil = 0L
         approvedAt = 0L
+        approvedDirection = null
     }
 }
