@@ -499,6 +499,9 @@ class CaptureService : Service() {
                     reading = lv; displayCandles = lastValidCandles
                                     }
             }
+            // Candles permanecem disponíveis apenas para a validação temporal
+            // do ciclo; não são usados para escolher SUBIR ou DESCER.
+            val predictorCandles = dedupedCandles
             // O BOT recebe somente os dois campos principais exibidos:
             // tendência geral e movimento atual. Detalhes, leituras extras,
             // indicadores e fatores técnicos não participam mais da decisão.
