@@ -33,7 +33,6 @@ import com.iutraderai.analysis.CandleSequenceTracker
 import com.iutraderai.analysis.ConsistencyTracker
 import com.iutraderai.analysis.StrengthSmoother
 import com.iutraderai.analysis.CandleDetector
-import com.iutraderai.analysis.ChartRangeDisplay
 import com.iutraderai.analysis.DetailedTrendDisplay
 import com.iutraderai.analysis.PriceLineDisplay
 import com.iutraderai.analysis.TenReadingsDisplay
@@ -595,13 +594,7 @@ class CaptureService : Service() {
                         if (!frozen) {
                             // Novo ciclo: libera um único placar pra ele.
                             scoreGate.onCycleStarted()
-                            // 1.51: sem linha de preco neste quadro, usa a
-                            // ultima posicao conhecida / fechamento do ultimo
-                            // candle, senao a linha roxa e a contagem somem.
-                            val entryY = livePriceLine?.y ?: lastPriceLineY
-                                ?: dedupedCandles.lastOrNull()?.let {
-                                    if (it.direction == CandleDirection.ALTA) it.bodyTopPx else it.bodyBottomPx
-                                }
+                            val entryY = livePriceLine?.y
                             if (entryY != null) {
                                 activeMarkerEntryY = entryY
                                 activeMarkerDirectionUp =
@@ -686,10 +679,7 @@ class CaptureService : Service() {
                     // Resumo visual das leituras que também alimentam o preditor.
                     detailedSignals.description + "\n" +
                         priceLineDisplay.describe(now) + "\n" +
-                        TenReadingsDisplay.describe(dedupedCandles) + "\n" +
-                        // 1.37: máxima/mínima do quadro só para ele ver;
-                        // não entra na tendência nem no bot.
-                        ChartRangeDisplay.describe(dedupedCandles))
+                        TenReadingsDisplay.describe(dedupedCandles))
                 calibrationDone?.let { (_, auto) ->
                     overlay?.showCalibrationDone(det.candles.size,
                         det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
