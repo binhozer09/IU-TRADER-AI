@@ -172,11 +172,11 @@ object NextMovePredictor {
             medium > 0.16 && structure > 0.12 && !confirmedBearBreak
         val direction = when {
             score >= (if (candidateMode) 0.10 else 0.15) &&
-                upVotes >= 1 && !conflictsWithDown &&
-                tenConfirmsUp && !formingOpposesUp && !patternOpposesUp -> NextMove.SUBIR
+                (upVotes >= 1 || strongUp) && !conflictsWithDown &&
+                tenConfirmsUp && (!formingOpposesUp || strongUp) && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.10 else 0.15) &&
-                downVotes >= 1 && !conflictsWithUp &&
-                tenConfirmsDown && !formingOpposesDown && !patternOpposesDown -> NextMove.DESCER
+                (downVotes >= 1 || strongDown) && !conflictsWithUp &&
+                tenConfirmsDown && (!formingOpposesDown || strongDown) && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 4.0
