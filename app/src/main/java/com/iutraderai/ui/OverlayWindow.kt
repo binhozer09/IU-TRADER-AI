@@ -126,10 +126,10 @@ class OverlayWindow(
         // 1.38: visual igual à foto de referência (só exibição).
         root.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(0xFF160A33.toInt(), 0xFF05051A.toInt(), 0xFF0B0620.toInt())
+            intArrayOf(0xF21E0B45.toInt(), 0xF208061E.toInt(), 0xF2120830.toInt())
         ).apply {
             cornerRadius = dp(22).toFloat()
-            setStroke(dp(3), 0xFFC084FC.toInt())
+            setStroke(dp(3), 0xFFE9D5FF.toInt())
         }
         root.setPadding(dp(7), dp(5), dp(7), dp(6)); root.elevation = dp(20).toFloat()
         params.width = dp(OverlayGeometry.widthDp(false, screenWidthDp()))
