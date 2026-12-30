@@ -558,7 +558,7 @@ class CaptureService : Service() {
             }
             // O cérebro de entrada usa SOMENTE a linha de preço ao vivo.
             // Não espera candles nem consulta o motor de histórico.
-            // 14px em até 450ms: queda na tela (BAIXA) -> COMPRA/SUBIR;
+            // 61px em até 450ms: queda na tela (BAIXA) -> COMPRA/SUBIR;
             // subida na tela (ALTA) -> VENDA/DESCER.
             val liveImpulseSignal = when (movementTracker.brusqueDirection) {
                 CandleDirection.BAIXA -> TradeSignal.COMPRA
@@ -570,15 +570,15 @@ class CaptureService : Service() {
                 com.iutraderai.analysis.TradeSignalDecision(
                     liveImpulseSignal,
                     if (liveImpulseSignal == TradeSignal.COMPRA)
-                        "QUEDA BRUSCA AO VIVO: linha caiu pelo menos 14px em até 450ms; COMPRA para SUBIR."
+                        "QUEDA BRUSCA AO VIVO: linha caiu pelo menos 61px em até 450ms; COMPRA para SUBIR."
                     else
-                        "SUBIDA BRUSCA AO VIVO: linha subiu pelo menos 14px em até 450ms; VENDA para DESCER.",
+                        "SUBIDA BRUSCA AO VIVO: linha subiu pelo menos 61px em até 450ms; VENDA para DESCER.",
                     82
                 )
             } else {
                 com.iutraderai.analysis.TradeSignalDecision(
                     TradeSignal.AGUARDAR,
-                    "aguardando deslocamento brusco de 14px em até 450ms pela linha de preço",
+                    "aguardando deslocamento brusco de 61px em até 450ms pela linha de preço",
                     0
                 )
             }
