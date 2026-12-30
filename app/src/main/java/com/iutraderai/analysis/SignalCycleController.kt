@@ -30,6 +30,7 @@ class SignalCycleController(
         val threshold: Double,
         val startedAt: Long,
         val anchorRange: Double,
+        val quality: Int,
         var bestPrice: Double
     )
 
@@ -43,10 +44,10 @@ class SignalCycleController(
     // Direção que passou pela validação. A publicação nunca pode substituí-la
     // por uma nova leitura de direção oposta durante a tela de aprovação.
     private var approvedDirection: NextMove? = null
-    private val userForecastWaitMs = 4_000L
-    private val approvedDisplayMs = 1_000L
-    private val requiredStableFrames = 5
-    private val requiredStableMs = 1_500L
+    // A velocidade depende da qualidade calculada pelo preditor: sinais fortes
+    // precisam de menos amostras; sinais medianos/fracos continuam mais cautelosos.
+    private val userForecastWaitMs = 1_500L
+    private val approvedDisplayMs = 250L
     private val retryCooldownMs = 5_000L
 
     @Synchronized
@@ -110,6 +111,17 @@ class SignalCycleController(
                 pendingFrames = 0
                 return null
             }
+            val quality = internalPrediction.quality.coerceIn(0, 100)
+            val requiredFrames = when {
+                quality >= 70 -> 3
+                quality >= 60 -> 4
+                else -> 5
+            }
+            val requiredMs = when {
+                quality >= 70 -> 600L
+                quality >= 60 -> 900L
+                else -> 1_500L
+            }
             if (pendingDirection != direction) {
                 pendingDirection = direction
                 pendingSince = now
@@ -117,9 +129,9 @@ class SignalCycleController(
                 return null
             }
             pendingFrames++
-            if (pendingFrames < requiredStableFrames || now - pendingSince < requiredStableMs) return null
+            if (pendingFrames < requiredFrames || now - pendingSince < requiredMs) return null
             val threshold = max(currentRange * 0.08, 0.0008)
-            candidate = Candidate(direction, price, threshold, now, currentRange, price)
+            candidate = Candidate(direction, price, threshold, now, currentRange, quality, price)
             pendingDirection = null
             pendingSince = 0L
             pendingFrames = 0
@@ -139,7 +151,13 @@ class SignalCycleController(
         if (active.direction == NextMove.SUBIR && price > active.bestPrice) active.bestPrice = price
         if (active.direction == NextMove.DESCER && price < active.bestPrice) active.bestPrice = price
 
-        if (now - active.startedAt >= validationTimeoutMs) {
+        val qualityTimeoutMs = when {
+            active.quality >= 70 -> 12_000L
+            active.quality >= 60 -> 20_000L
+            else -> validationTimeoutMs
+        }
+        val effectiveTimeoutMs = minOf(validationTimeoutMs, qualityTimeoutMs)
+        if (now - active.startedAt >= effectiveTimeoutMs) {
             candidate = null
             retryAfter = now + retryCooldownMs
             // No encerramento, considera também o deslocamento líquido
@@ -208,7 +226,7 @@ class SignalCycleController(
         if (approvedAt > 0L) return "PREVISÃO DO BOT APROVADA\nGerando uma nova previsão para você."
         if (active != null) {
             val label = if (active.direction == NextMove.SUBIR) "COMPRA / SUBIDA" else "VENDA / DESCIDA"
-            val remaining = ((validationTimeoutMs - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(0L)
+            val remaining = ((minOf(validationTimeoutMs, when { active.quality >= 70 -> 12_000L; active.quality >= 60 -> 20_000L; else -> validationTimeoutMs }) - (now - active.startedAt) + 999L) / 1_000L).coerceAtLeast(0L)
             return "BOT MARCOU $label\nLeitura atual: ${directionLabel(livePrediction.direction)} · ${remaining}s"
         }
         if (now < retryAfter) return "ANALISANDO NOVAMENTE\nLeitura atual: ${directionLabel(livePrediction.direction)}."
