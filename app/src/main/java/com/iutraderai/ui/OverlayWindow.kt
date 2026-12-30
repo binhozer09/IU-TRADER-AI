@@ -84,6 +84,10 @@ class OverlayWindow(
     private var botMarkerExpiry: Runnable? = null
     @Volatile private var botMarkerFrozenUntilElapsed = 0L
     private var botMarkerGeneration = 0
+    private var botMarkerFrozenLeft = 0
+    private var botMarkerFrozenY = 0
+    private var botMarkerFrozenRight = 0
+    private var botMarkerHeightPx = 0
     private var botMarkerTick: Runnable? = null
     private var botMarkerParams: WindowManager.LayoutParams? = null
     private var progressTemplate: String? = null
