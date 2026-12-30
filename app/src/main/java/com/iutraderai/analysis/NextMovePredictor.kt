@@ -88,12 +88,11 @@ object NextMovePredictor {
         // As dez leituras vêm dos mesmos candles: não somamos sua pontuação
         // novamente para evitar dupla contagem. Elas funcionam como veto de
         // conflito/confirmacão antes de qualquer hipótese ser liberada.
-        var score = (
-            short * 0.18 + medium * 0.17 + long * 0.13 +
-            bodyPressure * 0.14 + structure * 0.13 + acceleration * 0.08 +
-            breakout * 0.07 + formingPressure * 0.03 + indicator * 0.04 +
-            expert * 0.03
-        ).coerceIn(-1.0, 1.0)
+        // A direção dos candles entra como uma única leitura composta.
+        // Indicadores/Expert continuam participando, mas sem recontar as
+        // dez leituras que derivam da mesma série de candles.
+        var score = (central.score * 0.78 + indicator * 0.14 +
+            expert * 0.08).coerceIn(-1.0, 1.0)
 
         val strongUp = trend == Trend.ALTA && medium > 0.08 && long > 0.10 && structure > -0.10
         val strongDown = trend == Trend.BAIXA && medium < -0.08 && long < -0.10 && structure < 0.10
@@ -106,9 +105,14 @@ object NextMovePredictor {
         if (strongUp && !confirmedBearBreak) score = max(score, 0.18)
         if (strongDown && !confirmedBullBreak) score = minOf(score, -0.18)
 
-        val factors = listOf(short, medium, long, bodyPressure, structure, acceleration, breakout)
-        val upVotes = factors.count { it > 0.10 }
-        val downVotes = factors.count { it < -0.10 }
+        // Uma leitura central consolida as características correlacionadas dos
+        // candles em quatro grupos; o preditor não conta corpo, pavio e momentum
+        // como votos independentes.
+        val central = CandleCentralAnalyzer.analyze(valid)
+        val factors = listOf(central.momentum, central.anatomy,
+            central.structure, central.acceleration)
+        val upVotes = factors.count { it > 0.12 }
+        val downVotes = factors.count { it < -0.12 }
         val tenScore = tenReadings?.score ?: 0.0
         val tenParts = tenReadings?.let { listOf(
             it.recent, it.forming, it.structure, it.body, it.wick,
@@ -143,6 +147,7 @@ object NextMovePredictor {
         val patternOpposesDown = pattern.direction > 0 && pattern.strength >= 0.55 &&
             pattern.pattern in setOf(PricePattern.REJEICAO_FUNDO, PricePattern.REVERSAO_V)
         val reasons = mutableListOf<String>()
+        reasons += "Leitura central dos candles: ${central.direction.name}, força ${central.strength}/100, confiança estrutural ${fmt(central.confidence)}; grupos impulso ${fmt(central.momentum)}, anatomia ${fmt(central.anatomy)}, estrutura ${fmt(central.structure)}, aceleração ${fmt(central.acceleration)}"
         reasons += "Dez leituras: ${tenUp} para alta, ${tenDown} para baixa; confirmação ${if (tenConfirmsUp) "SUBIR" else if (tenConfirmsDown) "DESCER" else "insuficiente/conflitante"}"
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
@@ -159,13 +164,15 @@ object NextMovePredictor {
         val direction = when {
             score >= (if (candidateMode) 0.12 else 0.18) &&
                 upVotes >= (if (candidateMode) 2 else 3) && !conflictsWithDown &&
+                central.direction == NextMove.SUBIR && !central.conflict &&
                 tenConfirmsUp && !formingOpposesUp && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.12 else 0.18) &&
                 downVotes >= (if (candidateMode) 2 else 3) && !conflictsWithUp &&
+                central.direction == NextMove.DESCER && !central.conflict &&
                 tenConfirmsDown && !formingOpposesDown && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
-        val agreement = max(upVotes, downVotes) / 7.0
+        val agreement = max(upVotes, downVotes) / 4.0
         val quality = when (direction) {
             NextMove.AGUARDAR -> (35 + abs(score) * 22 + agreement * 8).toInt().coerceIn(35, 58)
             else -> (52 + abs(score) * 22 + agreement * 10).toInt().coerceIn(52, 84)
