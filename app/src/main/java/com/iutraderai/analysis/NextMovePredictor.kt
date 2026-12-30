@@ -199,7 +199,7 @@ object NextMovePredictor {
             NextMove.DESCER -> "Os horizontes e a pressão vendedora estão alinhados, com confirmação além de um candle isolado. É uma estimativa, não garantia de queda."
             NextMove.AGUARDAR -> "Os sinais ainda não confirmam uma direção com concordância suficiente. Melhor aguardar."
         }
-        return NextMovePrediction(direction, quality, reasons.take(7), detail)
+        return NextMovePrediction(direction, quality, reasons.take(9), detail)
     }
 
     private fun normalizedMove(values: List<Double>, bars: Int, avgRange: Double): Double {
