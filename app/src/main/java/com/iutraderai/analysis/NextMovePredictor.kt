@@ -255,10 +255,10 @@ object NextMovePredictor {
         tenReadings?.let {
             reasons += "Dez leituras: recente ${fmt(it.recent)}, formação ${fmt(it.forming)}, estrutura ${fmt(it.structure)}, corpo ${fmt(it.body)}, pavio ${fmt(it.wick)}, nível ${fmt(it.level)}, sequência ${fmt(it.streak)}, RSI ${fmt(it.rsiDivergence)}, faixa ${fmt(it.rangePosition)}, aceleração ${fmt(it.acceleration)}"
         }
-        levelTouches?.let { reasons += "Níveis: suporte \${it.supportTouches} toques/\${it.supportRejections} rejeições; resistência \${it.resistanceTouches}/\${it.resistanceRejections}; perto suporte=\${it.nearSupport}, resistência=\${it.nearResistance}" }
-        extras?.let { reasons += "Extras: pavios=\${it.wickRejections}, corposCrescendo=\${it.bodiesGrowing}, divergênciaRSI=\${it.rsiDivergence}, faixa=\${it.rangePositionPct}, sequência=\${it.streak}/\${it.streakDirection}" }
-        indicators?.let { reasons += "Indicadores: SMA \${it.smaFast}/\${it.smaSlow}; MACD \${it.macd}/\${it.macdSignal}; Fibonacci \${it.fibLevels.size}; rompimento=\${it.breakout}; consolidação=\${it.consolidation}; confluências=\${it.confluence.size}" }
-        reasons += "Força=\${reading?.strength}; regime=\${reading?.regime}; confiança=\${reading?.confidence}; confluência=\${confluenceVotes?.describe()}"
+        levelTouches?.let { reasons += "Níveis: suporte ${it.supportTouches} toques/${it.supportRejections} rejeições; resistência ${it.resistanceTouches}/${it.resistanceRejections}; perto suporte=${it.nearSupport}, resistência=${it.nearResistance}" }
+        extras?.let { reasons += "Extras: pavios=${it.wickRejections}, corposCrescendo=${it.bodiesGrowing}, divergênciaRSI=${it.rsiDivergence}, faixa=${it.rangePositionPct}, sequência=${it.streak}/${it.streakDirection}" }
+        indicators?.let { reasons += "Indicadores: SMA ${it.smaFast}/${it.smaSlow}; MACD ${it.macd}/${it.macdSignal}; Fibonacci ${it.fibLevels.size}; rompimento=${it.breakout}; consolidação=${it.consolidation}; confluências=${it.confluence.size}" }
+        reasons += "Força=${reading?.strength}; regime=${reading?.regime}; confiança=${reading?.confidence}; confluência=${confluenceVotes?.describe()}"
         reasons += "Concordância por grupos independentes: alta $upVotes/$voteCount; baixa $downVotes/$voteCount"
 
         // Não exigir três grupos em todas as situações: isso travava entradas
