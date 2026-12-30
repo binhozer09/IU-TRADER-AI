@@ -180,10 +180,10 @@ object NextMovePredictor {
             long < -0.04 && structure < 0.20
         val direction = when {
             score >= (if (candidateMode) 0.10 else 0.15) &&
-                (upVotes >= 1 || strongUp || alignedUp) && !conflictsWithDown &&
+                (upVotes >= 1 || strongUp || alignedUp) && !conflictsWithUp &&
                 tenConfirmsUp && (!formingOpposesUp || strongUp || alignedUp) && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.10 else 0.15) &&
-                (downVotes >= 1 || strongDown || alignedDown) && !conflictsWithUp &&
+                (downVotes >= 1 || strongDown || alignedDown) && !conflictsWithDown &&
                 tenConfirmsDown && (!formingOpposesDown || strongDown || alignedDown) && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
