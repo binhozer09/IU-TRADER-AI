@@ -1,8 +1,6 @@
 package com.iutraderai.ui
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -25,8 +23,6 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var historyView: TextView
-    private lateinit var logsButton: Button
-    private var logsReadyToCopy = false
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
@@ -78,10 +74,6 @@ class MainActivity : Activity() {
                 .setAction(CaptureService.ACTION_STOP))
         })
 
-        // Botão único com alternância: GERAR LOGS -> COPIAR LOGS -> GERAR LOGS
-        logsButton = button("GERAR LOGS") { onLogsButton() }
-        root.addView(logsButton)
-
         root.addView(button("BACKTESTING DESCRITIVO (histórico da sessão)") {
             val candles = CaptureService.history.all()
             val msg = if (candles.isEmpty())
@@ -112,21 +104,6 @@ class MainActivity : Activity() {
         else items.joinToString("\n\n") { r ->
             "• ${r.candleCount} candles — tendência ${r.trend.name.lowercase()}" +
             (if (r.provisional) " (provisória)" else "") + "\n" + r.summary
-        }
-    }
-
-    private fun onLogsButton() {
-        if (!logsReadyToCopy) {
-            LogStore.log("logs", "logs gerados pelo usuário; leituras=${CaptureService.history.size()} capturaAtiva=${CaptureService.running}")
-            logsReadyToCopy = true
-            logsButton.text = "COPIAR LOGS"
-            Toast.makeText(this, "Logs gerados. Toque em COPIAR LOGS.", Toast.LENGTH_SHORT).show()
-        } else {
-            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("IU TRADER AI logs", LogStore.dump()))
-            logsReadyToCopy = false
-            logsButton.text = "GERAR LOGS"
-            Toast.makeText(this, "Logs copiados.", Toast.LENGTH_SHORT).show()
         }
     }
 
