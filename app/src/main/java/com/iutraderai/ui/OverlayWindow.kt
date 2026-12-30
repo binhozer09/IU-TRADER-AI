@@ -362,34 +362,52 @@ class OverlayWindow(
         signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR,
         signalReason: String = "aguardando impulso brusco"
     ) {
-        // A interface não apresenta mais tendência/continuação como estratégia.
-        // O único gatilho operacional é a reversão após alta/queda brusca.
-        trendText.text = "Estratégia: REVERSÃO BRUSCA"
-        trendText.setTextColor(0xFF00E5C0.toInt())
+        // Mantém a leitura direcional em tempo real como monitor independente.
+        // Ela informa se o preço está subindo/descendo, mas não decide entradas.
+        when (trend) {
+            com.iutraderai.analysis.Trend.ALTA -> {
+                trendText.text = "Movimento em tempo real: SUBINDO"
+                trendText.setTextColor(0xFF4CAF50.toInt())
+                readingText.text = "Tendência atual: ALTA"
+                readingText.setTextColor(0xFF4CAF50.toInt())
+            }
+            com.iutraderai.analysis.Trend.BAIXA -> {
+                trendText.text = "Movimento em tempo real: DESCENDO"
+                trendText.setTextColor(0xFFF44336.toInt())
+                readingText.text = "Tendência atual: BAIXA"
+                readingText.setTextColor(0xFFF44336.toInt())
+            }
+            com.iutraderai.analysis.Trend.LATERAL -> {
+                trendText.text = "Movimento em tempo real: LATERAL"
+                trendText.setTextColor(0xFFFFD54F.toInt())
+                readingText.text = "Tendência atual: SEM DIREÇÃO"
+                readingText.setTextColor(0xFFFFD54F.toInt())
+            }
+            else -> {
+                trendText.text = "Movimento em tempo real: ANALISANDO"
+                trendText.setTextColor(0xFFFFD54F.toInt())
+                readingText.text = "Tendência atual: INSUFICIENTE"
+                readingText.setTextColor(0xFFFFD54F.toInt())
+            }
+        }
+        val provisionalLabel = if (provisional) " (candle em formação)" else ""
+        confirmText.text = "Leitura ao vivo$provisionalLabel · $candleCount candles"
         when (signal) {
             com.iutraderai.analysis.TradeSignal.COMPRA -> {
-                readingText.text = "Leitura: QUEDA BRUSCA → SUBIR"
-                readingText.setTextColor(0xFF4CAF50.toInt())
-                signalText.text = "SINAL DE COMPRA — REVERSÃO PARA CIMA"
+                signalText.text = "ENTRADA: COMPRA / SUBIR — QUEDA BRUSCA"
                 signalText.setTextColor(0xFF4CAF50.toInt())
             }
             com.iutraderai.analysis.TradeSignal.VENDA -> {
-                readingText.text = "Leitura: ALTA BRUSCA → DESCER"
-                readingText.setTextColor(0xFFF44336.toInt())
-                signalText.text = "SINAL DE VENDA — REVERSÃO PARA BAIXO"
+                signalText.text = "ENTRADA: VENDA / DESCER — ALTA BRUSCA"
                 signalText.setTextColor(0xFFF44336.toInt())
             }
             else -> {
-                readingText.text = "Leitura: MONITORANDO IMPULSOS"
-                readingText.setTextColor(0xFFFFD54F.toInt())
-                signalText.text = "SINAL: AGUARDANDO — $signalReason"
+                signalText.text = "ENTRADA: AGUARDANDO — $signalReason"
                 signalText.setTextColor(0xFFFFD54F.toInt())
             }
         }
-        confirmText.text = "Monitoramento: $candleCount candles válidos"
-        statusText.text = "Detecção visual: $candleCount candles; " +
-            "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +
-            "em área ${areaW}x${areaH}."
+        statusText.text = "Detector visual: $coloredColumns colunas; " +
+            "$rejected segmentos rejeitados em área ${areaW}x${areaH}."
     }
 
     /** Previsão independente do próximo movimento, sem executar ordens. */
