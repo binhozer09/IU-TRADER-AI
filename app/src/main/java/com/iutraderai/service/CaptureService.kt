@@ -435,6 +435,32 @@ class CaptureService : Service() {
                 lastPriceLineY = line.y
                 if (h > 0) priceLineDisplay.onSample(now, line.y.toDouble() / h)
             }
+            if (activeMarkerUntilElapsed != 0L &&
+                SystemClock.elapsedRealtime() >= activeMarkerUntilElapsed) {
+                // 1.32: contagem encerrada — o placar é decidido
+                // AGORA, pela posição final do preço vs linha roxa
+                // congelada + direção comprada (ScoreGate.isHit).
+                // Eventos do ciclo no meio do caminho (aprovado/
+                // perdido/timeout) não contam mais: preço que cruzou
+                // a favor e voltou conta pelo fim, e vice-versa.
+                val entryY = activeMarkerEntryY
+                val directionUp = activeMarkerDirectionUp
+                val finalY = lastPriceLineY
+                activeMarkerUntilElapsed = 0L
+                activeMarkerEntryY = null
+                activeMarkerDirectionUp = null
+                mainHandler.post { overlay?.clearBotMarker() }
+                if (entryY != null && directionUp != null && finalY != null) {
+                    val hit = ScoreGate.isHit(directionUp, entryY, finalY)
+                    if ((if (hit) scoreGate.onHit() else scoreGate.onMiss()) !=
+                        ScoreGate.Decision.IGNORE) {
+                        if (hit) botCorrectCount++ else botWrongCount++
+                        mainHandler.post {
+                            overlay?.setBotAccuracy(botCorrectCount, botWrongCount)
+                        }
+                    }
+                }
+            }
             // Movimento atual calculado já no começo do quadro, direto da
             // linha de preço, sem esperar cena/análise/refinos (1.20).
             livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
@@ -535,32 +561,6 @@ class CaptureService : Service() {
                 signalCycle.update(internalMove, nextMove, predictorCandles, now,
                     livePriceLine?.normalizedPrice)
             } else null
-            if (activeMarkerUntilElapsed != 0L &&
-                SystemClock.elapsedRealtime() >= activeMarkerUntilElapsed) {
-                // 1.32: contagem encerrada — o placar é decidido
-                // AGORA, pela posição final do preço vs linha roxa
-                // congelada + direção comprada (ScoreGate.isHit).
-                // Eventos do ciclo no meio do caminho (aprovado/
-                // perdido/timeout) não contam mais: preço que cruzou
-                // a favor e voltou conta pelo fim, e vice-versa.
-                val entryY = activeMarkerEntryY
-                val directionUp = activeMarkerDirectionUp
-                val finalY = lastPriceLineY
-                activeMarkerUntilElapsed = 0L
-                activeMarkerEntryY = null
-                activeMarkerDirectionUp = null
-                mainHandler.post { overlay?.clearBotMarker() }
-                if (entryY != null && directionUp != null && finalY != null) {
-                    val hit = ScoreGate.isHit(directionUp, entryY, finalY)
-                    if ((if (hit) scoreGate.onHit() else scoreGate.onMiss()) !=
-                        ScoreGate.Decision.IGNORE) {
-                        if (hit) botCorrectCount++ else botWrongCount++
-                        mainHandler.post {
-                            overlay?.setBotAccuracy(botCorrectCount, botWrongCount)
-                        }
-                    }
-                }
-            }
             val analysisStage = signalCycle.progressMessage(internalMove, now, nextMove)
             if (analysisStage != null) {
                 mainHandler.post { overlay?.setAnalysisProgress(analysisStage) }
