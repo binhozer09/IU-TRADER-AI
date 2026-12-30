@@ -92,8 +92,10 @@ object NextMovePredictor {
         // Indicadores/Expert continuam participando, mas sem recontar as
         // dez leituras que derivam da mesma série de candles.
         val central = CandleCentralAnalyzer.analyze(valid)
+        // Memória histórica tem influência pequena e limitada; nunca supera
+        // os vetos de conflito, candle em formação ou reversão estrutural.
         var score = (central.score * 0.78 + indicator * 0.14 +
-            expert * 0.08).coerceIn(-1.0, 1.0)
+            expert * 0.08 + learningAdjustment.coerceIn(-0.12, 0.12)).coerceIn(-1.0, 1.0)
 
         val strongUp = trend == Trend.ALTA && medium > 0.08 && long > 0.10 && structure > -0.10
         val strongDown = trend == Trend.BAIXA && medium < -0.08 && long < -0.10 && structure < 0.10
