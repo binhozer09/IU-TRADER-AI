@@ -168,24 +168,6 @@ class OverlayWindow(
         statusText.text = "Leitura visual: aguardando quadros da captura…"
         statusText.setPadding(0, dp(6), 0, dp(8))
 
-        val divider = android.view.View(context).apply {
-            setBackgroundColor(0xFF00C2A8.toInt())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
-        }
-        val btnCalibrate = Button(context).apply {
-            text = "CALIBRAR AUTOMATICAMENTE"; textSize = 14f
-            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                setColor(0xFF2A3648.toInt()); cornerRadius = dp(22).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
-                .apply { topMargin = dp(10) }
-            setOnClickListener {
-                LogStore.log("overlay", "botao CALIBRAR AUTOMATICAMENTE tocado")
-                onCalibrate()
-            }
-        }
 
         val rowTrend = row("\u2197", trendText)
         val rowReading = row("\u25CE", readingText)
