@@ -22,13 +22,19 @@ object CandleAnchorTracker {
     fun capture(candles: List<Candle>, entryY: Int): CandleAnchor? {
         if (candles.isEmpty()) return null
         val ordered = candles.sortedBy { it.centerX }
-        // A linha horizontal pode atravessar vários candles. Usamos o mais
-        // recente cujo pavio realmente contém o preço de entrada.
-        val candle = ordered.lastOrNull {
+        val index = ordered.indexOfLast {
             entryY >= it.wickTopPx && entryY <= it.wickBottomPx &&
                 it.wickBottomPx > it.wickTopPx
-        } ?: return null
-        val index = ordered.indexOf(candle)
+        }
+        if (index < 0) return null
+        return captureAt(ordered, index, entryY)
+    }
+
+    /** Captura um candle específico mantendo o contexto dos vizinhos do gráfico. */
+    private fun captureAt(ordered: List<Candle>, index: Int, entryY: Int): CandleAnchor? {
+        val candle = ordered.getOrNull(index) ?: return null
+        if (entryY < candle.wickTopPx || entryY > candle.wickBottomPx ||
+            candle.wickBottomPx <= candle.wickTopPx) return null
         val rangePx = (candle.wickBottomPx - candle.wickTopPx).toDouble()
         val entryFraction = ((entryY - candle.wickTopPx) / rangePx).coerceIn(0.0, 1.0)
         val priceRange = (candle.high - candle.low).coerceAtLeast(0.000001)
@@ -91,9 +97,8 @@ object CandleAnchorTracker {
     /** Captura as assinaturas de todos os candles atravessados pela linha de entrada. */
     fun captureAll(candles: List<Candle>, entryY: Int): List<CandleAnchor> {
         if (candles.isEmpty()) return emptyList()
-        return candles.sortedBy { it.centerX }
-            .filter { entryY >= it.wickTopPx && entryY <= it.wickBottomPx && it.wickBottomPx > it.wickTopPx }
-            .mapNotNull { candle -> capture(listOf(candle), entryY) }
+        val ordered = candles.sortedBy { it.centerX }
+        return ordered.indices.mapNotNull { index -> captureAt(ordered, index, entryY) }
     }
 
     /** Localiza cada assinatura e usa a mediana para reduzir saltos por uma correspondência isolada. */
