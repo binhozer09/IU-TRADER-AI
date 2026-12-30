@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.Process
 import android.provider.Settings
 import android.view.Display
@@ -98,6 +99,9 @@ class CaptureService : Service() {
     private var pendingTradeSignalFrames = 0
     private var confirmedTradeSignal = TradeSignal.AGUARDAR
     private var lastLoggedTradeSignal = TradeSignal.AGUARDAR
+    private var lastConsumedTradeSignal = TradeSignal.AGUARDAR
+    @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
+    @Volatile private var activeEntryUntilElapsed = 0L
     private var signalReason = "iniciando análise"
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
@@ -404,7 +408,10 @@ class CaptureService : Service() {
             val thumbW = minOf(440, w)
             publishPreviewCoalesced(Bitmap.createBitmap(thumbPixels, thumbW, thumbH, Bitmap.Config.ARGB_8888))
 
-            val exclude = overlay?.let { listOf(it.boundsOnScreen()) } ?: emptyList()
+            val exclude = buildList {
+                overlay?.let { add(it.boundsOnScreen()) }
+                overlay?.botMarkerBoundsOnScreen()?.let { add(it) }
+            }
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
@@ -451,6 +458,7 @@ class CaptureService : Service() {
                 pendingTradeSignalFrames = 0
                 confirmedTradeSignal = TradeSignal.AGUARDAR
                 lastLoggedTradeSignal = TradeSignal.AGUARDAR
+                if (activeEntrySignal == TradeSignal.AGUARDAR) lastConsumedTradeSignal = TradeSignal.AGUARDAR
             } else if (candidateSignal == pendingTradeSignal) {
                 pendingTradeSignalFrames++
                 if (pendingTradeSignalFrames >= 2) confirmedTradeSignal = candidateSignal
@@ -464,6 +472,31 @@ class CaptureService : Service() {
                 lastLoggedTradeSignal = confirmedTradeSignal
             }
 
+            // Abre uma única entrada por sinal confirmado e mantém o ciclo por 30s.
+            val elapsedNow = SystemClock.elapsedRealtime()
+            if (activeEntrySignal != TradeSignal.AGUARDAR && elapsedNow >= activeEntryUntilElapsed) {
+                activeEntrySignal = TradeSignal.AGUARDAR
+                activeEntryUntilElapsed = 0L
+                mainHandler.post {
+                    overlay?.clearBotMarker(force = true)
+                    overlay?.showWaitingForEntry()
+                }
+            }
+            if (activeEntrySignal == TradeSignal.AGUARDAR &&
+                confirmedTradeSignal != TradeSignal.AGUARDAR &&
+                confirmedTradeSignal != lastConsumedTradeSignal && det.chartRegion != null) {
+                val entryY = livePriceLine?.y ?: det.candles.maxByOrNull { it.centerX }?.let { candle ->
+                    (det.chartRegion!!.bottom - 1 - candle.close.coerceIn(0.0, 1.0) * (det.chartRegion!!.height - 1)).toInt()
+                }
+                if (entryY != null) {
+                    val entrySignal = confirmedTradeSignal
+                    activeEntrySignal = entrySignal
+                    activeEntryUntilElapsed = elapsedNow + 30_000L
+                    lastConsumedTradeSignal = entrySignal
+                    LogStore.log("sinal", "entrada iniciada=$entrySignal; linha roxa fixa em y=$entryY por 30s; motivo=${decision.reason}")
+                    mainHandler.post { overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h) }
+                }
+            }
             // A previsão exibida reflete o SINAL CONFIRMADO, nunca o
             // candidato de um único quadro. Não mostra entrada prematura.
             val finalReason = if (confirmedTradeSignal == TradeSignal.AGUARDAR) {
