@@ -441,14 +441,32 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            // Estratégia exclusiva desta branch: reversão após impulso brusco.
-            // Não consulta tendência, médias, RSI, MACD nem o preditor antigo.
-            val decision = if (!heldLastValid) SpikeReversalEngine.evaluate(
-                det.candles
-            )
-            else com.iutraderai.analysis.TradeSignalDecision(
-                TradeSignal.AGUARDAR, "aguardando novo quadro válido"
-            )
+            // Estratégia exclusiva: queda brusca -> COMPRA; subida brusca -> VENDA.
+            // Primeiro usa o extremo dos candles; como reforço, usa o deslocamento
+            // acumulado da linha de preço em 450ms (não depende de indicadores antigos).
+            val candleDecision = if (!heldLastValid) SpikeReversalEngine.evaluate(det.candles)
+                else com.iutraderai.analysis.TradeSignalDecision(
+                    TradeSignal.AGUARDAR, "aguardando novo quadro válido"
+                )
+            val liveImpulseSignal = when (movementTracker.brusqueDirection) {
+                CandleDirection.BAIXA -> TradeSignal.COMPRA
+                CandleDirection.ALTA -> TradeSignal.VENDA
+                else -> TradeSignal.AGUARDAR
+            }
+            val decision = when {
+                candleDecision.signal != TradeSignal.AGUARDAR -> candleDecision
+                !heldLastValid && movementTracker.isBrusque &&
+                    liveImpulseSignal != TradeSignal.AGUARDAR ->
+                    com.iutraderai.analysis.TradeSignalDecision(
+                        liveImpulseSignal,
+                        if (liveImpulseSignal == TradeSignal.COMPRA)
+                            "QUEDA BRUSCA AO VIVO: linha de preço caiu 24px ou mais em até 450ms; COMPRA para SUBIR."
+                        else
+                            "SUBIDA BRUSCA AO VIVO: linha de preço subiu 24px ou mais em até 450ms; VENDA para DESCER.",
+                        82
+                    )
+                else -> candleDecision
+            }
             // O motor novo é a única fonte da decisão de entrada.
             // A leitura descritiva antiga acima não participa desta decisão.
             val candidateSignal = decision.signal
