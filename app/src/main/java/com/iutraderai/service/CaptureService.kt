@@ -160,14 +160,14 @@ class CaptureService : Service() {
     @Volatile private var latestReadingPost: (() -> Unit)? = null
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
-    // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
-    private var movementReferenceY: Int? = null
+    // Movimento atual independente do BOT e da tendência geral:
+    // acompanha somente o preço agora (tick da linha de preço).
+    private val movementTracker = com.iutraderai.analysis.MovementTracker()
     private var currentMovementDirection: CandleDirection? = null
     // 1.30: leitura da linha de preço SÓ pra exibição na janelinha
     // (igual ao detalhe de tendência). Não alimenta o bot nem muda
     // tendência geral/movimento atual.
     private val priceLineDisplay = PriceLineDisplay()
-    private var movementLastChangedAt = 0L
 
     // 1.32: placar decidido SÓ no fim da contagem, pela posição
     // final do preço em relação à linha roxa congelada + direção
@@ -514,48 +514,23 @@ class CaptureService : Service() {
                     }
                 }
             }
-            // Movimento atual calculado já no começo do quadro, direto da
-            // linha de preço, sem esperar cena/análise/refinos (1.20).
-            // Movimento pelos candles do quadro (sinal real); o preço
-            // normalizado pela região detectada invertia quando o
-            // gráfico rolava/reescalava (foto 30/12: caindo = SUBINDO).
-            val candleMovement =
-                com.iutraderai.analysis.MovementDirection.fromCandles(det.candles)
-            if (candleMovement != null &&
-                candleMovement != CandleDirection.NEUTRO) {
-                // 1.61: quadro neutro isolado não apaga a direção; ela
-                // só vira SEM MOVIMENTO no timeout abaixo.
-                currentMovementDirection = candleMovement
-                movementLastChangedAt = now
-                livePriceLine?.let { movementReferenceY = it.y }
+            // 1.63: movimento atual = preço agora, separado da
+            // tendência geral (que vem de AnalysisEngine/estabilizador
+            // mais abaixo e não entra aqui). Tick da linha de preço
+            // tem prioridade; sem linha no quadro, passo do candle
+            // em formação. A janela de 6 candles não manda mais no
+            // movimento (era ela que travava "DESCENDO" subindo).
+            val priceLine = livePriceLine?.takeIf { it.confidence >= 0.15 }
+            currentMovementDirection = if (priceLine != null) {
+                movementTracker.onPriceY(priceLine.y, now)
             } else {
-                // 1.62: candle neutro/sem candles — tick da linha de
-                // preço (Y absoluto; preço caindo = Y descendo = BAIXA).
-                // 2px acumulados desde a referência já correm a direção;
-                // salto grande é reescala/rolagem, só recentra.
-                livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
-                    val reference = movementReferenceY
-                    if (reference == null) {
-                        movementReferenceY = line.y
-                    } else {
-                        val deltaY = line.y - reference
-                        when {
-                            kotlin.math.abs(deltaY) > 40 ->
-                                movementReferenceY = line.y
-                            kotlin.math.abs(deltaY) >= 2 -> {
-                                currentMovementDirection = if (deltaY < 0)
-                                    CandleDirection.ALTA else CandleDirection.BAIXA
-                                movementReferenceY = line.y
-                                movementLastChangedAt = now
-                            }
-                        }
-                    }
+                val ordered = det.candles.sortedBy { it.centerX }
+                if (ordered.size >= 2) {
+                    movementTracker.onCandleStep(
+                        ordered.last().close - ordered[ordered.size - 2].close, now)
+                } else {
+                    movementTracker.current(now)
                 }
-            }
-            if (movementLastChangedAt > 0L && now - movementLastChangedAt >= 1_800L) {
-                currentMovementDirection = CandleDirection.NEUTRO
-                livePriceLine?.let { movementReferenceY = it.y }
-                movementLastChangedAt = 0L
             }
             // Calibragem: manual pendente ou mudanca brusca de cena
             // (troca de grafico/timeframe) detectada entre quadros.
