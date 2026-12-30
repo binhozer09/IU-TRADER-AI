@@ -237,7 +237,12 @@ class OverlayWindow(
             setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC)
             background = bg(0xE6042410.toInt(), 0xFF00E676.toInt(), 12)
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            // 1.40: largura cheia dentro da coluna vertical; com largura 0
+            // a caixa da leitura ficava invisível no Resumo.
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
         val resumo = fullCard(0xE6050518.toInt(), 0xFF7C3AED.toInt())
         val resumoRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
