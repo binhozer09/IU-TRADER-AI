@@ -26,6 +26,10 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
+import com.iutraderai.analysis.CandleCentralAnalyzer
+import com.iutraderai.analysis.OutcomeLearningEngine
+import com.iutraderai.analysis.OutcomeLearningSnapshot
+import com.iutraderai.analysis.OutcomeLearningSample
 import com.iutraderai.analysis.LivePriceLineDetector
 import com.iutraderai.analysis.CandleDedup
 import com.iutraderai.analysis.ClosedCandles
@@ -164,6 +168,12 @@ class CaptureService : Service() {
     // por isso terminava acima da linha e contava erro, e
     // vice-versa. Um resultado por ciclo, +1, um lado só.
     private val scoreGate = ScoreGate()
+    // Memória persistente de resultados: o contexto é congelado na entrada
+    // e só é aprendido quando a contagem termina e o ScoreGate confirma o placar.
+    private var pendingLearningSnapshot: OutcomeLearningSnapshot? = null
+    private val outcomeLearningHistory: MutableList<OutcomeLearningSample> by lazy {
+        loadOutcomeLearningHistory()
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
