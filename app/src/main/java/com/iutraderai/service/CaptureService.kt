@@ -396,20 +396,8 @@ class CaptureService : Service() {
             else com.iutraderai.analysis.TradeSignalDecision(
                 TradeSignal.AGUARDAR, "aguardando novo quadro válido"
             )
-            val nextMove = NextMovePrediction(
-                direction = when (decision.signal) {
-                    TradeSignal.COMPRA -> com.iutraderai.analysis.NextMove.SUBIR
-                    TradeSignal.VENDA -> com.iutraderai.analysis.NextMove.DESCER
-                    TradeSignal.AGUARDAR -> com.iutraderai.analysis.NextMove.AGUARDAR
-                },
-                quality = decision.confidence.coerceIn(0, 100),
-                reasons = listOf(decision.reason),
-                detail = when (decision.signal) {
-                    TradeSignal.COMPRA -> "Queda brusca detectada: sinal de reversão para SUBIR."
-                    TradeSignal.VENDA -> "Alta brusca detectada: sinal de reversão para DESCER."
-                    TradeSignal.AGUARDAR -> "Aguardando uma subida ou descida realmente brusca."
-                }
-            )
+            // O motor novo é a única fonte da decisão de entrada.
+            // A leitura descritiva antiga acima não participa desta decisão.
             val candidateSignal = decision.signal
             signalReason = decision.reason
             if (candidateSignal == TradeSignal.AGUARDAR) {
@@ -426,9 +414,30 @@ class CaptureService : Service() {
                 confirmedTradeSignal = TradeSignal.AGUARDAR
             }
             if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
-                LogStore.log("sinal", "sinal confirmado=$confirmedTradeSignal após $pendingTradeSignalFrames quadros consecutivos")
+                LogStore.log("sinal", "sinal confirmado=$confirmedTradeSignal após $pendingTradeSignalFrames quadros consecutivos; motivo=" + decision.reason)
                 lastLoggedTradeSignal = confirmedTradeSignal
             }
+
+            // A previsão exibida reflete o SINAL CONFIRMADO, nunca o
+            // candidato de um único quadro. Não mostra entrada prematura.
+            val finalReason = if (confirmedTradeSignal == TradeSignal.AGUARDAR) {
+                if (candidateSignal == TradeSignal.AGUARDAR) decision.reason
+                else "confirmando impulso brusco ($pendingTradeSignalFrames/2 quadros)"
+            } else decision.reason
+            val nextMove = NextMovePrediction(
+                direction = when (confirmedTradeSignal) {
+                    TradeSignal.COMPRA -> com.iutraderai.analysis.NextMove.SUBIR
+                    TradeSignal.VENDA -> com.iutraderai.analysis.NextMove.DESCER
+                    TradeSignal.AGUARDAR -> com.iutraderai.analysis.NextMove.AGUARDAR
+                },
+                quality = if (confirmedTradeSignal == TradeSignal.AGUARDAR) 0 else decision.confidence.coerceIn(0, 100),
+                reasons = listOf(finalReason),
+                detail = when (confirmedTradeSignal) {
+                    TradeSignal.COMPRA -> "Queda brusca confirmada: COMPRA para a reação de SUBIR."
+                    TradeSignal.VENDA -> "Subida brusca confirmada: VENDA para a reação de DESCER."
+                    TradeSignal.AGUARDAR -> "Aguardando confirmação de uma queda ou subida brusca."
+                }
+            )
             val ms = (System.nanoTime() - t0) / 1_000_000
             history.add(reading)
             lastReading = reading
