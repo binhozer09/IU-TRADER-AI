@@ -34,14 +34,14 @@ class SignalCycleControllerTest {
             SignalCycleController.EventType.BOT_APPROVED,
             cycle.update(buy, candles(0.505), 2_800L)?.type
         )
-        assertNull(cycle.update(buy, candles(0.505), 3_799L))
-        val published = cycle.update(buy, candles(0.505), 3_800L)
+        assertNull(cycle.update(buy, candles(0.505), 3_049L))
+        val published = cycle.update(buy, candles(0.505), 3_050L)
         assertEquals(SignalCycleController.EventType.SIGNAL_PUBLISHED, published?.type)
         assertEquals(NextMove.SUBIR, published?.prediction?.direction)
-        assertNull(cycle.update(buy, candles(0.505), 6_799L))
+        assertNull(cycle.update(buy, candles(0.505), 6_049L))
         assertEquals(
             SignalCycleController.EventType.SIGNAL_EXPIRED,
-            cycle.update(buy, candles(0.505), 6_800L)?.type
+            cycle.update(buy, candles(0.505), 6_050L)?.type
         )
     }
 
