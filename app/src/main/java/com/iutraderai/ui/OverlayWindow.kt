@@ -463,7 +463,7 @@ class OverlayWindow(
     private fun renderProgressCountdown() {
         if (!isBotMarkerFrozen()) return
         val template = progressTemplate ?: return
-        val text = Regex("""\b\d{1,2}\s*s\b""").replaceFirst(template, "\${remainingSeconds()}s")
+        val text = Regex("""\b\d{1,2}\s*s\b""").replaceFirst(template, "${remainingSeconds()}s")
         setTextIfChanged(nextMoveText, text)
         nextMoveText.setTextColor(if (template.contains("COMPRA")) 0xFF4CAF50.toInt() else 0xFFF44336.toInt())
     }
