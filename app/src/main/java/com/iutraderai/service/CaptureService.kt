@@ -595,7 +595,13 @@ class CaptureService : Service() {
                         if (!frozen) {
                             // Novo ciclo: libera um único placar pra ele.
                             scoreGate.onCycleStarted()
-                            val entryY = livePriceLine?.y
+                            // 1.51: sem linha de preco neste quadro, usa a
+                            // ultima posicao conhecida / fechamento do ultimo
+                            // candle, senao a linha roxa e a contagem somem.
+                            val entryY = livePriceLine?.y ?: lastPriceLineY
+                                ?: dedupedCandles.lastOrNull()?.let {
+                                    if (it.direction == CandleDirection.ALTA) it.bodyTopPx else it.bodyBottomPx
+                                }
                             if (entryY != null) {
                                 activeMarkerEntryY = entryY
                                 activeMarkerDirectionUp =

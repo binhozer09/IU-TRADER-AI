@@ -720,8 +720,8 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
     // "BOT VENDEU PARA DESCER". So exibicao do que o bot ja decidiu.
     private fun simpleBox(message: String): String {
         val v = message.uppercase()
-        val comprou = v.contains("COMPROU") || v.contains("COMPRA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("SUBIR")
-        val vendeu = v.contains("VENDEU") || v.contains("VENDA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("DESCER")
+        val comprou = v.contains("BOT MARCOU COMPRA") || v.contains("COMPROU") || v.contains("COMPRA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("SUBIR")
+        val vendeu = v.contains("BOT MARCOU VENDA") || v.contains("VENDEU") || v.contains("VENDA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("DESCER")
         return when {
             comprou -> { nextMoveText.background = bg(0xFF16A34A.toInt(), 0xFF4ADE80.toInt(), 18); "BOT COMPROU PARA SUBIR" }
             vendeu -> { nextMoveText.background = bg(0xFFDC2626.toInt(), 0xFFF87171.toInt(), 18); "BOT VENDEU PARA DESCER" }
