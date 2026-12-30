@@ -569,16 +569,11 @@ class OverlayWindow(
     /** Previsão independente do próximo movimento, sem executar ordens. */
     fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
         if (isBotMarkerFrozen()) return
-        val (label, color) = when (prediction.direction) {
-            com.iutraderai.analysis.NextMove.SUBIR -> "SUBIR" to 0xFF4CAF50.toInt()
-            com.iutraderai.analysis.NextMove.DESCER -> "DESCER" to 0xFFF44336.toInt()
-            com.iutraderai.analysis.NextMove.AGUARDAR -> "AGUARDAR" to 0xFFFFD54F.toInt()
+        if (prediction.direction == com.iutraderai.analysis.NextMove.AGUARDAR) {
+            showWaitingForEntry()
         }
-        val reasons = prediction.reasons.joinToString(" • ")
-        setTextIfChanged(nextMoveText, "PRÓXIMO MOVIMENTO: $label\n" +
-            "Qualidade dos sinais: ${prediction.quality}/100 (não é probabilidade)\n" +
-            prediction.detail + if (reasons.isNotBlank()) "\n$reasons" else "")
-        nextMoveText.setTextColor(color)
+        // Sinais de compra/venda só são exibidos por startBotEntry,
+        // quando o ciclo de entrada de 30 segundos realmente começa.
     }
 
     fun setPreview(bitmap: Bitmap) {
