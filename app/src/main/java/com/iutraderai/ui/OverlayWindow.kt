@@ -124,11 +124,14 @@ class OverlayWindow(
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
         // 1.38: visual igual à foto de referência (só exibição).
-        root.background = GradientDrawable().apply {
-            setColor(0xFA05051A.toInt()); cornerRadius = dp(22).toFloat()
-            setStroke(dp(3), 0xFFA855F7.toInt())
+        root.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF160A33.toInt(), 0xFF05051A.toInt(), 0xFF0B0620.toInt())
+        ).apply {
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(3), 0xFFC084FC.toInt())
         }
-        root.setPadding(dp(7), dp(5), dp(7), dp(6)); root.elevation = dp(14).toFloat()
+        root.setPadding(dp(7), dp(5), dp(7), dp(6)); root.elevation = dp(20).toFloat()
         params.width = dp(OverlayGeometry.widthDp(false, screenWidthDp()))
 
         fun text(t: String, size: Float, color: Int, bold: Boolean = false, italic: Boolean = false) = TextView(context).apply {
@@ -136,8 +139,11 @@ class OverlayWindow(
             if (bold || italic) setTypeface(android.graphics.Typeface.DEFAULT_BOLD,
                 if (italic) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
         }
-        fun bg(fill: Int, stroke: Int, radius: Int = 18) = GradientDrawable().apply {
-            setColor(fill); cornerRadius = dp(radius).toFloat(); setStroke(dp(2), stroke)
+        fun bg(fill: Int, stroke: Int, radius: Int = 18) = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(fill, 0xE6050518.toInt())
+        ).apply {
+            cornerRadius = dp(radius).toFloat(); setStroke(dp(2), stroke)
         }
         fun bar(color: Int) = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progress = 0
