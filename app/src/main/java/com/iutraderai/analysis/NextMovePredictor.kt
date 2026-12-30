@@ -121,10 +121,10 @@ object NextMovePredictor {
         // Compatibilidade dos testes/chamadas antigas sem dez leituras.
         // No fluxo de captura, com 9+ candles detectados, TenReadingsDisplay
         // fornece o conjunto e o veto rigoroso é aplicado normalmente.
-        val tenConfirmsUp = tenReadings == null || (tenScore >= 0.10 &&
-            tenUp >= 4 && tenDown <= 2)
-        val tenConfirmsDown = tenReadings == null || (tenScore <= -0.10 &&
-            tenDown >= 4 && tenUp <= 2)
+        val tenConfirmsUp = tenReadings == null || (tenScore >= 0.06 &&
+            tenUp >= 3 && tenDown <= 3)
+        val tenConfirmsDown = tenReadings == null || (tenScore <= -0.06 &&
+            tenDown >= 3 && tenUp <= 3)
         // A vela em formação é observada a cada quadro capturado. Ela nunca
         // cria uma entrada sozinha; quando mostra corpo forte contra a direção
         // candidata, bloqueia temporariamente a entrada até os sinais voltarem
@@ -149,11 +149,11 @@ object NextMovePredictor {
         val conflictsWithUp = trend == Trend.ALTA && !confirmedBearBreak
         val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
         val direction = when {
-            score >= (if (candidateMode) 0.16 else 0.22) &&
-                upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown &&
+            score >= (if (candidateMode) 0.12 else 0.18) &&
+                upVotes >= (if (candidateMode) 2 else 3) && !conflictsWithDown &&
                 tenConfirmsUp && !formingOpposesUp -> NextMove.SUBIR
-            score <= -(if (candidateMode) 0.16 else 0.22) &&
-                downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp &&
+            score <= -(if (candidateMode) 0.12 else 0.18) &&
+                downVotes >= (if (candidateMode) 2 else 3) && !conflictsWithUp &&
                 tenConfirmsDown && !formingOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
