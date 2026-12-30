@@ -190,10 +190,12 @@ class OverlayWindow(
         val rowTrend = row("\u2197", trendText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
-        bodyViews.addAll(listOf(rowTrend, rowReading, rowConfirm, signalText, nextMoveText, statusText, divider, btnCalibrate))
-        // Minimizada continua mostrando Tendencia/Leitura/Confirmacao em
-        // tempo real (pedido dele); so somem previa, detalhe e calibrar.
-        expandOnlyViews.addAll(listOf(preview, statusText, divider, btnCalibrate))
+        // Interface simplificada: manter somente o indicador de movimento
+        // atual (SUBINDO/DESCENDO ou SUBIDA/DESCIDA BRUSCA).
+        // Os textos antigos de leitura, entrada, previsão, qualidade,
+        // diagnóstico visual e calibração não fazem parte desta tela.
+        bodyViews.add(rowTrend)
+        expandOnlyViews.add(preview)
 
         root.addView(tools); root.addView(header)
         bodyViews.forEach { root.addView(it) }
