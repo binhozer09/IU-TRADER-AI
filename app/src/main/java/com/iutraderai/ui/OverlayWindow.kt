@@ -239,7 +239,7 @@ class OverlayWindow(
         // Resumo da foto, sem COMPRAR/confiança: leitura descritiva.
         summaryText.apply { text = "Regime: —\nQualidade: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9f); maxLines = 2; setTextColor(Color.WHITE) }
         nextMoveText.apply {
-            text = "AGUARDANDO LEITURA"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f); maxLines = 2; gravity = Gravity.CENTER
+            text = "ANALISANDO O GRÁFICO"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f); maxLines = 2; gravity = Gravity.CENTER
             setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC)
             background = bg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18)
             setPadding(dp(6), dp(6), dp(6), dp(6))
@@ -714,15 +714,9 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
         }
     }
 
-    // 1.41: caixa unica e simples, so a direcao observada.
-    private fun simpleBox(message: String): String {
-        val v = message.uppercase()
-        return when {
-            v.contains("VENDA") || v.contains("DESCIDA") || v.contains("DESCER") -> "\u2198 DESCIDA OBSERVADA"
-            v.contains("COMPRA") || v.contains("SUBIDA") || v.contains("SUBIR") -> "\u2197 SUBIDA OBSERVADA"
-            else -> "AGUARDANDO LEITURA"
-        }
-    }
+    // 1.49: restaura a mensagem original do bot dele na caixa,
+    // sem resumir nem esconder o que o bot entregou.
+    private fun simpleBox(message: String): String = message
 
     fun setAnalysisProgress(message: String) {
         if (System.currentTimeMillis() < cycleMessageUntil) return
@@ -849,8 +843,8 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
     fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
         val token = ++signalToken
         val (label, color) = when (prediction.direction) {
-            com.iutraderai.analysis.NextMove.SUBIR -> "↗ SUBIDA OBSERVADA" to 0xFF4CAF50.toInt()
-            com.iutraderai.analysis.NextMove.DESCER -> "↘ DESCIDA OBSERVADA" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.NextMove.SUBIR -> "↗ POSSÍVEL ENTRADA DO BOT: SUBIR" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.NextMove.DESCER -> "↘ POSSÍVEL ENTRADA DO BOT: DESCER" to 0xFFF44336.toInt()
             com.iutraderai.analysis.NextMove.AGUARDAR -> "AGUARDANDO LEITURA" to 0xFFFFD54F.toInt()
         }
         cycleMessageUntil = 0L
