@@ -135,6 +135,13 @@ object NextMovePredictor {
         val formingOpposesDown = forming?.let {
             it.direction == CandleDirection.ALTA && it.bodyFraction >= 0.60
         } ?: false
+        // Padrões usam somente candles fechados. Reversões estruturais fortes
+        // funcionam como veto; não somam pontos nem geram entrada isoladamente.
+        val pattern = PricePatternDetector.analyze(deduped)
+        val patternOpposesUp = pattern.direction < 0 && pattern.strength >= 0.55 &&
+            pattern.pattern in setOf(PricePattern.REJEICAO_TOPO, PricePattern.REVERSAO_V)
+        val patternOpposesDown = pattern.direction > 0 && pattern.strength >= 0.55 &&
+            pattern.pattern in setOf(PricePattern.REJEICAO_FUNDO, PricePattern.REVERSAO_V)
         val reasons = mutableListOf<String>()
         reasons += "Dez leituras: ${tenUp} para alta, ${tenDown} para baixa; confirmação ${if (tenConfirmsUp) "SUBIR" else if (tenConfirmsDown) "DESCER" else "insuficiente/conflitante"}"
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
@@ -145,16 +152,17 @@ object NextMovePredictor {
         else "Candle em formação observado ao vivo com peso reduzido"
         indicators?.rsi?.let { reasons += "RSI ${ "%.0f".format(it) } (não usado como gatilho isolado)" }
         reasons += "Tendência de contexto: ${trend.name}"
+        reasons += "Padrão: ${pattern.description}"
 
         val conflictsWithUp = trend == Trend.ALTA && !confirmedBearBreak
         val conflictsWithDown = trend == Trend.BAIXA && !confirmedBullBreak
         val direction = when {
             score >= (if (candidateMode) 0.12 else 0.18) &&
                 upVotes >= (if (candidateMode) 2 else 3) && !conflictsWithDown &&
-                tenConfirmsUp && !formingOpposesUp -> NextMove.SUBIR
+                tenConfirmsUp && !formingOpposesUp && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.12 else 0.18) &&
                 downVotes >= (if (candidateMode) 2 else 3) && !conflictsWithUp &&
-                tenConfirmsDown && !formingOpposesDown -> NextMove.DESCER
+                tenConfirmsDown && !formingOpposesDown && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 7.0
