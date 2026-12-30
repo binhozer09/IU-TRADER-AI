@@ -16,10 +16,10 @@ class OverlayGeometryTest {
 
     @Test
     fun minimizadaCompactaMasLegivelEmPaisagem() {
-        // Redmi 12 paisagem ~894dp de largura: minimizada ~30%, sem
+        // Redmi 12 paisagem ~894dp de largura: minimizada ~36%, sem
         // cobrir o grafico e larga o bastante para as 3 linhas.
         val w = OverlayGeometry.widthDp(true, 894)
-        assertEquals(268, w)
+        assertEquals(321, w)
         assertEquals(true, w < 894 * 0.4)
         assertEquals(true, OverlayGeometry.widthDp(false, 894) > w)
     }
