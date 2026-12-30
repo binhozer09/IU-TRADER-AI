@@ -450,11 +450,16 @@ class CaptureService : Service() {
                 activeMarkerEntryY = null
                 activeMarkerDirectionUp = null
                 mainHandler.post { overlay?.clearBotMarker() }
+                val learningSnapshot = pendingLearningSnapshot
+                pendingLearningSnapshot = null
                 if (entryY != null && directionUp != null && finalY != null) {
                     val hit = ScoreGate.isHit(directionUp, entryY, finalY)
-                    if ((if (hit) scoreGate.onHit() else scoreGate.onMiss()) !=
-                        ScoreGate.Decision.IGNORE) {
+                    val decision = if (hit) scoreGate.onHit() else scoreGate.onMiss()
+                    if (decision != ScoreGate.Decision.IGNORE) {
                         if (hit) botCorrectCount++ else botWrongCount++
+                        // Aprende somente depois do resultado definitivo da contagem.
+                        // O contexto usado é o que foi congelado no momento da entrada.
+                        learningSnapshot?.let { saveOutcomeLearning(it, hit) }
                         mainHandler.post {
                             overlay?.setBotAccuracy(botCorrectCount, botWrongCount)
                         }
@@ -588,6 +593,22 @@ class CaptureService : Service() {
                                 activeMarkerEntryY = entryY
                                 activeMarkerDirectionUp =
                                     event.direction == NextMove.SUBIR
+                                pendingLearningSnapshot = null
+                                if (event.direction == NextMove.SUBIR ||
+                                    event.direction == NextMove.DESCER) {
+                                    val closedForLearning = ClosedCandles.split(predictorCandles).first
+                                    val centralAtEntry = CandleCentralAnalyzer.analyze(closedForLearning)
+                                    pendingLearningSnapshot = OutcomeLearningSnapshot(
+                                        direction = event.direction!!,
+                                        score = centralAtEntry.score,
+                                        momentum = centralAtEntry.momentum,
+                                        anatomy = centralAtEntry.anatomy,
+                                        structure = centralAtEntry.structure,
+                                        acceleration = centralAtEntry.acceleration,
+                                        strength = centralAtEntry.strength,
+                                        confidence = centralAtEntry.confidence
+                                    )
+                                }
                                 activeMarkerUntilElapsed =
                                     SystemClock.elapsedRealtime() + 30_000L
                                 // 1.26: segmento só sobre a área dos
