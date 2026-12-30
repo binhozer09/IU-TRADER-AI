@@ -71,6 +71,7 @@ class OverlayWindow(
     @Volatile private var added = false
     @Volatile private var cachedBounds = RectPx(0, 0, 1, 1)
     private var lastBitmap: Bitmap? = null
+    private var lastMovementShown: String = ""
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
