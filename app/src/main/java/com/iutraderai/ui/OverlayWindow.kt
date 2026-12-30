@@ -360,42 +360,34 @@ class OverlayWindow(
         strength: com.iutraderai.analysis.TrendStrength = com.iutraderai.analysis.TrendStrength.INDEFINIDA,
         votes: com.iutraderai.analysis.ConfluenceVotes? = null,
         signal: com.iutraderai.analysis.TradeSignal = com.iutraderai.analysis.TradeSignal.AGUARDAR,
-        signalReason: String = "analisando confluência"
+        signalReason: String = "aguardando impulso brusco"
     ) {
-        val (trendLabel, color) = when (trend) {
-            com.iutraderai.analysis.Trend.ALTA -> "Alta" to 0xFF4CAF50.toInt()
-            com.iutraderai.analysis.Trend.BAIXA -> "Baixa" to 0xFFF44336.toInt()
-            com.iutraderai.analysis.Trend.LATERAL -> "Lateral" to 0xFFFFD54F.toInt()
-            com.iutraderai.analysis.Trend.INSUFICIENTE -> "Em avaliação" to Color.WHITE
-        }
-        val strengthLabel = when (strength) {
-            com.iutraderai.analysis.TrendStrength.FORTE -> " forte"
-            com.iutraderai.analysis.TrendStrength.MODERADA -> " moderada"
-            com.iutraderai.analysis.TrendStrength.FRACA -> " fraca"
-            com.iutraderai.analysis.TrendStrength.INDEFINIDA -> ""
-        }
-        trendText.text = "Tendência: $trendLabel$strengthLabel" + if (provisional && candleCount >= 3) " (provisória)" else ""
-        trendText.setTextColor(color)
-        if (trend == com.iutraderai.analysis.Trend.INSUFICIENTE) {
-            readingText.text = "Leitura: AGUARDANDO LEITURA"
-            readingText.setTextColor(0xFFFFD54F.toInt())
-        } else {
-            readingText.text = "Leitura: ${trendLabel.uppercase()} EM TEMPO REAL"
-            readingText.setTextColor(color)
-        }
-        val quality = when {
-            candleCount >= 5 -> "Leitura suficiente"
-            candleCount >= 3 -> "Leitura provisória"
-            else -> "Leitura insuficiente"
-        }
-        confirmText.text = "Confirmação: $quality ($candleCount candles)" +
-            (votes?.let { " • ${it.alta} alta / ${it.baixa} baixa / ${it.lateral} lateral" } ?: "")
+        // A interface não apresenta mais tendência/continuação como estratégia.
+        // O único gatilho operacional é a reversão após alta/queda brusca.
+        trendText.text = "Estratégia: REVERSÃO BRUSCA"
+        trendText.setTextColor(0xFF00E5C0.toInt())
         when (signal) {
-            com.iutraderai.analysis.TradeSignal.COMPRA -> { signalText.text = "SINAL DE COMPRA — AGORA VOCÊ PODE COMPRAR"; signalText.setTextColor(0xFF4CAF50.toInt()) }
-            com.iutraderai.analysis.TradeSignal.VENDA -> { signalText.text = "SINAL DE VENDA — AGORA VOCÊ PODE VENDER"; signalText.setTextColor(0xFFF44336.toInt()) }
-            else -> { signalText.text = "SINAL: AGUARDANDO — $signalReason"; signalText.setTextColor(0xFFFFD54F.toInt()) }
+            com.iutraderai.analysis.TradeSignal.COMPRA -> {
+                readingText.text = "Leitura: QUEDA BRUSCA → SUBIR"
+                readingText.setTextColor(0xFF4CAF50.toInt())
+                signalText.text = "SINAL DE COMPRA — REVERSÃO PARA CIMA"
+                signalText.setTextColor(0xFF4CAF50.toInt())
+            }
+            com.iutraderai.analysis.TradeSignal.VENDA -> {
+                readingText.text = "Leitura: ALTA BRUSCA → DESCER"
+                readingText.setTextColor(0xFFF44336.toInt())
+                signalText.text = "SINAL DE VENDA — REVERSÃO PARA BAIXO"
+                signalText.setTextColor(0xFFF44336.toInt())
+            }
+            else -> {
+                readingText.text = "Leitura: MONITORANDO IMPULSOS"
+                readingText.setTextColor(0xFFFFD54F.toInt())
+                signalText.text = "SINAL: AGUARDANDO — $signalReason"
+                signalText.setTextColor(0xFFFFD54F.toInt())
+            }
         }
-        statusText.text = "Leitura visual: $candleCount candles válidos; " +
+        confirmText.text = "Monitoramento: $candleCount candles válidos"
+        statusText.text = "Detecção visual: $candleCount candles; " +
             "$coloredColumns colunas coloridas, $rejected segmentos rejeitados " +
             "em área ${areaW}x${areaH}."
     }
