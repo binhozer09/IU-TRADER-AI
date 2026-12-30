@@ -11,9 +11,9 @@ class MovementTrackerTest {
     @Test fun sharpDropAccumulatedAcrossFramesMeansBuyForRise() {
         val tracker = MovementTracker()
         tracker.onPriceY(200, 1_000)
-        tracker.onPriceY(207, 1_100)
-        tracker.onPriceY(215, 1_200)
-        tracker.onPriceY(224, 1_300)
+        tracker.onPriceY(205, 1_100)
+        tracker.onPriceY(210, 1_200)
+        tracker.onPriceY(214, 1_300)
 
         assertTrue(tracker.isBrusque)
         assertEquals(CandleDirection.BAIXA, tracker.brusqueDirection)
@@ -21,9 +21,9 @@ class MovementTrackerTest {
 
     @Test fun sharpRiseAccumulatedAcrossFramesMeansSellForFall() {
         val tracker = MovementTracker()
-        tracker.onPriceY(224, 1_000)
-        tracker.onPriceY(217, 1_100)
-        tracker.onPriceY(209, 1_200)
+        tracker.onPriceY(214, 1_000)
+        tracker.onPriceY(209, 1_100)
+        tracker.onPriceY(204, 1_200)
         tracker.onPriceY(200, 1_300)
 
         assertTrue(tracker.isBrusque)
