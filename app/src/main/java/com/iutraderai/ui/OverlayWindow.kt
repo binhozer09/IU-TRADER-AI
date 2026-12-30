@@ -590,7 +590,7 @@ class OverlayWindow(
         if (System.currentTimeMillis() < cycleMessageUntil) return
         timeText.text = "◷  Tempo da leitura: ${remainingSeconds()}s"
         timeBar.progress = remainingSeconds()
-        val text = withCorrectedSeconds(template)
+        val text = simpleBox(template)
         if (nextMoveText.text.toString() != text) {
             nextMoveText.text = text
             nextMoveText.setTextColor(botDirectionColor(template))
@@ -701,6 +701,16 @@ class OverlayWindow(
         }
     }
 
+    // 1.41: caixa unica e simples, so a direcao observada.
+    private fun simpleBox(message: String): String {
+        val v = message.uppercase()
+        return when {
+            v.contains("VENDA") || v.contains("DESCIDA") || v.contains("DESCER") -> "\u2198 DESCIDA OBSERVADA"
+            v.contains("COMPRA") || v.contains("SUBIDA") || v.contains("SUBIR") -> "\u2197 SUBIDA OBSERVADA"
+            else -> "AGUARDANDO LEITURA"
+        }
+    }
+
     fun setAnalysisProgress(message: String) {
         if (System.currentTimeMillis() < cycleMessageUntil) return
         // 1.26: contando os 30s da marcação, o painel FICA na tela da
@@ -714,14 +724,14 @@ class OverlayWindow(
         if (isBotMarkerFrozen() && secondsPattern.containsMatchIn(message)) {
             progressTemplate = message
         }
-        nextMoveText.text = withCorrectedSeconds(message)
+        nextMoveText.text = simpleBox(message)
         nextMoveText.setTextColor(botDirectionColor(message))
     }
 
     fun showCycleResult(message: String, durationMs: Long = 1_400L) {
         if (isBotMarkerFrozen() && progressTemplate != null) return
         cycleMessageUntil = System.currentTimeMillis() + durationMs
-        nextMoveText.text = message
+        nextMoveText.text = simpleBox(message)
         nextMoveText.setTextColor(botDirectionColor(message))
     }
 
