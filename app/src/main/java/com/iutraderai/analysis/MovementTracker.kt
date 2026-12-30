@@ -24,14 +24,14 @@ class MovementTracker {
         val deltaY = y - reference
         when {
             // Mudança maior costuma ser rolagem/reescalonamento da tela.
-            abs(deltaY) > 40 -> referenceY = y
+            abs(deltaY) > 120 -> referenceY = y
             abs(deltaY) >= 2 -> {
                 direction = if (deltaY < 0) CandleDirection.ALTA else CandleDirection.BAIXA
                 referenceY = y
                 lastEventAt = now
-                // Movimento de 8px ou mais em um intervalo de captura (~450ms)
-                // caracteriza impulso brusco na leitura visual.
-                if (abs(deltaY) >= 8) {
+                // Exige deslocamento forte: 24px ou mais em um intervalo de captura
+                // (~450ms). Oscilações pequenas não são impulso brusco.
+                if (abs(deltaY) >= 24) {
                     isBrusque = true
                     brusqueUntil = now + 1_800L
                 }
