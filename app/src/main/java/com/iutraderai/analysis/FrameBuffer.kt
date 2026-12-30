@@ -65,6 +65,33 @@ object FrameBuffer {
      * cores intactas (verde continua verde, vermelho continua vermelho).
      * Retorna pixels da miniatura e sua altura.
      */
+    /**
+     * Miniatura do espelho direto do buffer RGBA capturado, amostrando
+     * só os pixels da miniatura: publica o espelho ANTES da conversão
+     * do quadro inteiro, sem esperar análise nenhuma. Cores intactas.
+     */
+    fun thumbnailFromRgba(buffer: ByteBuffer, width: Int, height: Int,
+                          pixelStride: Int, rowStride: Int, targetW: Int,
+                          reuse: IntArray? = null): Pair<IntArray, Int> {
+        val tw = minOf(targetW, width).coerceAtLeast(1)
+        val th = (tw.toFloat() * height / width).toInt().coerceAtLeast(1)
+        val out = if (reuse != null && reuse.size >= tw * th) reuse else IntArray(tw * th)
+        val dup = buffer.duplicate()
+        for (y in 0 until th) {
+            val srcRow = (y * height / th) * rowStride
+            val dstRow = y * tw
+            for (x in 0 until tw) {
+                val i = srcRow + (x * width / tw) * pixelStride
+                val r = dup.get(i).toInt() and 0xFF
+                val g = dup.get(i + 1).toInt() and 0xFF
+                val b = dup.get(i + 2).toInt() and 0xFF
+                val a = if (pixelStride >= 4) dup.get(i + 3).toInt() and 0xFF else 0xFF
+                out[dstRow + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        return out to th
+    }
+
     fun downsample(pixels: IntArray, width: Int, height: Int, targetW: Int): Pair<IntArray, Int> {
         val tw = minOf(targetW, width).coerceAtLeast(1)
         val th = (tw.toFloat() * height / width).toInt().coerceAtLeast(1)

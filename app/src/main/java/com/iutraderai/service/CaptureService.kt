@@ -118,8 +118,88 @@ class CaptureService : Service() {
     // quadro/leitura mais recente vai para a thread principal, sem fila
     // de posts velhos atrasando o espelho) e log de análise no máximo
     // 1x/s (append em arquivo a cada quadro travava o pipeline).
-    private var reusablePixels: IntArray? = null
     private var reusableRow: ByteArray? = null
+    private var reusableThumb: IntArray? = null
+    // Análise em thread separada com caixa de correio "só o mais novo":
+    // a thread de captura só copia o quadro, publica o espelho e entrega
+    // o quadro; candles/movimento são lidos quadro a quadro na thread de
+    // análise sem travar o espelho, e quadro velho esperando é descartado
+    // (o candle em formação que chega é sempre o mais recente).
+    private var analysisThread: HandlerThread? = null
+    private var analysisHandler: Handler? = null
+    private val analysisLock = Any()
+    private val pixelBuffers = arrayOfNulls<IntArray>(2)
+    private val bufferInUse = BooleanArray(2)
+    private var analysisBusy = false
+    private var pendingFrame: PendingFrame? = null
+
+    private class PendingFrame(
+        val frame: FrameBuffer.Frame, val w: Int, val h: Int,
+        val now: Long, val interval: Long, val bufferIndex: Int
+    )
+
+    private fun acquirePixelBuffer(size: Int): Int? = synchronized(analysisLock) {
+        for (i in pixelBuffers.indices) {
+            if (!bufferInUse[i]) {
+                if (pixelBuffers[i] == null || pixelBuffers[i]!!.size < size) {
+                    pixelBuffers[i] = IntArray(size)
+                }
+                bufferInUse[i] = true
+                return i
+            }
+        }
+        null
+    }
+
+    private fun releasePixelBuffer(index: Int) {
+        synchronized(analysisLock) { bufferInUse[index] = false }
+    }
+
+    private fun dispatchAnalysis(frame: FrameBuffer.Frame, w: Int, h: Int,
+                                 now: Long, interval: Long, bufferIndex: Int) {
+        val pending = PendingFrame(frame, w, h, now, interval, bufferIndex)
+        val startNow = synchronized(analysisLock) {
+            if (analysisBusy) {
+                // Descarta o quadro velho que esperava: só o mais novo
+                // entra na análise (candles sempre em tempo real).
+                pendingFrame?.let { bufferInUse[it.bufferIndex] = false }
+                pendingFrame = pending
+                false
+            } else {
+                analysisBusy = true
+                true
+            }
+        }
+        if (startNow) runAnalysis(pending)
+    }
+
+    private fun runAnalysis(first: PendingFrame) {
+        val handler = analysisHandler
+        if (handler == null) {
+            synchronized(analysisLock) { analysisBusy = false }
+            releasePixelBuffer(first.bufferIndex)
+            return
+        }
+        handler.post {
+            var current: PendingFrame? = first
+            while (current != null) {
+                val f = current
+                try {
+                    analyzeFrame(f.frame, f.w, f.h, f.now, f.interval)
+                } catch (t: Throwable) {
+                    LogStore.logError("captura", "erro processando quadro", t)
+                } finally {
+                    releasePixelBuffer(f.bufferIndex)
+                }
+                current = synchronized(analysisLock) {
+                    val next = pendingFrame
+                    pendingFrame = null
+                    if (next == null) analysisBusy = false
+                    next
+                }
+            }
+        }
+    }
     private var lastAnalysisLogAt = 0L
     @Volatile private var pendingPreview: Bitmap? = null
     private val previewPostScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -248,6 +328,10 @@ class CaptureService : Service() {
             if (thread == null) {
                 thread = HandlerThread("iu-capture", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
                 handler = Handler(thread!!.looper)
+            }
+            if (analysisThread == null) {
+                analysisThread = HandlerThread("iu-analysis", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+                analysisHandler = Handler(analysisThread!!.looper)
             }
             acquireWakeLock()
 
@@ -395,19 +479,37 @@ class CaptureService : Service() {
             val plane = image.planes.firstOrNull()
             if (plane == null) { LogStore.logError("captura", "quadro sem planos", null); return }
             val w = image.width; val h = image.height
-            if (reusablePixels == null || reusablePixels!!.size < w * h) reusablePixels = IntArray(w * h)
             if (reusableRow == null || reusableRow!!.size < plane.rowStride) reusableRow = ByteArray(plane.rowStride)
-            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride, { msg ->
-                LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
-            }, reusablePixels, reusableRow) ?: return
 
-            // Espelho PRIMEIRO, logo após a cópia do quadro, antes da
-            // análise: a janelinha obedece em tempo real mesmo se a
-            // análise do quadro demorar.
-            val (thumbPixels, thumbH) = FrameBuffer.downsample(frame.pixels, w, h, 440)
+            // Espelho PRIMEIRO, direto do buffer capturado (amostrando só
+            // a miniatura), antes da conversão do quadro inteiro e da
+            // análise: a janelinha obedece em tempo real, sem esperar
+            // candle nenhum.
+            val (thumbPixels, thumbH) = FrameBuffer.thumbnailFromRgba(
+                plane.buffer, w, h, plane.pixelStride, plane.rowStride, 440, reusableThumb)
+            reusableThumb = thumbPixels
             val thumbW = minOf(440, w)
             publishPreviewCoalesced(Bitmap.createBitmap(thumbPixels, thumbW, thumbH, Bitmap.Config.ARGB_8888))
 
+            // Cópia para a análise em thread separada. Se os dois buffers
+            // estiverem ocupados, este quadro é pulado na análise (o
+            // espelho já foi publicado) e o próximo, mais novo, entra.
+            val bufferIndex = acquirePixelBuffer(w * h) ?: return
+            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride, { msg ->
+                LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
+            }, pixelBuffers[bufferIndex], reusableRow)
+            if (frame == null) { releasePixelBuffer(bufferIndex); return }
+            dispatchAnalysis(frame, w, h, now, interval.toLong(), bufferIndex)
+        } catch (t: Throwable) {
+            LogStore.logError("captura", "erro processando quadro", t)
+        } finally {
+            image.close()
+        }
+    }
+
+    /** Leitura dos candles/movimento quadro a quadro, na thread de
+     *  análise: candle em formação atualizado na hora, sem freio. */
+    private fun analyzeFrame(frame: FrameBuffer.Frame, w: Int, h: Int, now: Long, interval: Long) {
             val exclude = buildList {
                 overlay?.let { add(it.boundsOnScreen()) }
                 overlay?.botMarkerBoundsOnScreen()?.let { add(it) }
@@ -419,14 +521,28 @@ class CaptureService : Service() {
             // ao vivo; se ela não for detectada, acompanha o passo do candle.
             val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h,
                 det.chartRegion, exclude)?.takeIf { it.confidence >= 0.15 }
-            val currentMovementDirection = if (livePriceLine != null) {
+            // Decisão continua recebendo exatamente o mesmo de antes
+            // (onPriceY/onCandleStep). A EXIBIÇÃO do movimento é separada:
+            // só o preço agora, sem a janela de 450ms segurar direção velha.
+            val currentMovementDirection: com.iutraderai.analysis.CandleDirection?
+            if (livePriceLine != null) {
                 movementTracker.onPriceY(livePriceLine.y, now)
+                currentMovementDirection = movementTracker.currentDisplay(now)
             } else {
                 val ordered = det.candles.sortedBy { it.centerX }
-                if (ordered.size >= 2) movementTracker.onCandleStep(
-                    ordered.last().close - ordered[ordered.size - 2].close, now
-                ) else movementTracker.current(now)
+                if (ordered.size >= 2) {
+                    movementTracker.onCandleStep(
+                        ordered.last().close - ordered[ordered.size - 2].close, now
+                    )
+                    currentMovementDirection =
+                        movementTracker.displayOnCandleClose(ordered.last().close, now)
+                } else {
+                    movementTracker.current(now)
+                    currentMovementDirection = movementTracker.currentDisplay(now)
+                }
             }
+            val displayIsBrusque = movementTracker.isBrusque &&
+                movementTracker.brusqueDirection == currentMovementDirection
             var reading = AnalysisEngine.analyze(det.candles, now)
             var displayCandles = det.candles.size
             var heldLastValid = false
@@ -554,17 +670,12 @@ class CaptureService : Service() {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason, currentMovementDirection, movementTracker.isBrusque)
+                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason, currentMovementDirection, displayIsBrusque)
                 if (heldLastValid) overlay?.setStatus(
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")
                 overlay?.setNextMove(nextMove)
             })
-        } catch (t: Throwable) {
-            LogStore.logError("captura", "erro processando quadro", t)
-        } finally {
-            image.close()
-        }
     }
 
     private fun acquireWakeLock() {
@@ -631,6 +742,11 @@ class CaptureService : Service() {
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Throwable) { }
         wakeLock = null
         thread?.quitSafely(); thread = null; handler = null
+        analysisThread?.quitSafely(); analysisThread = null; analysisHandler = null
+        synchronized(analysisLock) {
+            pendingFrame = null; analysisBusy = false
+            bufferInUse.fill(false)
+        }
         lastSummary = "Captura parada ($reason)."
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) { }
         stopSelf()

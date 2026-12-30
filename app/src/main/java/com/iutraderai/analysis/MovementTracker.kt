@@ -21,7 +21,58 @@ class MovementTracker {
     private var lastEventAt = 0L
     private var brusqueUntil = 0L
 
+    // Exibição "Movimento atual": SOMENTE o preço agora, quadro a quadro.
+    // Separada de direction/brusque (que alimentam a decisão e não mudam):
+    // a janela de 450ms acima segurava a direção já feita e renovava o
+    // tempo a cada quadro, então a tela mostrava SUBINDO com o preço já
+    // descendo. Aqui a âncora só anda quando o preço anda 2px de verdade;
+    // inversão de 2px troca na hora e quadro parado não renova o tempo.
+    var displayDirection: CandleDirection? = null
+        private set
+    private var displayAnchorY: Int? = null
+    private var displayAnchorClose: Double? = null
+    private var displayLastEventAt = 0L
+
+    fun displayOnPriceY(y: Int, now: Long): CandleDirection? {
+        val anchor = displayAnchorY
+        if (anchor == null) { displayAnchorY = y; return currentDisplay(now) }
+        val delta = y - anchor
+        if (kotlin.math.abs(delta) > 120) { displayAnchorY = y; return currentDisplay(now) }
+        if (kotlin.math.abs(delta) >= 2) {
+            displayDirection = if (delta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
+            displayAnchorY = y
+            displayLastEventAt = now
+        }
+        return currentDisplay(now)
+    }
+
+    /** Fallback de exibição sem linha de preço: passo do fechamento do
+     *  candle em formação entre quadros (não o passo contra o candle
+     *  anterior, que é fixo e segurava direção velha). */
+    fun displayOnCandleClose(close: Double, now: Long): CandleDirection? {
+        val anchor = displayAnchorClose
+        if (anchor == null) { displayAnchorClose = close; return currentDisplay(now) }
+        val delta = close - anchor
+        if (kotlin.math.abs(delta) >= 0.003) {
+            displayDirection = if (delta > 0) CandleDirection.ALTA else CandleDirection.BAIXA
+            displayAnchorClose = close
+            displayLastEventAt = now
+        }
+        return currentDisplay(now)
+    }
+
+    fun currentDisplay(now: Long): CandleDirection? {
+        if (displayLastEventAt > 0L && now - displayLastEventAt >= 1_800L) {
+            displayDirection = CandleDirection.NEUTRO
+            displayLastEventAt = 0L
+            displayAnchorY = null
+            displayAnchorClose = null
+        }
+        return displayDirection
+    }
+
     fun onPriceY(y: Int, now: Long): CandleDirection? {
+        displayOnPriceY(y, now)
         val previous = previousY
         val start = windowStartY
         if (previous == null || start == null) {
