@@ -7,6 +7,10 @@ import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -72,6 +76,14 @@ class OverlayWindow(
     @Volatile private var cachedBounds = RectPx(0, 0, 1, 1)
     private var lastBitmap: Bitmap? = null
     private var lastMovementShown: String = ""
+    private val markerHandler = Handler(Looper.getMainLooper())
+    private var botMarkerView: BotMarkerView? = null
+    @Volatile private var botMarkerBounds: RectPx? = null
+    @Volatile private var botMarkerFrozenUntilElapsed = 0L
+    private var botMarkerGeneration = 0
+    private var botMarkerExpiry: Runnable? = null
+    private var botMarkerTick: Runnable? = null
+    private var progressTemplate: String? = null
     // Tempo real: texto igual não é reatribuído (reatribuir força
     // relayout da janela a cada quadro e atrasa o espelho).
     private val lastTexts = mutableMapOf<TextView, String>()
@@ -183,6 +195,7 @@ class OverlayWindow(
         // Os textos antigos de leitura, entrada, previsão, qualidade,
         // diagnóstico visual e calibração não fazem parte desta tela.
         bodyViews.add(rowTrend)
+        bodyViews.add(nextMoveText)
         expandOnlyViews.add(preview)
 
         root.addView(tools); root.addView(header)
@@ -288,6 +301,7 @@ class OverlayWindow(
     }
 
     fun hide(reason: String) {
+        clearBotMarker(force = true)
         if (!added) return
         LogStore.log("overlay", "removendo janela flutuante: $reason")
         try { wm.removeView(root) } catch (t: Throwable) {
@@ -331,6 +345,163 @@ class OverlayWindow(
 
     /** Limites atuais na tela (cache da thread principal). */
     fun boundsOnScreen(): RectPx = cachedBounds
+
+    fun isBotMarkerFrozen(): Boolean =
+        SystemClock.elapsedRealtime() < botMarkerFrozenUntilElapsed
+
+    fun botMarkerBoundsOnScreen(): RectPx? = botMarkerBounds
+
+    fun startBotEntry(
+        signal: com.iutraderai.analysis.TradeSignal,
+        yCapture: Int,
+        chartRegion: RectPx?,
+        durationMs: Long,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        if (signal == com.iutraderai.analysis.TradeSignal.AGUARDAR || isBotMarkerFrozen()) return
+        val label = if (signal == com.iutraderai.analysis.TradeSignal.COMPRA)
+            "BOT: COMPRA / SUBIR" else "BOT: VENDA / DESCER"
+        progressTemplate = "$label • 30s"
+        showBotMarkerAtY(yCapture, chartRegion, durationMs, captureWidth, captureHeight)
+        renderProgressCountdown()
+    }
+
+    fun showWaitingForEntry() {
+        if (isBotMarkerFrozen()) return
+        progressTemplate = null
+        setTextIfChanged(nextMoveText, "BOT: AGUARDANDO UMA ENTRADA")
+        nextMoveText.setTextColor(0xFFFFD54F.toInt())
+    }
+
+    fun showBotMarkerAtY(
+        yCapture: Int,
+        chartRegion: RectPx?,
+        durationMs: Long,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        if (isBotMarkerFrozen() || chartRegion == null || captureWidth < 1 || captureHeight < 1) return
+        val (screenW, screenH) = screenSize()
+        val sx = screenW.toFloat() / captureWidth
+        val sy = screenH.toFloat() / captureHeight
+        val left = (chartRegion.left * sx).toInt().coerceIn(0, screenW - 1)
+        val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
+        val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
+        val (segmentLeft, segmentRight) = clipMarkerSegment(left, right, y, screenW)
+        val markerHeight = ((16f * context.resources.displayMetrics.density).toInt().coerceAtLeast(12) / 2) * 2
+        val marker = BotMarkerView(context)
+        marker.setLine(0f, markerHeight / 2f, (segmentRight - segmentLeft).toFloat(),
+            3f * context.resources.displayMetrics.density)
+        val markerParams = WindowManager.LayoutParams(
+            (segmentRight - segmentLeft).coerceAtLeast(40), markerHeight,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = segmentLeft
+            y = y - markerHeight / 2
+            windowAnimations = 0
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+        val generation = ++botMarkerGeneration
+        botMarkerView = marker
+        botMarkerFrozenUntilElapsed = SystemClock.elapsedRealtime() + durationMs
+        botMarkerBounds = RectPx(chartRegion.left, yCapture - 14, chartRegion.right, yCapture + 14)
+        try {
+            wm.addView(marker, markerParams)
+            val expiry = Runnable {
+                if (generation == botMarkerGeneration && !isBotMarkerFrozen()) {
+                    clearBotMarker(force = true)
+                    showWaitingForEntry()
+                }
+            }
+            botMarkerExpiry = expiry
+            markerHandler.postDelayed(expiry, durationMs)
+            startMarkerTick(generation)
+        } catch (t: Throwable) {
+            clearBotMarker(force = true)
+            LogStore.logError("overlay", "falha ao exibir linha roxa da entrada", t)
+        }
+    }
+
+    private fun clipMarkerSegment(left: Int, right: Int, y: Int, screenW: Int): Pair<Int, Int> {
+        var l = left
+        var r = minOf(right, (screenW * 0.865f).toInt())
+        val b = cachedBounds
+        if (y in b.top..b.bottom && l < b.right + 6 && b.left < r) l = maxOf(l, b.right + 6)
+        if (r < l + 40) r = minOf(screenW, l + 40)
+        return l to r
+    }
+
+    private fun startMarkerTick(generation: Int) {
+        botMarkerTick?.let { markerHandler.removeCallbacks(it) }
+        val tick = object : Runnable {
+            override fun run() {
+                if (generation != botMarkerGeneration || !isBotMarkerFrozen()) return
+                renderProgressCountdown()
+                markerHandler.postDelayed(this, 200L)
+            }
+        }
+        botMarkerTick = tick
+        markerHandler.postDelayed(tick, 200L)
+    }
+
+    private fun remainingSeconds(): Int {
+        val ms = botMarkerFrozenUntilElapsed - SystemClock.elapsedRealtime()
+        return ((ms + 999L) / 1000L).toInt().coerceIn(0, 30)
+    }
+
+    private fun renderProgressCountdown() {
+        if (!isBotMarkerFrozen()) return
+        val template = progressTemplate ?: return
+        val text = Regex("""\b\d{1,2}\s*s\b""").replaceFirst(template, "\${remainingSeconds()}s")
+        setTextIfChanged(nextMoveText, text)
+        nextMoveText.setTextColor(if (template.contains("COMPRA")) 0xFF4CAF50.toInt() else 0xFFF44336.toInt())
+    }
+
+    fun clearBotMarker(force: Boolean = false) {
+        if (!force && isBotMarkerFrozen()) return
+        botMarkerGeneration++
+        botMarkerFrozenUntilElapsed = 0L
+        progressTemplate = null
+        botMarkerTick?.let { markerHandler.removeCallbacks(it) }
+        botMarkerTick = null
+        botMarkerExpiry?.let { markerHandler.removeCallbacks(it) }
+        botMarkerExpiry = null
+        botMarkerView?.let { view ->
+            try { if (view.parent != null) wm.removeView(view) } catch (_: Throwable) { }
+        }
+        botMarkerView = null
+        botMarkerBounds = null
+    }
+
+    private class BotMarkerView(context: Context) : View(context) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB65CFF.toInt()
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            setShadowLayer(5f, 0f, 0f, 0xFF7B2CBF.toInt())
+        }
+        private var x1 = 0f
+        private var x2 = 0f
+        private var lineY = 0f
+        fun setLine(left: Float, y: Float, right: Float, width: Float) {
+            x1 = left; x2 = right; lineY = y; paint.strokeWidth = width
+        }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            canvas.drawLine(x1, lineY, x2, lineY, paint)
+        }
+    }
 
     fun setStatus(text: String) { setTextIfChanged(statusText, text) }
 
@@ -397,6 +568,7 @@ class OverlayWindow(
 
     /** Previsão independente do próximo movimento, sem executar ordens. */
     fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
+        if (isBotMarkerFrozen()) return
         val (label, color) = when (prediction.direction) {
             com.iutraderai.analysis.NextMove.SUBIR -> "SUBIR" to 0xFF4CAF50.toInt()
             com.iutraderai.analysis.NextMove.DESCER -> "DESCER" to 0xFFF44336.toInt()
