@@ -143,14 +143,24 @@ object MovementDirection {
         val ordered = candles.sortedBy { it.centerX }
         if (ordered.size < 4) return null
         val recent = ordered.takeLast(minOf(6, ordered.size))
-        val range = (ordered.maxOf { it.high } - ordered.minOf { it.low })
-            .coerceAtLeast(0.01)
+        // 1.62: limiar pela faixa RECENTE, não pela faixa inteira da
+        // tela. Com histórico grande e candle pequeno (fotos 30/12
+        // 17:47), 6% da faixa total nunca era atingido e ficava
+        // "SEM MOVIMENTO" com o preço se mexendo. Piso absoluto de
+        // 0,4% da altura normalizada evita jitter de detecção quando
+        // está realmente parado.
+        val recentRange = (recent.maxOf { it.high } - recent.minOf { it.low })
+            .coerceAtLeast(0.001)
         val displacement = recent.last().close - recent.first().close
         val slope = AnalysisEngine.linearSlope(recent.map { it.close }) * (recent.size - 1)
         val move = 0.6 * displacement + 0.4 * slope
+        // Passo do candle em formação vs fechamento anterior: tick
+        // claro já mostra a direção, mesmo com a janela mista.
+        val lastStep = recent.last().close - recent[recent.size - 2].close
+        val threshold = maxOf(0.004, 0.15 * recentRange)
         return when {
-            move <= -0.06 * range -> CandleDirection.BAIXA
-            move >= 0.06 * range -> CandleDirection.ALTA
+            move >= threshold || lastStep >= 0.008 -> CandleDirection.ALTA
+            move <= -threshold || lastStep <= -0.008 -> CandleDirection.BAIXA
             else -> CandleDirection.NEUTRO
         }
     }

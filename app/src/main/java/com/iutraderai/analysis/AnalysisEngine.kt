@@ -112,8 +112,10 @@ object AnalysisEngine {
     /**
      * Trava descritiva: deslocamento recente forte e consistente dos
      * fechamentos não pode sair com score de sinal oposto por memória/
-     * exaustão/suporte. Só atua em movimento claro (>=35% da faixa
-     * visível nos últimos 9 candles, inclinação e pressão concordando);
+     * exaustão/suporte. Só atua em movimento claro (>=15% da faixa
+     * visível nos últimos 9 candles, inclinação e pressão concordando;
+     * 35% deixava "Baixa moderada" com o trecho visível subindo,
+     * foto 30/12 17:48);
      * fora isso devolve o score intacto.
      */
     fun guardAgainstVisibleMove(candles: List<Candle>, score: Double): Double {
@@ -125,10 +127,10 @@ object AnalysisEngine {
         val slope = linearSlope(recent.map { it.close }) * (recent.size - 1) / range
         val pressure = Expert.candlePressure(candles)
         return when {
-            displacement <= -0.35 && slope < 0 && pressure < 0 ->
-                minOf(score, -0.30)
-            displacement >= 0.35 && slope > 0 && pressure > 0 ->
-                maxOf(score, 0.30)
+            displacement <= -0.15 && slope < 0 && pressure < 0 ->
+                minOf(score, -0.36)
+            displacement >= 0.15 && slope > 0 && pressure > 0 ->
+                maxOf(score, 0.36)
             else -> score
         }
     }

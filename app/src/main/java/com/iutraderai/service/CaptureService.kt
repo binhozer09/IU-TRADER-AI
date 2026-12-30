@@ -521,30 +521,33 @@ class CaptureService : Service() {
             // gráfico rolava/reescalava (foto 30/12: caindo = SUBINDO).
             val candleMovement =
                 com.iutraderai.analysis.MovementDirection.fromCandles(det.candles)
-            if (candleMovement != null) {
-                // 1.61: volta o comportamento da 1.59 — quadro neutro
-                // isolado não apaga a direção; ela só vira SEM
-                // MOVIMENTO no timeout abaixo. O neutro imediato da
-                // 1.60 fazia o movimento "não correr" (quase todo
-                // quadro de candle pequeno é neutro pelo limiar).
-                if (candleMovement != CandleDirection.NEUTRO) {
-                    currentMovementDirection = candleMovement
-                    movementLastChangedAt = now
-                }
+            if (candleMovement != null &&
+                candleMovement != CandleDirection.NEUTRO) {
+                // 1.61: quadro neutro isolado não apaga a direção; ela
+                // só vira SEM MOVIMENTO no timeout abaixo.
+                currentMovementDirection = candleMovement
+                movementLastChangedAt = now
+                livePriceLine?.let { movementReferenceY = it.y }
             } else {
-                // Sem candles suficientes: Y absoluto da linha de preço
-                // (preço caindo = Y descendo na tela = BAIXA).
+                // 1.62: candle neutro/sem candles — tick da linha de
+                // preço (Y absoluto; preço caindo = Y descendo = BAIXA).
+                // 2px acumulados desde a referência já correm a direção;
+                // salto grande é reescala/rolagem, só recentra.
                 livePriceLine?.takeIf { it.confidence >= 0.15 }?.let { line ->
                     val reference = movementReferenceY
                     if (reference == null) {
                         movementReferenceY = line.y
                     } else {
                         val deltaY = line.y - reference
-                        if (kotlin.math.abs(deltaY) >= 3) {
-                            currentMovementDirection = if (deltaY < 0)
-                                CandleDirection.ALTA else CandleDirection.BAIXA
-                            movementReferenceY = line.y
-                            movementLastChangedAt = now
+                        when {
+                            kotlin.math.abs(deltaY) > 40 ->
+                                movementReferenceY = line.y
+                            kotlin.math.abs(deltaY) >= 2 -> {
+                                currentMovementDirection = if (deltaY < 0)
+                                    CandleDirection.ALTA else CandleDirection.BAIXA
+                                movementReferenceY = line.y
+                                movementLastChangedAt = now
+                            }
                         }
                     }
                 }
