@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /**
  * Leitura do movimento atual e detecção de impulso brusco ao vivo.
- * Considera brusco um deslocamento de pelo menos 61px dentro de 450ms.
+ * Considera brusco um deslocamento de pelo menos 61px dentro de 270ms.
  * O limite é uma heurística visual do app, não um parâmetro oficial da IQ Option.
  */
 class MovementTracker {
@@ -23,7 +23,7 @@ class MovementTracker {
 
     // Exibição "Movimento atual": SOMENTE o preço agora, quadro a quadro.
     // Separada de direction/brusque (que alimentam a decisão e não mudam):
-    // a janela de 450ms acima segurava a direção já feita e renovava o
+    // a janela de 270ms acima segurava a direção já feita e renovava o
     // tempo a cada quadro, então a tela mostrava SUBINDO com o preço já
     // descendo. Aqui a âncora só anda quando o preço anda 2px de verdade;
     // inversão de 2px troca na hora e quadro parado não renova o tempo.
@@ -102,14 +102,14 @@ class MovementTracker {
             direction = if (windowDelta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
             lastEventAt = now
         }
-        if (elapsed in 0L..450L && abs(windowDelta) >= 61 && !isBrusque) {
+        if (elapsed in 0L..270L && abs(windowDelta) >= 61 && !isBrusque) {
             brusqueDirection = if (windowDelta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
             isBrusque = true
             brusqueUntil = now + 1_800L
         }
 
         previousY = y
-        if (elapsed > 450L) {
+        if (elapsed > 270L) {
             windowStartY = y
             windowStartedAt = now
         }
