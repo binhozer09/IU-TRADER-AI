@@ -170,13 +170,21 @@ object NextMovePredictor {
             medium < -0.16 && structure < -0.12 && !confirmedBullBreak
         val conflictsWithDown = trend == Trend.ALTA && short > 0.30 &&
             medium > 0.16 && structure > 0.12 && !confirmedBearBreak
+        // A direção não depende exclusivamente dos votos do analisador central:
+        // em séries curtas e limpas os quatro grupos podem ficar abaixo do corte
+        // apesar de curto/médio/longo concordarem. Nesses casos a tendência
+        // confirmada dos horizontes serve como confirmação alternativa.
+        val alignedUp = trend == Trend.ALTA && short > 0.08 && medium > 0.08 &&
+            long > 0.04 && structure > -0.20
+        val alignedDown = trend == Trend.BAIXA && short < -0.08 && medium < -0.08 &&
+            long < -0.04 && structure < 0.20
         val direction = when {
             score >= (if (candidateMode) 0.10 else 0.15) &&
-                (upVotes >= 1 || strongUp) && !conflictsWithDown &&
-                tenConfirmsUp && (!formingOpposesUp || strongUp) && !patternOpposesUp -> NextMove.SUBIR
+                (upVotes >= 1 || strongUp || alignedUp) && !conflictsWithDown &&
+                tenConfirmsUp && (!formingOpposesUp || strongUp || alignedUp) && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.10 else 0.15) &&
-                (downVotes >= 1 || strongDown) && !conflictsWithUp &&
-                tenConfirmsDown && (!formingOpposesDown || strongDown) && !patternOpposesDown -> NextMove.DESCER
+                (downVotes >= 1 || strongDown || alignedDown) && !conflictsWithUp &&
+                tenConfirmsDown && (!formingOpposesDown || strongDown || alignedDown) && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 4.0
