@@ -303,6 +303,7 @@ class OverlayWindow(
     }
 
     fun hide(reason: String) {
+        clearBotMarker(force = true)
         if (!added) return
         LogStore.log("overlay", "removendo janela flutuante: $reason")
         try { wm.removeView(root) } catch (t: Throwable) {
