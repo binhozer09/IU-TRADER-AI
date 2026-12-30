@@ -31,8 +31,10 @@ class MovementTracker {
                 lastEventAt = now
                 // Movimento de 8px ou mais em um intervalo de captura (~450ms)
                 // caracteriza impulso brusco na leitura visual.
-                isBrusque = abs(deltaY) >= 8
-                brusqueUntil = if (isBrusque) now + 1_800L else 0L
+                if (abs(deltaY) >= 8) {
+                    isBrusque = true
+                    brusqueUntil = now + 1_800L
+                }
             }
         }
         return current(now)
@@ -44,14 +46,18 @@ class MovementTracker {
             step >= 0.004 -> {
                 direction = CandleDirection.ALTA
                 lastEventAt = now
-                isBrusque = step >= 0.025
-                brusqueUntil = if (isBrusque) now + 1_800L else 0L
+                if (step >= 0.025) {
+                    isBrusque = true
+                    brusqueUntil = now + 1_800L
+                }
             }
             step <= -0.004 -> {
                 direction = CandleDirection.BAIXA
                 lastEventAt = now
-                isBrusque = step <= -0.025
-                brusqueUntil = if (isBrusque) now + 1_800L else 0L
+                if (step <= -0.025) {
+                    isBrusque = true
+                    brusqueUntil = now + 1_800L
+                }
             }
         }
         return current(now)
