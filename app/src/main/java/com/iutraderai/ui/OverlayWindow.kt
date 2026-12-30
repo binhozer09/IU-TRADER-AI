@@ -125,10 +125,10 @@ class OverlayWindow(
         fun dp(v: Int) = (v * density).toInt()
         // 1.38: visual igual à foto de referência (só exibição).
         root.background = GradientDrawable().apply {
-            setColor(0xF8030312.toInt()); cornerRadius = dp(16).toFloat()
-            setStroke(dp(2), 0xFF8B2CFF.toInt())
+            setColor(0xFA05051A.toInt()); cornerRadius = dp(22).toFloat()
+            setStroke(dp(3), 0xFFA855F7.toInt())
         }
-        root.setPadding(dp(6), dp(4), dp(6), dp(6))
+        root.setPadding(dp(9), dp(7), dp(9), dp(9)); root.elevation = dp(14).toFloat()
         params.width = dp(OverlayGeometry.widthDp(false, screenWidthDp()))
 
         fun text(t: String, size: Float, color: Int, bold: Boolean = false, italic: Boolean = false) = TextView(context).apply {
@@ -136,19 +136,19 @@ class OverlayWindow(
             if (bold || italic) setTypeface(android.graphics.Typeface.DEFAULT_BOLD,
                 if (italic) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
         }
-        fun bg(fill: Int, stroke: Int, radius: Int = 14) = GradientDrawable().apply {
-            setColor(fill); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), stroke)
+        fun bg(fill: Int, stroke: Int, radius: Int = 18) = GradientDrawable().apply {
+            setColor(fill); cornerRadius = dp(radius).toFloat(); setStroke(dp(2), stroke)
         }
         fun bar(color: Int) = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progress = 0
             progressTintList = android.content.res.ColorStateList.valueOf(color)
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF263238.toInt())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(5))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(7))
                 .apply { topMargin = dp(2) }
         }
-        fun section(t: String) = text("▦  $t", 11f, Color.WHITE, true, true).apply {
+        fun section(t: String) = text("▦  $t", 12.5f, Color.WHITE, true, true).apply {
             background = bg(0xE62A0A5E.toInt(), 0xFF7C3AED.toInt(), 10)
-            setPadding(dp(8), dp(2), dp(8), dp(2))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
         }
@@ -156,11 +156,11 @@ class OverlayWindow(
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = bg(fill, color)
-                setPadding(dp(6), dp(3), dp(6), dp(4))
+                setPadding(dp(9), dp(7), dp(9), dp(8))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                     .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
             }
-            card.addView(text("$icon $title", 11f, color, true, true))
+            card.addView(text("$icon $title", 12.5f, color, true, true))
             return card
         }
         fun rowOf(a: LinearLayout, b: LinearLayout) = LinearLayout(context).apply {
@@ -172,7 +172,7 @@ class OverlayWindow(
         fun fullCard(fill: Int, stroke: Int) = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = bg(fill, stroke)
-            setPadding(dp(7), dp(4), dp(7), dp(4))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
         }
@@ -186,8 +186,8 @@ class OverlayWindow(
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleText = text("IU TRADER AI", 17f, Color.WHITE, true, true)
-        subtitleText.apply { text = "Análise Inteligente • Leitura do gráfico"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 8.5f); maxLines = 1; setTextColor(0xFFEDE7F6.toInt()) }
+        titleText = text("IU TRADER AI", 20f, Color.WHITE, true, true)
+        subtitleText.apply { text = "Análise Inteligente • Leitura do gráfico"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5f); maxLines = 1; setTextColor(0xFFEDE7F6.toInt()) }
         titleCol.addView(titleText); titleCol.addView(subtitleText)
         preview.scaleType = ImageView.ScaleType.CENTER_CROP
         preview.background = bg(Color.BLACK, 0xFF9D4DFF.toInt(), 8)
@@ -211,7 +211,7 @@ class OverlayWindow(
         header.addView(tools)
 
         // Cartões 2x2 da foto, valores reais já calculados.
-        trendText.apply { text = "—"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17f); maxLines = 1; gravity = Gravity.CENTER; setTextColor(0xFF00E676.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC) }
+        trendText.apply { text = "—"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20f); maxLines = 1; gravity = Gravity.CENTER; setTextColor(0xFF00E676.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC) }
         strengthText.apply { text = "Força: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9.5f); maxLines = 1; gravity = Gravity.CENTER; setTextColor(Color.WHITE) }
         strengthBar = bar(0xFF00E676.toInt())
         val cTrend = miniCard("↗", "Tendência", 0xFF29B6F6.toInt(), 0xE6041A33.toInt())
@@ -233,10 +233,10 @@ class OverlayWindow(
         // Resumo da foto, sem COMPRAR/confiança: leitura descritiva.
         summaryText.apply { text = "Regime: —\nQualidade: —"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.5f); maxLines = 2; setTextColor(Color.WHITE) }
         nextMoveText.apply {
-            text = "ANALISANDO O GRÁFICO"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f); maxLines = 3; gravity = Gravity.CENTER
+            text = "AGUARDANDO LEITURA"; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); maxLines = 3; gravity = Gravity.CENTER
             setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD, android.graphics.Typeface.ITALIC)
-            background = bg(0xE6042410.toInt(), 0xFF00E676.toInt(), 12)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = bg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
             // 1.40: largura cheia dentro da coluna vertical; com largura 0
             // a caixa da leitura ficava invisível no Resumo.
             layoutParams = LinearLayout.LayoutParams(
