@@ -499,29 +499,25 @@ class CaptureService : Service() {
                     reading = lv; displayCandles = lastValidCandles
                                     }
             }
-            // Candles permanecem disponíveis apenas para a validação temporal
-            // do ciclo; não são usados para escolher SUBIR ou DESCER.
+            // O preditor mantém o motor completo: candles fechados e em formação,
+            // indicadores e leitura Expert. As dez leituras adicionais entram como
+            // confirmação independente; o analisador técnico removido da janela
+            // (DetailedTrendDisplay) não é calculado nem alimenta o bot.
             val predictorCandles = dedupedCandles
-            // O BOT recebe somente os dois campos principais exibidos:
-            // tendência geral e movimento atual. Detalhes, leituras extras,
-            // indicadores e fatores técnicos não participam mais da decisão.
-            val liveDirection = currentMovementDirection
-            val alignedMove = when {
-                !heldLastValid && reading.trend == Trend.ALTA &&
-                    liveDirection == CandleDirection.ALTA -> NextMove.SUBIR
-                !heldLastValid && reading.trend == Trend.BAIXA &&
-                    liveDirection == CandleDirection.BAIXA -> NextMove.DESCER
-                else -> NextMove.AGUARDAR
+            val tenReadingSignals = TenReadingsDisplay.analyze(predictorCandles)
+            val internalMove = if (!heldLastValid && predictorCandles.size >= 9) {
+                NextMovePredictor.evaluateForCandidate(
+                    predictorCandles, reading, tenReadingSignals
+                )
+            } else {
+                NextMovePrediction(NextMove.AGUARDAR, 0,
+                    listOf(if (heldLastValid) "Captura sem atualização válida" else "Aguardando candles suficientes"),
+                    "A hipótese silenciosa ainda não tem dados suficientes.")
             }
-            val alignedQuality = if (alignedMove == NextMove.AGUARDAR) 0 else 70
-            val alignedReason = when (alignedMove) {
-                NextMove.SUBIR -> "Tendência de alta e movimento atual subindo."
-                NextMove.DESCER -> "Tendência de baixa e movimento atual descendo."
-                NextMove.AGUARDAR -> "Tendência e movimento sem concordância clara."
-            }
-            val internalMove = NextMovePrediction(alignedMove, alignedQuality,
-                listOf(alignedReason), alignedReason)
-            val nextMove = internalMove
+            // Segunda avaliação mais exigente antes de publicar o sinal.
+            val nextMove = if (!heldLastValid && predictorCandles.size >= 9) {
+                NextMovePredictor.evaluate(predictorCandles, reading, tenReadingSignals)
+            } else internalMove
             if (calibrationDone != null) signalCycle.reset()
             // O ciclo continua mesmo quando a linha de preço não é detectada:
             // usa o fechamento do último candle como referência de validação.
