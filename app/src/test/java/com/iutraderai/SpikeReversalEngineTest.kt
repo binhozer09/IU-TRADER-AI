@@ -27,7 +27,7 @@ class SpikeReversalEngineTest {
         val base = (0..13).map { 1.0 + it * 0.001 }
         val result = SpikeReversalEngine.evaluate(candles(base + listOf(1.014, 1.060)))
         assertEquals(TradeSignal.VENDA, result.signal)
-        assertTrue(result.reason.contains("ALTA BRUSCA"))
+        assertTrue(result.reason.contains("SUBIDA BRUSCA"))
     }
 
     @Test fun movimentoNormalNaoGeraEntrada() {
