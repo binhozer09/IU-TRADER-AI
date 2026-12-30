@@ -714,9 +714,26 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
         }
     }
 
-    // 1.49: restaura a mensagem original do bot dele na caixa,
-    // sem resumir nem esconder o que o bot entregou.
-    private fun simpleBox(message: String): String = message
+    // 1.50: caixa do bot dele: possivel entrada comprar (verde) ou
+    // vender (vermelho); quando o bot compra de verdade, caixa toda
+    // verde "BOT COMPROU PARA SUBIR"; quando vende, toda vermelha
+    // "BOT VENDEU PARA DESCER". So exibicao do que o bot ja decidiu.
+    private fun simpleBox(message: String): String {
+        val v = message.uppercase()
+        val comprou = v.contains("COMPROU") || v.contains("COMPRA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("SUBIR")
+        val vendeu = v.contains("VENDEU") || v.contains("VENDA CONFIRMADA") || v.contains("ENTRADA CONFIRMADA") && v.contains("DESCER")
+        return when {
+            comprou -> { nextMoveText.background = bg(0xFF16A34A.toInt(), 0xFF4ADE80.toInt(), 18); "BOT COMPROU PARA SUBIR" }
+            vendeu -> { nextMoveText.background = bg(0xFFDC2626.toInt(), 0xFFF87171.toInt(), 18); "BOT VENDEU PARA DESCER" }
+            v.contains("COMPRA") || v.contains("COMPRAR") || v.contains("SUBIR") || v.contains("SUBIDA") -> {
+                nextMoveText.background = bg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18); "POSSÍVEL ENTRADA: COMPRAR"
+            }
+            v.contains("VENDA") || v.contains("VENDER") || v.contains("DESCER") || v.contains("DESCIDA") -> {
+                nextMoveText.background = bg(0xF03D0303.toInt(), 0xFFEF4444.toInt(), 18); "POSSÍVEL ENTRADA: VENDER"
+            }
+            else -> { nextMoveText.background = bg(0xF01E0B45.toInt(), 0xFF7C3AED.toInt(), 18); message }
+        }
+    }
 
     fun setAnalysisProgress(message: String) {
         if (System.currentTimeMillis() < cycleMessageUntil) return
@@ -843,11 +860,16 @@ val newHeight = WindowManager.LayoutParams.WRAP_CONTENT
     fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
         val token = ++signalToken
         val (label, color) = when (prediction.direction) {
-            com.iutraderai.analysis.NextMove.SUBIR -> "↗ POSSÍVEL ENTRADA DO BOT: SUBIR" to 0xFF4CAF50.toInt()
-            com.iutraderai.analysis.NextMove.DESCER -> "↘ POSSÍVEL ENTRADA DO BOT: DESCER" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.NextMove.SUBIR -> "POSSÍVEL ENTRADA: COMPRAR" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.NextMove.DESCER -> "POSSÍVEL ENTRADA: VENDER" to 0xFFF44336.toInt()
             com.iutraderai.analysis.NextMove.AGUARDAR -> "AGUARDANDO LEITURA" to 0xFFFFD54F.toInt()
         }
         cycleMessageUntil = 0L
+        nextMoveText.background = when (prediction.direction) {
+            com.iutraderai.analysis.NextMove.SUBIR -> bg(0xF0033D1E.toInt(), 0xFF22C55E.toInt(), 18)
+            com.iutraderai.analysis.NextMove.DESCER -> bg(0xF03D0303.toInt(), 0xFFEF4444.toInt(), 18)
+            com.iutraderai.analysis.NextMove.AGUARDAR -> bg(0xF01E0B45.toInt(), 0xFF7C3AED.toInt(), 18)
+        }
         nextMoveText.text = label
         nextMoveText.setTextColor(color)
         root.postDelayed({ if (signalToken == token) clearNextMove() }, 3_000L)
