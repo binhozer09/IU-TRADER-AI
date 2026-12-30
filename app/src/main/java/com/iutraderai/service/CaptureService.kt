@@ -29,6 +29,9 @@ import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.NextMovePrediction
 import com.iutraderai.analysis.SpikeReversalEngine
+import com.iutraderai.analysis.LivePriceLineDetector
+import com.iutraderai.analysis.MovementTracker
+import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.Reading
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.TradeSignal
@@ -102,6 +105,7 @@ class CaptureService : Service() {
     // vier com <3 candles, mantem esta (sem inventar) por ate 60s em
     // vez de zerar tendencia/leitura/confirmação na tela dele.
     @Volatile private var lastValidReading: Reading? = null
+    private val movementTracker = MovementTracker()
     @Volatile private var lastValidCandles = 0
     @Volatile private var lastValidAt = 0L
     @Volatile private var stallLogged = false
@@ -358,6 +362,18 @@ class CaptureService : Service() {
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
+            // Movimento atual copiado do Expert 1.7: usa a linha de preço
+            // ao vivo; se ela não for detectada, acompanha o passo do candle.
+            val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h,
+                det.chartRegion, exclude)?.takeIf { it.confidence >= 0.15 }
+            val currentMovementDirection = if (livePriceLine != null) {
+                movementTracker.onPriceY(livePriceLine.y, now)
+            } else {
+                val ordered = det.candles.sortedBy { it.centerX }
+                if (ordered.size >= 2) movementTracker.onCandleStep(
+                    ordered.last().close - ordered[ordered.size - 2].close, now
+                ) else movementTracker.current(now)
+            }
             var reading = AnalysisEngine.analyze(det.candles, now)
             var displayCandles = det.candles.size
             var heldLastValid = false
@@ -435,7 +451,7 @@ class CaptureService : Service() {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason)
+                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason, currentMovementDirection)
                 if (heldLastValid) overlay?.setStatus(
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")
