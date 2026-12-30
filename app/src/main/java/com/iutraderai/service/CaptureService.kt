@@ -470,7 +470,7 @@ class CaptureService : Service() {
         try {
             frameCount++
             val now = System.currentTimeMillis()
-            // Sem freio de 450ms: todo quadro novo é processado na hora
+            // Sem freio de 270ms: todo quadro novo é processado na hora
             // (acquireLatestImage já descarta os velhos da fila curta).
             val interval = if (lastFrameAt == 0L) 0 else now - lastFrameAt
             lastFrameAt = now; lastProcessedAt = now
@@ -522,7 +522,7 @@ class CaptureService : Service() {
                 det.chartRegion, exclude)?.takeIf { it.confidence >= 0.15 }
             // Decisão continua recebendo exatamente o mesmo de antes
             // (onPriceY/onCandleStep). A EXIBIÇÃO do movimento é separada:
-            // só o preço agora, sem a janela de 450ms segurar direção velha.
+            // só o preço agora, sem a janela de 270ms segurar direção velha.
             val currentMovementDirection: com.iutraderai.analysis.CandleDirection?
             if (livePriceLine != null) {
                 movementTracker.onPriceY(livePriceLine.y, now)
@@ -558,7 +558,7 @@ class CaptureService : Service() {
             }
             // O cérebro de entrada usa SOMENTE a linha de preço ao vivo.
             // Não espera candles nem consulta o motor de histórico.
-            // 61px em até 450ms: queda na tela (BAIXA) -> COMPRA/SUBIR;
+            // 61px em até 270ms: queda na tela (BAIXA) -> COMPRA/SUBIR;
             // subida na tela (ALTA) -> VENDA/DESCER.
             val liveImpulseSignal = when (movementTracker.brusqueDirection) {
                 CandleDirection.BAIXA -> TradeSignal.COMPRA
@@ -570,15 +570,15 @@ class CaptureService : Service() {
                 com.iutraderai.analysis.TradeSignalDecision(
                     liveImpulseSignal,
                     if (liveImpulseSignal == TradeSignal.COMPRA)
-                        "QUEDA BRUSCA AO VIVO: linha caiu pelo menos 61px em até 450ms; COMPRA para SUBIR."
+                        "QUEDA BRUSCA AO VIVO: linha caiu pelo menos 61px em até 270ms; COMPRA para SUBIR."
                     else
-                        "SUBIDA BRUSCA AO VIVO: linha subiu pelo menos 61px em até 450ms; VENDA para DESCER.",
+                        "SUBIDA BRUSCA AO VIVO: linha subiu pelo menos 61px em até 270ms; VENDA para DESCER.",
                     82
                 )
             } else {
                 com.iutraderai.analysis.TradeSignalDecision(
                     TradeSignal.AGUARDAR,
-                    "aguardando deslocamento brusco de 61px em até 450ms pela linha de preço",
+                    "aguardando deslocamento brusco de 61px em até 270ms pela linha de preço",
                     0
                 )
             }
