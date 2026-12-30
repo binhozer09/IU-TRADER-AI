@@ -84,17 +84,16 @@ object NextMovePredictor {
         val expert = reading?.score?.coerceIn(-1.0, 1.0) ?: 0.0
         val trend = reading?.trend ?: inferTrend(short, medium, long, structure)
 
+        // O preditor principal já usa candles, indicadores e leitura Expert.
+        // As dez leituras vêm dos mesmos candles: não somamos sua pontuação
+        // novamente para evitar dupla contagem. Elas funcionam como veto de
+        // conflito/confirmacão antes de qualquer hipótese ser liberada.
         var score = (
             short * 0.18 + medium * 0.17 + long * 0.13 +
             bodyPressure * 0.14 + structure * 0.13 + acceleration * 0.08 +
             breakout * 0.07 + formingPressure * 0.03 + indicator * 0.04 +
             expert * 0.03
-        ).let { baseScore ->
-            // Blend limitado: evita contar as mesmas características duas vezes
-            // com peso excessivo; as dez leituras servem como confirmação cruzada.
-            (baseScore * 0.85 + (tenReadings?.score ?: 0.0) * 0.15)
-                .coerceIn(-1.0, 1.0)
-        }
+        ).coerceIn(-1.0, 1.0)
 
         val strongUp = trend == Trend.ALTA && medium > 0.08 && long > 0.10 && structure > -0.10
         val strongDown = trend == Trend.BAIXA && medium < -0.08 && long < -0.10 && structure < 0.10
@@ -111,9 +110,20 @@ object NextMovePredictor {
         val upVotes = factors.count { it > 0.10 }
         val downVotes = factors.count { it < -0.10 }
         val tenScore = tenReadings?.score ?: 0.0
-        val tenConfirmsUp = tenReadings == null || tenScore > -0.25
-        val tenConfirmsDown = tenReadings == null || tenScore < 0.25
+        val tenParts = tenReadings?.let { listOf(
+            it.recent, it.forming, it.structure, it.body, it.wick,
+            it.level, it.streak, it.rsiDivergence, it.rangePosition, it.acceleration
+        ) }.orEmpty()
+        val tenUp = tenParts.count { it > 0.08 }
+        val tenDown = tenParts.count { it < -0.08 }
+        // Sem leituras suficientes, com direção fraca ou com oposição relevante,
+        // o bot permanece em AGUARDAR. A regra vale também para a hipótese interna.
+        val tenConfirmsUp = tenReadings != null && tenScore >= 0.10 &&
+            tenUp >= 4 && tenDown <= 2
+        val tenConfirmsDown = tenReadings != null && tenScore <= -0.10 &&
+            tenDown >= 4 && tenUp <= 2
         val reasons = mutableListOf<String>()
+        reasons += "Dez leituras: ${tenUp} para alta, ${tenDown} para baixa; confirmação ${if (tenConfirmsUp) "SUBIR" else if (tenConfirmsDown) "DESCER" else "insuficiente/conflitante"}"
         reasons += "Horizontes: curto ${fmt(short)}, médio ${fmt(medium)}, longo ${fmt(long)}"
         reasons += "Pressão dos candles: ${fmt(bodyPressure)}; estrutura: ${fmt(structure)}"
         reasons += "Aceleração: ${fmt(acceleration)}; rompimento: ${fmt(breakout)}"
@@ -126,10 +136,10 @@ object NextMovePredictor {
         val direction = when {
             score >= (if (candidateMode) 0.16 else 0.22) &&
                 upVotes >= (if (candidateMode) 3 else 4) && !conflictsWithDown &&
-                (candidateMode || tenConfirmsUp) -> NextMove.SUBIR
+                tenConfirmsUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.16 else 0.22) &&
                 downVotes >= (if (candidateMode) 3 else 4) && !conflictsWithUp &&
-                (candidateMode || tenConfirmsDown) -> NextMove.DESCER
+                tenConfirmsDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
         val agreement = max(upVotes, downVotes) / 7.0
