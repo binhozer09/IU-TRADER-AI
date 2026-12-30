@@ -150,6 +150,14 @@ class CaptureService : Service() {
     private var reusablePixels: IntArray? = null
     private var reusableThumb: IntArray? = null
     private var reusableThumbBitmap: Bitmap? = null
+    // 1.61: coalescência de posts pra tela. Com o pipeline rápido da
+    // 1.60, postar espelho+leitura a cada quadro inundava a fila da
+    // thread principal: a janela mostrava leitura VELHA (Alta antiga,
+    // SEM MOVIMENTO) enquanto o gráfico já descia. Agora só um post
+    // de cada tipo fica pendente e ele sempre mostra o valor mais novo.
+    private val previewPostPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val readingPostPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var latestReadingPost: (() -> Unit)? = null
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
     // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
@@ -457,7 +465,12 @@ class CaptureService : Service() {
             }
             thumbBitmap.setPixels(thumbPixels, 0, thumbW, 0, 0, thumbW, thumbH)
             val thumb = thumbBitmap
-            mainHandler.post { overlay?.setPreview(thumb) }
+            if (previewPostPending.compareAndSet(false, true)) {
+                mainHandler.post {
+                    previewPostPending.set(false)
+                    overlay?.setPreview(thumb)
+                }
+            }
 
             val exclude = overlay?.let { ov -> listOfNotNull(ov.boundsOnScreen(), ov.botMarkerBoundsOnScreen()) } ?: emptyList()
             val t0 = System.nanoTime()
@@ -509,10 +522,15 @@ class CaptureService : Service() {
             val candleMovement =
                 com.iutraderai.analysis.MovementDirection.fromCandles(det.candles)
             if (candleMovement != null) {
-                // Direção do quadro atual já, inclusive neutro: nada de
-                // segurar SUBINDO/DESCENDO antigo esperando o timeout.
-                currentMovementDirection = candleMovement
-                movementLastChangedAt = now
+                // 1.61: volta o comportamento da 1.59 — quadro neutro
+                // isolado não apaga a direção; ela só vira SEM
+                // MOVIMENTO no timeout abaixo. O neutro imediato da
+                // 1.60 fazia o movimento "não correr" (quase todo
+                // quadro de candle pequeno é neutro pelo limiar).
+                if (candleMovement != CandleDirection.NEUTRO) {
+                    currentMovementDirection = candleMovement
+                    movementLastChangedAt = now
+                }
             } else {
                 // Sem candles suficientes: Y absoluto da linha de preço
                 // (preço caindo = Y descendo na tela = BAIXA).
@@ -594,14 +612,22 @@ class CaptureService : Service() {
             run {
                 val r = reading; val dc = displayCandles
                 val mv = currentMovementDirection; val cd = calibrationDone
-                mainHandler.post {
+                val cc = det.coloredColumns; val rg = det.rejectedGroups
+                val candleTotal = det.candles.size
+                val regionLabel = det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada"
+                latestReadingPost = {
                     overlay?.setReading(r.trend, r.provisional,
-                        dc, det.coloredColumns, det.rejectedGroups, w, h,
+                        dc, cc, rg, w, h,
                         r.strength, r.confluenceVotes, r.confidence,
                         "", mv, "")
                     cd?.let { (_, auto) ->
-                        overlay?.showCalibrationDone(det.candles.size,
-                            det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
+                        overlay?.showCalibrationDone(candleTotal, regionLabel, auto)
+                    }
+                }
+                if (readingPostPending.compareAndSet(false, true)) {
+                    mainHandler.post {
+                        readingPostPending.set(false)
+                        latestReadingPost?.invoke()
                     }
                 }
             }
