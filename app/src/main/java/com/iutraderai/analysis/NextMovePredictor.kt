@@ -173,11 +173,11 @@ object NextMovePredictor {
         val direction = when {
             score >= (if (candidateMode) 0.10 else 0.15) &&
                 upVotes >= 1 && !conflictsWithDown &&
-                central.score >= 0.10 && !central.conflict &&
+                !central.conflict &&
                 tenConfirmsUp && !formingOpposesUp && !patternOpposesUp -> NextMove.SUBIR
             score <= -(if (candidateMode) 0.10 else 0.15) &&
                 downVotes >= 1 && !conflictsWithUp &&
-                central.score <= -0.10 && !central.conflict &&
+                !central.conflict &&
                 tenConfirmsDown && !formingOpposesDown && !patternOpposesDown -> NextMove.DESCER
             else -> NextMove.AGUARDAR
         }
