@@ -33,6 +33,18 @@ class OutcomeLearningEngineTest {
         assertTrue(OutcomeLearningEngine.adjustment(snapshot(), history) < 0.0)
     }
 
+    @Test fun acertosDeDescidaReforcamScoreNegativo() {
+        val current = snapshot(NextMove.DESCER)
+        val history = (1..8).map { OutcomeLearningSample(current, true) }
+        assertTrue(OutcomeLearningEngine.adjustment(current, history) < 0.0)
+    }
+
+    @Test fun errosDeDescidaNaoSaoAprendidosComoAcertosDeSubida() {
+        val current = snapshot(NextMove.DESCER)
+        val history = (1..8).map { OutcomeLearningSample(current, false) }
+        assertTrue(OutcomeLearningEngine.adjustment(current, history) > 0.0)
+    }
+
     @Test fun naoMisturaHistoricoDeDirecoesOpostas() {
         val history = (1..8).map {
             OutcomeLearningSample(snapshot(NextMove.DESCER), false)
