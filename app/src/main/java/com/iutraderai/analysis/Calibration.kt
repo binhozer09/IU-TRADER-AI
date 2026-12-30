@@ -24,8 +24,14 @@ object SceneSignatures {
     const val GRID_X = 48
     const val GRID_Y = 27
 
+    private fun isRedSwapped(p: Int): Boolean {
+        val r = p and 0xFF; val g = (p shr 8) and 0xFF; val b = (p shr 16) and 0xFF
+        return r > 70 && r - g > 28 && r - b > 28
+    }
+
     fun from(pixels: IntArray, width: Int, height: Int,
-             exclude: List<RectPx>, det: DetectionResult): SceneSignature {
+             exclude: List<RectPx>, det: DetectionResult,
+             rbSwapped: Boolean = false): SceneSignature {
         val cells = IntArray(GRID_X * GRID_Y)
         for (gy in 0 until GRID_Y) {
             val y = ((gy + 0.5) * height / GRID_Y).toInt().coerceIn(0, height - 1)
@@ -34,7 +40,8 @@ object SceneSignatures {
                 cells[gy * GRID_X + gx] = when {
                     exclude.any { it.contains(x, y) } -> 3 // janela: ignorar
                     CandleDetector.isGreen(pixels[y * width + x]) -> 1
-                    CandleDetector.isRed(pixels[y * width + x]) -> 2
+                    (if (rbSwapped) isRedSwapped(pixels[y * width + x])
+                     else CandleDetector.isRed(pixels[y * width + x])) -> 2
                     else -> 0
                 }
             }

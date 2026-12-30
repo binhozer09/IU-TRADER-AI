@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
@@ -148,6 +149,7 @@ class CaptureService : Service() {
     private var activeMarkerUntilElapsed = 0L
     private var reusablePixels: IntArray? = null
     private var reusableThumb: IntArray? = null
+    private var reusableThumbBitmap: Bitmap? = null
     @Volatile private var botCorrectCount = 0
     @Volatile private var botWrongCount = 0
     // Movimento atual independente do BOT: acompanha somente a linha de preço ao vivo.
@@ -261,7 +263,7 @@ class CaptureService : Service() {
             }, mainHandler)
 
             if (thread == null) {
-                thread = HandlerThread("iu-capture").apply { start() }
+                thread = HandlerThread("iu-capture", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
                 handler = Handler(thread!!.looper)
             }
             acquireWakeLock()
@@ -371,7 +373,9 @@ class CaptureService : Service() {
     private fun createOrResizeDisplay(w: Int, h: Int, reason: String) {
         if (stopped) return
         try {
-            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
+            // Fila mínima: 1 quadro em processamento + 1 chegando; o
+            // acquireLatestImage sempre pega o mais novo, sem fila velha.
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
             reader.setOnImageAvailableListener({ r -> onFrame(r) }, handler)
             val vd = virtualDisplay
             if (vd == null) {
@@ -420,14 +424,45 @@ class CaptureService : Service() {
             if (plane == null) {  return }
             val w = image.width; val h = image.height
             val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride,
-                reuse = reusablePixels) { msg ->
+                rawRgba = true, reuse = reusablePixels) { msg ->
                 } ?: return
             reusablePixels = frame.pixels
+
+            // ESPELHO PRIMEIRO (tempo real): a telinha é publicada logo
+            // após a cópia do quadro, sem esperar detecção/análise/bot.
+            // Miniatura no tamanho real da prévia (84x52dp), bitmap
+            // reutilizado, troca R/B só nos pixels da miniatura.
+            val thumbW = 224
+            val thumbH = (thumbW.toFloat() * h / w).toInt().coerceAtLeast(1)
+            var thumbPixels = reusableThumb
+            if (thumbPixels == null || thumbPixels.size < thumbW * thumbH) {
+                thumbPixels = IntArray(thumbW * thumbH); reusableThumb = thumbPixels
+            }
+            for (ty in 0 until thumbH) {
+                val srcOff = (ty * h / thumbH) * w
+                val dstOff = ty * thumbW
+                for (tx in 0 until thumbW) {
+                    var v = frame.pixels[srcOff + tx * w / thumbW]
+                    if (frame.rbSwapped) {
+                        v = (v and 0xFF00FF00.toInt()) or
+                            ((v shr 16) and 0xFF) or ((v and 0xFF) shl 16)
+                    }
+                    thumbPixels[dstOff + tx] = v
+                }
+            }
+            var thumbBitmap = reusableThumbBitmap
+            if (thumbBitmap == null || thumbBitmap.width != thumbW || thumbBitmap.height != thumbH) {
+                thumbBitmap = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
+                reusableThumbBitmap = thumbBitmap
+            }
+            thumbBitmap.setPixels(thumbPixels, 0, thumbW, 0, 0, thumbW, thumbH)
+            val thumb = thumbBitmap
+            mainHandler.post { overlay?.setPreview(thumb) }
 
             val exclude = overlay?.let { ov -> listOfNotNull(ov.boundsOnScreen(), ov.botMarkerBoundsOnScreen()) } ?: emptyList()
             val t0 = System.nanoTime()
             stallLogged = false
-            val det = CandleDetector.detect(frame.pixels, w, h, exclude)
+            val det = CandleDetector.detect(frame.pixels, w, h, exclude, rbSwapped = frame.rbSwapped)
             val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h, det.chartRegion, exclude)
             // Só exibição: registra a posição da linha pra descrever
             // na janelinha. Não entra em tendência/movimento/bot.
@@ -474,10 +509,10 @@ class CaptureService : Service() {
             val candleMovement =
                 com.iutraderai.analysis.MovementDirection.fromCandles(det.candles)
             if (candleMovement != null) {
-                if (candleMovement != CandleDirection.NEUTRO) {
-                    currentMovementDirection = candleMovement
-                    movementLastChangedAt = now
-                }
+                // Direção do quadro atual já, inclusive neutro: nada de
+                // segurar SUBINDO/DESCENDO antigo esperando o timeout.
+                currentMovementDirection = candleMovement
+                movementLastChangedAt = now
             } else {
                 // Sem candles suficientes: Y absoluto da linha de preço
                 // (preço caindo = Y descendo na tela = BAIXA).
@@ -503,7 +538,7 @@ class CaptureService : Service() {
             }
             // Calibragem: manual pendente ou mudanca brusca de cena
             // (troca de grafico/timeframe) detectada entre quadros.
-            val signature = SceneSignatures.from(frame.pixels, w, h, exclude, det)
+            val signature = SceneSignatures.from(frame.pixels, w, h, exclude, det, rbSwapped = frame.rbSwapped)
             var calibrationDone: Pair<String, Boolean>? = null
             val pending = pendingCalibration
             if (pending != null) {
@@ -553,6 +588,22 @@ class CaptureService : Service() {
                     heldLastValid = true
                     reading = lv; displayCandles = lastValidCandles
                                     }
+            }
+            // TENDÊNCIA/MOVIMENTO JÁ: publica a leitura assim que ela
+            // sai, sem esperar dez leituras/preditor/ciclo do bot.
+            run {
+                val r = reading; val dc = displayCandles
+                val mv = currentMovementDirection; val cd = calibrationDone
+                mainHandler.post {
+                    overlay?.setReading(r.trend, r.provisional,
+                        dc, det.coloredColumns, det.rejectedGroups, w, h,
+                        r.strength, r.confluenceVotes, r.confidence,
+                        "", mv, "")
+                    cd?.let { (_, auto) ->
+                        overlay?.showCalibrationDone(det.candles.size,
+                            det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
+                    }
+                }
             }
             // O preditor mantém o motor completo: candles fechados e em formação,
             // indicadores e leitura Expert. As dez leituras adicionais entram como
@@ -691,39 +742,6 @@ class CaptureService : Service() {
             lastSummary = reading.summary
 
 
-            // Telinha em tempo real a cada quadro, por subsample direto
-            // dos pixels (sem Bitmap full-res + redução).
-            val thumbW = 440
-            val thumbH = (thumbW.toFloat() * h / w).toInt().coerceAtLeast(1)
-            var thumbPixels = reusableThumb
-            if (thumbPixels == null || thumbPixels.size < thumbW * thumbH) {
-                thumbPixels = IntArray(thumbW * thumbH); reusableThumb = thumbPixels
-            }
-            for (ty in 0 until thumbH) {
-                val sy = ty * h / thumbH
-                val srcOff = sy * w
-                val dstOff = ty * thumbW
-                for (tx in 0 until thumbW) {
-                    thumbPixels[dstOff + tx] = frame.pixels[srcOff + tx * w / thumbW]
-                }
-            }
-            val thumb = Bitmap.createBitmap(thumbPixels, thumbW, thumbH, Bitmap.Config.ARGB_8888)
-            mainHandler.post {
-                // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
-                overlay?.setReading(reading.trend, reading.provisional,
-                    displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes, reading.confidence,
-                    "",
-                    currentMovementDirection,
-                    "")
-                calibrationDone?.let { (_, auto) ->
-                    overlay?.showCalibrationDone(det.candles.size,
-                        det.chartRegion?.let { "${it.width}x${it.height}" } ?: "não detectada", auto)
-                }
-                // Não exibe aviso pedindo para mover a janela: a leitura anterior
-                // é mantida silenciosamente quando o overlay cobre parte do gráfico.
-                overlay?.setPreview(thumb)
-            }
         } catch (t: Throwable) {
         } finally {
             image.close()

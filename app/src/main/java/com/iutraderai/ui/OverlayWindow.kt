@@ -72,6 +72,8 @@ class OverlayWindow(
     @Volatile private var added = false
     @Volatile private var cachedBounds = RectPx(0, 0, 1, 1)
     private var lastBitmap: Bitmap? = null
+    private var lastTrendShown: String? = null
+    private var lastMovementShown: String? = null
     private var signalToken = 0
     @Volatile private var cycleMessageUntil = 0L
     private val markerHandler = Handler(Looper.getMainLooper())
@@ -681,9 +683,14 @@ class OverlayWindow(
             com.iutraderai.analysis.TrendStrength.FRACA -> " fraca"
             com.iutraderai.analysis.TrendStrength.INDEFINIDA -> ""
         }
-        trendText.text = "Tendência geral: $trendLabel$strengthLabel" +
+        val trendShown = "Tendência geral: $trendLabel$strengthLabel" +
             if (provisional && candleCount >= 3) " (provisória)" else ""
-        trendText.setTextColor(trendColor)
+        // Sem relayout a cada quadro quando nada mudou na tela.
+        if (trendShown != lastTrendShown) {
+            lastTrendShown = trendShown
+            trendText.text = trendShown
+            trendText.setTextColor(trendColor)
+        }
 
         val (movementLabel, movementColor) = when (currentDirection) {
             com.iutraderai.analysis.CandleDirection.ALTA -> "SUBINDO" to 0xFF4CAF50.toInt()
@@ -691,8 +698,12 @@ class OverlayWindow(
             com.iutraderai.analysis.CandleDirection.NEUTRO -> "SEM MOVIMENTO" to 0xFFFFD54F.toInt()
             null -> "AGUARDANDO MOVIMENTO" to 0xFFFFD54F.toInt()
         }
-        readingText.text = "Movimento atual: $movementLabel"
-        readingText.setTextColor(movementColor)
+        val movementShown = "Movimento atual: $movementLabel"
+        if (movementShown != lastMovementShown) {
+            lastMovementShown = movementShown
+            readingText.text = movementShown
+            readingText.setTextColor(movementColor)
+        }
     }
 
     /** Mostra somente um sinal já validado; ele nunca fica disponível indefinidamente. */
@@ -720,7 +731,9 @@ class OverlayWindow(
     }
 
     fun setPreview(bitmap: Bitmap) {
-        // Previa pequena no canto do cabecalho, preenchendo o espaco.
+        // Bitmap reutilizado entre quadros: só redesenha, sem trocar
+        // a imagem nem reciclar o que está na tela.
+        if (bitmap === lastBitmap) { preview.invalidate(); return }
         preview.setImageBitmap(bitmap)
         val old = lastBitmap
         lastBitmap = bitmap

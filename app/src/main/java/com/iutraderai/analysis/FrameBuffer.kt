@@ -13,7 +13,7 @@ import java.nio.ByteOrder
  */
 object FrameBuffer {
 
-    data class Frame(val pixels: IntArray, val width: Int, val height: Int)
+    data class Frame(val pixels: IntArray, val width: Int, val height: Int, val rbSwapped: Boolean = false)
 
     /**
      * @param buffer plano RGBA_8888
@@ -23,6 +23,7 @@ object FrameBuffer {
      */
     fun toArgb(buffer: ByteBuffer, width: Int, height: Int,
                pixelStride: Int, rowStride: Int,
+               rawRgba: Boolean = false,
                reuse: IntArray? = null,
                onError: (String) -> Unit = {}): Frame? {
         if (width <= 0 || height <= 0) { onError("dimensões inválidas ${width}x$height"); return null }
@@ -45,6 +46,7 @@ object FrameBuffer {
             for (y in 0 until height) {
                 ints.position(y * rowInts)
                 ints.get(out, y * width, width)
+                if (rawRgba) continue
                 val off = y * width
                 for (x in 0 until width) {
                     val v = out[off + x]
@@ -52,7 +54,7 @@ object FrameBuffer {
                         ((v shr 16) and 0xFF) or ((v and 0xFF) shl 16)
                 }
             }
-            return Frame(out, width, height)
+            return Frame(out, width, height, rbSwapped = rawRgba)
         }
         val dup = buffer.duplicate()
         val row = ByteArray(rowStride)

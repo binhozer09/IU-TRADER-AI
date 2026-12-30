@@ -36,6 +36,13 @@ object CandleDetector {
     // quadro (0=nada, 1=verde, 2=vermelho) e reaproveitado na
     // calibragem/extração, em vez de reclassificar a cada passada.
     private var classMap = ByteArray(0)
+    // Buffers de contagem reutilizados entre quadros (sem alocação por quadro).
+    private var greenColBuf = IntArray(0)
+    private var redColBuf = IntArray(0)
+    private var greenRowBuf = IntArray(0)
+    private var redRowBuf = IntArray(0)
+    private var colTopBuf = IntArray(0)
+    private var colBottomBuf = IntArray(0)
 
     /** Intervalos de x excluídos numa linha (pré-computados, sem
      *  testar cada retângulo em cada pixel). */
@@ -70,17 +77,24 @@ object CandleDetector {
      * @param pixels ARGB, linha a linha, tamanho width*height.
      * @param exclude retângulos ignorados (janela flutuante).
      */
-    fun detect(pixels: IntArray, width: Int, height: Int, exclude: List<RectPx> = emptyList()): DetectionResult {
+    fun detect(pixels: IntArray, width: Int, height: Int, exclude: List<RectPx> = emptyList(), rbSwapped: Boolean = false): DetectionResult {
         require(width > 0 && height > 0) { "dimensões inválidas: ${width}x$height" }
         require(pixels.size >= width * height) { "buffer menor que width*height" }
 
         // Contagem por coluna/linha de pixels verdes/vermelhos (fora das exclusões).
-        val greenCol = IntArray(width)
-        val redCol = IntArray(width)
-        val greenRow = IntArray(height)
-        val redRow = IntArray(height)
-        val colTop = IntArray(width) { Int.MAX_VALUE }
-        val colBottom = IntArray(width) { -1 }
+        if (greenColBuf.size < width) {
+            greenColBuf = IntArray(width); redColBuf = IntArray(width)
+            colTopBuf = IntArray(width); colBottomBuf = IntArray(width)
+        }
+        if (greenRowBuf.size < height) {
+            greenRowBuf = IntArray(height); redRowBuf = IntArray(height)
+        }
+        val greenCol = greenColBuf; val redCol = redColBuf
+        val greenRow = greenRowBuf; val redRow = redRowBuf
+        val colTop = colTopBuf; val colBottom = colBottomBuf
+        greenCol.fill(0, 0, width); redCol.fill(0, 0, width)
+        greenRow.fill(0, 0, height); redRow.fill(0, 0, height)
+        colTop.fill(Int.MAX_VALUE, 0, width); colBottom.fill(-1, 0, width)
         if (classMap.size < width * height) classMap = ByteArray(width * height)
         val cls = classMap
         var analyzed = 0L
@@ -95,9 +109,19 @@ object CandleDetector {
                 }
                 analyzed++
                 val p = pixels[rowOff + x]
-                if (isGreen(p)) { cls[rowOff + x] = 1; greenCol[x]++; greenRow[y]++ }
-                else if (isRed(p)) { cls[rowOff + x] = 2; redCol[x]++; redRow[y]++ }
-                else { cls[rowOff + x] = 0; continue }
+                // Uma extração de canais por pixel. Com rbSwapped o
+                // vermelho está no canal baixo (cópia crua RGBA sem a
+                // passada de troca R/B em tela cheia); o verde é igual.
+                val cHi = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val cLo = p and 0xFF
+                val redCh = if (rbSwapped) cLo else cHi
+                val blueCh = if (rbSwapped) cHi else cLo
+                if (g > 70 && g - redCh > COLOR_MARGIN && g - blueCh > COLOR_MARGIN) {
+                    cls[rowOff + x] = 1; greenCol[x]++; greenRow[y]++
+                } else if (redCh > 70 && redCh - g > COLOR_MARGIN && redCh - blueCh > COLOR_MARGIN) {
+                    cls[rowOff + x] = 2; redCol[x]++; redRow[y]++
+                } else { cls[rowOff + x] = 0; continue }
                 if (y < colTop[x]) colTop[x] = y
                 if (y > colBottom[x]) colBottom[x] = y
             }
