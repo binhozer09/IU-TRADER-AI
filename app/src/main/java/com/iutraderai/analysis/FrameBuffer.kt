@@ -22,7 +22,9 @@ object FrameBuffer {
      */
     fun toArgb(buffer: ByteBuffer, width: Int, height: Int,
                pixelStride: Int, rowStride: Int,
-               onError: (String) -> Unit = {}): Frame? {
+               onError: (String) -> Unit = {},
+               reusePixels: IntArray? = null,
+               reuseRow: ByteArray? = null): Frame? {
         if (width <= 0 || height <= 0) { onError("dimensões inválidas ${width}x$height"); return null }
         if (pixelStride < 3 || pixelStride > 8) { onError("pixelStride inválido: $pixelStride"); return null }
         if (rowStride < width * pixelStride) {
@@ -32,9 +34,13 @@ object FrameBuffer {
         if (buffer.capacity() < needed) {
             onError("buffer ${buffer.capacity()} bytes menor que o necessário $needed"); return null
         }
-        val out = IntArray(width * height)
+        // Reuso de buffers entre quadros: sem alocar IntArray/ByteArray
+        // novos a cada quadro (GC era parte do atraso do espelho).
+        val out = if (reusePixels != null && reusePixels.size >= width * height) reusePixels
+                  else IntArray(width * height)
         val dup = buffer.duplicate()
-        val row = ByteArray(rowStride)
+        val row = if (reuseRow != null && reuseRow.size >= rowStride) reuseRow
+                  else ByteArray(rowStride)
         for (y in 0 until height) {
             dup.position(y * rowStride)
             val toRead = minOf(rowStride, dup.remaining())
@@ -51,5 +57,24 @@ object FrameBuffer {
             }
         }
         return Frame(out, width, height)
+    }
+
+    /**
+     * Miniatura do espelho direto dos pixels do quadro, sem criar o
+     * Bitmap em tamanho cheio nem escalar depois: uma passada só,
+     * cores intactas (verde continua verde, vermelho continua vermelho).
+     * Retorna pixels da miniatura e sua altura.
+     */
+    fun downsample(pixels: IntArray, width: Int, height: Int, targetW: Int): Pair<IntArray, Int> {
+        val tw = minOf(targetW, width).coerceAtLeast(1)
+        val th = (tw.toFloat() * height / width).toInt().coerceAtLeast(1)
+        val out = IntArray(tw * th)
+        for (y in 0 until th) {
+            val sy = y * height / th
+            val srcRow = sy * width
+            val dstRow = y * tw
+            for (x in 0 until tw) out[dstRow + x] = pixels[srcRow + x * width / tw]
+        }
+        return out to th
     }
 }

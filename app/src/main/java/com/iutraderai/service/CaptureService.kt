@@ -22,7 +22,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.SystemClock
+import android.os.Process
 import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
@@ -98,9 +98,6 @@ class CaptureService : Service() {
     private var pendingTradeSignalFrames = 0
     private var confirmedTradeSignal = TradeSignal.AGUARDAR
     private var lastLoggedTradeSignal = TradeSignal.AGUARDAR
-    private var lastConsumedTradeSignal = TradeSignal.AGUARDAR
-    @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
-    @Volatile private var activeEntryUntilElapsed = 0L
     private var signalReason = "iniciando análise"
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
@@ -113,6 +110,41 @@ class CaptureService : Service() {
     @Volatile private var lastValidCandles = 0
     @Volatile private var lastValidAt = 0L
     @Volatile private var stallLogged = false
+    // Tempo real: buffers reutilizados, publicação coalescida (só o
+    // quadro/leitura mais recente vai para a thread principal, sem fila
+    // de posts velhos atrasando o espelho) e log de análise no máximo
+    // 1x/s (append em arquivo a cada quadro travava o pipeline).
+    private var reusablePixels: IntArray? = null
+    private var reusableRow: ByteArray? = null
+    private var lastAnalysisLogAt = 0L
+    @Volatile private var pendingPreview: Bitmap? = null
+    private val previewPostScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var pendingPublish: Runnable? = null
+    private val publishPostScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun publishPreviewCoalesced(bmp: Bitmap) {
+        // Sem reciclar aqui: a thread principal pode estar pegando o
+        // pendente neste instante; o GC recolhe o substituído.
+        pendingPreview = bmp
+        if (previewPostScheduled.compareAndSet(false, true)) {
+            mainHandler.post {
+                previewPostScheduled.set(false)
+                val latest = pendingPreview; pendingPreview = null
+                if (latest != null) overlay?.setPreview(latest)
+            }
+        }
+    }
+
+    private fun publishReadingCoalesced(r: Runnable) {
+        pendingPublish = r
+        if (publishPostScheduled.compareAndSet(false, true)) {
+            mainHandler.post {
+                publishPostScheduled.set(false)
+                val latest = pendingPublish; pendingPublish = null
+                latest?.run()
+            }
+        }
+    }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -210,7 +242,7 @@ class CaptureService : Service() {
             }, mainHandler)
 
             if (thread == null) {
-                thread = HandlerThread("iu-capture").apply { start() }
+                thread = HandlerThread("iu-capture", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
                 handler = Handler(thread!!.looper)
             }
             acquireWakeLock()
@@ -312,7 +344,7 @@ class CaptureService : Service() {
     private fun createOrResizeDisplay(w: Int, h: Int, reason: String) {
         if (stopped) return
         try {
-            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
             reader.setOnImageAvailableListener({ r -> onFrame(r) }, handler)
             val vd = virtualDisplay
             if (vd == null) {
@@ -351,21 +383,28 @@ class CaptureService : Service() {
         try {
             frameCount++
             val now = System.currentTimeMillis()
-            if (now - lastProcessedAt < 450) return
+            // Sem freio de 450ms: todo quadro novo é processado na hora
+            // (acquireLatestImage já descarta os velhos da fila curta).
             val interval = if (lastFrameAt == 0L) 0 else now - lastFrameAt
             lastFrameAt = now; lastProcessedAt = now
 
             val plane = image.planes.firstOrNull()
             if (plane == null) { LogStore.logError("captura", "quadro sem planos", null); return }
             val w = image.width; val h = image.height
-            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride) { msg ->
+            if (reusablePixels == null || reusablePixels!!.size < w * h) reusablePixels = IntArray(w * h)
+            if (reusableRow == null || reusableRow!!.size < plane.rowStride) reusableRow = ByteArray(plane.rowStride)
+            val frame = FrameBuffer.toArgb(plane.buffer, w, h, plane.pixelStride, plane.rowStride, { msg ->
                 LogStore.logError("captura", "buffer inválido: $msg (quadro ${w}x$h pixelStride=${plane.pixelStride} rowStride=${plane.rowStride})", null)
-            } ?: return
+            }, reusablePixels, reusableRow) ?: return
 
-            val exclude = buildList {
-                overlay?.let { add(it.boundsOnScreen()) }
-                overlay?.botMarkerBoundsOnScreen()?.let { add(it) }
-            }
+            // Espelho PRIMEIRO, logo após a cópia do quadro, antes da
+            // análise: a janelinha obedece em tempo real mesmo se a
+            // análise do quadro demorar.
+            val (thumbPixels, thumbH) = FrameBuffer.downsample(frame.pixels, w, h, 440)
+            val thumbW = minOf(440, w)
+            publishPreviewCoalesced(Bitmap.createBitmap(thumbPixels, thumbW, thumbH, Bitmap.Config.ARGB_8888))
+
+            val exclude = overlay?.let { listOf(it.boundsOnScreen()) } ?: emptyList()
             val t0 = System.nanoTime()
             stallLogged = false
             val det = CandleDetector.detect(frame.pixels, w, h, exclude)
@@ -412,7 +451,6 @@ class CaptureService : Service() {
                 pendingTradeSignalFrames = 0
                 confirmedTradeSignal = TradeSignal.AGUARDAR
                 lastLoggedTradeSignal = TradeSignal.AGUARDAR
-                if (activeEntrySignal == TradeSignal.AGUARDAR) lastConsumedTradeSignal = TradeSignal.AGUARDAR
             } else if (candidateSignal == pendingTradeSignal) {
                 pendingTradeSignalFrames++
                 if (pendingTradeSignalFrames >= 2) confirmedTradeSignal = candidateSignal
@@ -426,32 +464,6 @@ class CaptureService : Service() {
                 lastLoggedTradeSignal = confirmedTradeSignal
             }
 
-            // Uma entrada é aberta somente uma vez por sinal confirmado.
-            // O contador e a linha roxa começam no mesmo quadro da confirmação.
-            val elapsedNow = SystemClock.elapsedRealtime()
-            if (activeEntrySignal != TradeSignal.AGUARDAR && elapsedNow >= activeEntryUntilElapsed) {
-                activeEntrySignal = TradeSignal.AGUARDAR
-                activeEntryUntilElapsed = 0L
-                mainHandler.post {
-                    overlay?.clearBotMarker(force = true)
-                    overlay?.showWaitingForEntry()
-                }
-            }
-            if (activeEntrySignal == TradeSignal.AGUARDAR &&
-                confirmedTradeSignal != TradeSignal.AGUARDAR &&
-                confirmedTradeSignal != lastConsumedTradeSignal && det.chartRegion != null) {
-                val entryY = livePriceLine?.y ?: det.candles.maxByOrNull { it.centerX }?.let { candle ->
-                    (det.chartRegion!!.bottom - 1 - candle.close.coerceIn(0.0, 1.0) * (det.chartRegion!!.height - 1)).toInt()
-                }
-                if (entryY != null) {
-                    val entrySignal = confirmedTradeSignal
-                    activeEntrySignal = entrySignal
-                    activeEntryUntilElapsed = elapsedNow + 30_000L
-                    lastConsumedTradeSignal = entrySignal
-                    LogStore.log("sinal", "entrada do bot iniciada=$entrySignal; linha congelada em y=$entryY por 30s; motivo=${decision.reason}")
-                    mainHandler.post { overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h) }
-                }
-            }
             // A previsão exibida reflete o SINAL CONFIRMADO, nunca o
             // candidato de um único quadro. Não mostra entrada prematura.
             val finalReason = if (confirmedTradeSignal == TradeSignal.AGUARDAR) {
@@ -477,7 +489,7 @@ class CaptureService : Service() {
             lastReading = reading
             lastSummary = reading.summary
 
-            LogStore.log("analise",
+            if (now - lastAnalysisLogAt >= 1000) { lastAnalysisLogAt = now; LogStore.log("analise",
                 "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms " +
                 "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
                 "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
@@ -485,14 +497,9 @@ class CaptureService : Service() {
                 "sinalCandidato=$candidateSignal motivoSinal=$signalReason " +
                 "proximoMovimento=${nextMove.direction} qualidade=${nextMove.quality} motivos=${nextMove.reasons} " +
                 "exclusaoJanela=$exclude" +
-                if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "")
+                if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "") }
 
-            val bmp = Bitmap.createBitmap(frame.pixels, w, h, Bitmap.Config.ARGB_8888)
-            val thumbW = 440
-            val thumbH = (thumbW.toFloat() * h / w).toInt().coerceAtLeast(1)
-            val thumb = Bitmap.createScaledBitmap(bmp, thumbW, thumbH, true)
-            if (thumb !== bmp) bmp.recycle()
-            mainHandler.post {
+            publishReadingCoalesced(Runnable {
                 // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
                 overlay?.setReading(reading.trend, reading.provisional,
                     displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
@@ -501,8 +508,7 @@ class CaptureService : Service() {
                     "Janela cobrindo o gráfico: mantendo última leitura válida " +
                     "($displayCandles candles). Mova/minimize a janela para atualizar.")
                 overlay?.setNextMove(nextMove)
-                overlay?.setPreview(thumb)
-            }
+            })
         } catch (t: Throwable) {
             LogStore.logError("captura", "erro processando quadro", t)
         } finally {
