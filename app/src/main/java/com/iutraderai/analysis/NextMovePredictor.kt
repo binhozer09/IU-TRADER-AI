@@ -25,20 +25,25 @@ object NextMovePredictor {
     fun evaluateForCandidate(
         candles: List<Candle>,
         reading: Reading? = null,
-        tenReadings: TenReadingSignals? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, tenReadings, candidateMode = true)
+        tenReadings: TenReadingSignals? = null,
+        learningAdjustment: Double = 0.0
+    ): NextMovePrediction = evaluateInternal(candles, reading, tenReadings,
+        learningAdjustment, candidateMode = true)
 
     /** Análise mais exigente usada novamente antes de liberar o sinal público. */
     fun evaluate(
         candles: List<Candle>,
         reading: Reading? = null,
-        tenReadings: TenReadingSignals? = null
-    ): NextMovePrediction = evaluateInternal(candles, reading, tenReadings, candidateMode = false)
+        tenReadings: TenReadingSignals? = null,
+        learningAdjustment: Double = 0.0
+    ): NextMovePrediction = evaluateInternal(candles, reading, tenReadings,
+        learningAdjustment, candidateMode = false)
 
     private fun evaluateInternal(
         candles: List<Candle>,
         reading: Reading?,
         tenReadings: TenReadingSignals?,
+        learningAdjustment: Double,
         candidateMode: Boolean
     ): NextMovePrediction {
         val deduped = CandleDedup.dedupe(candles).first
