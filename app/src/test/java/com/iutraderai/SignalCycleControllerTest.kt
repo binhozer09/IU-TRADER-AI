@@ -70,6 +70,24 @@ class SignalCycleControllerTest {
         )
     }
 
+    @Test fun naoPublicaDirecaoOpostaAQueFoiAprovada() {
+        val cycle = SignalCycleController()
+        repeat(4) { i -> assertNull(cycle.update(buy, candles(), 1_000L + i * 400L)) }
+        assertEquals(
+            SignalCycleController.EventType.CANDIDATE_STARTED,
+            cycle.update(buy, candles(), 2_600L)?.type
+        )
+        assertEquals(
+            SignalCycleController.EventType.BOT_APPROVED,
+            cycle.update(buy, candles(0.505), 2_800L)?.type
+        )
+        val sell = NextMovePrediction(NextMove.DESCER, 72, listOf("oposto"), "oposto")
+        assertEquals(
+            SignalCycleController.EventType.VALIDATED_WITHOUT_SIGNAL,
+            cycle.update(sell, candles(0.505), 3_800L)?.type
+        )
+    }
+
     @Test fun cancelaCandidatoQueNaoConfirmaDentroDoPrazo() {
         val cycle = SignalCycleController(validationTimeoutMs = 2_000L)
         repeat(4) { i -> cycle.update(buy, candles(), 1_000L + i * 400L) }
