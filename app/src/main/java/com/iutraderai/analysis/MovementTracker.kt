@@ -51,7 +51,7 @@ class MovementTracker {
             direction = if (windowDelta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
             lastEventAt = now
         }
-        if (elapsed in 0..450 && abs(windowDelta) >= 24 && !isBrusque) {
+        if (elapsed in 0L..450L && abs(windowDelta) >= 24 && !isBrusque) {
             brusqueDirection = if (windowDelta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
             isBrusque = true
             brusqueUntil = now + 1_800L
