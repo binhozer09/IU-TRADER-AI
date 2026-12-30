@@ -3,21 +3,17 @@ package com.iutraderai.analysis
 import kotlin.math.abs
 
 /**
- * 1.63: movimento atual = preço AGORA, leitura separada da tendência
- * geral. Não recebe tendência/score/janela de candles: só o tick da
- * linha de preço (Y absoluto da tela; Y menor = preço maior = ALTA,
- * Y maior = preço menor = BAIXA). Antes o movimento vinha de
- * MovementDirection.fromCandles (janela de 6 candles, leitura tipo
- * tendência) com prioridade sobre o tick e renovando o timeout a
- * cada quadro: foto 30/12 18:09, preço subindo e "DESCENDO" travado.
- * O timestamp só renova em evento real de direção, então parado
- * vira NEUTRO no timeout e inversão de 2px troca na hora.
+ * Leitura do movimento atual em tempo real, separada da tendência geral.
+ * Também identifica impulsos bruscos de preço para o detector de reversão.
  */
 class MovementTracker {
     var direction: CandleDirection? = null
         private set
+    var isBrusque: Boolean = false
+        private set
     private var referenceY: Int? = null
     private var lastEventAt = 0L
+    private var brusqueUntil = 0L
 
     fun onPriceY(y: Int, now: Long): CandleDirection? {
         val reference = referenceY
@@ -27,37 +23,51 @@ class MovementTracker {
         }
         val deltaY = y - reference
         when {
-            // Salto grande = reescala/rolagem do gráfico, não é tick:
-            // só recentra, sem inventar direção nem renovar timeout.
+            // Mudança maior costuma ser rolagem/reescalonamento da tela.
             abs(deltaY) > 40 -> referenceY = y
             abs(deltaY) >= 2 -> {
-                direction = if (deltaY < 0) CandleDirection.ALTA
-                    else CandleDirection.BAIXA
+                direction = if (deltaY < 0) CandleDirection.ALTA else CandleDirection.BAIXA
                 referenceY = y
                 lastEventAt = now
+                // Movimento de 8px ou mais em um intervalo de captura (~450ms)
+                // caracteriza impulso brusco na leitura visual.
+                isBrusque = abs(deltaY) >= 8
+                brusqueUntil = if (isBrusque) now + 1_800L else 0L
             }
         }
         return current(now)
     }
 
-    /** Sem linha de preço no quadro: passo do candle em formação. */
+    /** Alternativa quando a linha de preço não foi encontrada no quadro. */
     fun onCandleStep(step: Double, now: Long): CandleDirection? {
         when {
             step >= 0.004 -> {
-                direction = CandleDirection.ALTA; lastEventAt = now
+                direction = CandleDirection.ALTA
+                lastEventAt = now
+                isBrusque = step >= 0.025
+                brusqueUntil = if (isBrusque) now + 1_800L else 0L
             }
             step <= -0.004 -> {
-                direction = CandleDirection.BAIXA; lastEventAt = now
+                direction = CandleDirection.BAIXA
+                lastEventAt = now
+                isBrusque = step <= -0.025
+                brusqueUntil = if (isBrusque) now + 1_800L else 0L
             }
         }
         return current(now)
     }
 
     fun current(now: Long): CandleDirection? {
+        if (brusqueUntil > 0L && now >= brusqueUntil) {
+            isBrusque = false
+            brusqueUntil = 0L
+        }
         if (lastEventAt > 0L && now - lastEventAt >= 1_800L) {
             direction = CandleDirection.NEUTRO
             lastEventAt = 0L
             referenceY = null
+            isBrusque = false
+            brusqueUntil = 0L
         }
         return direction
     }
