@@ -23,9 +23,9 @@ data class NextMovePrediction(
  * nunca confirmação. Divergência ou leitura lateral mantém AGUARDAR.
  */
 class NextMovePredictor(
-    private val samplesRequired: Int = 4,
+    private val samplesRequired: Int = 3,
     private val sampleIntervalMs: Long = 200L,
-    private val minAlignedSamples: Int = 4
+    private val minAlignedSamples: Int = 3
 ) {
     private val agreement = ArrayDeque<Int>()
     private var lastSampleAt = Long.MIN_VALUE
