@@ -28,6 +28,7 @@ import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.CandleDetector
+import com.iutraderai.analysis.CandleSizePatternDetector
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.NextMovePrediction
 import com.iutraderai.analysis.LivePriceLineDetector
