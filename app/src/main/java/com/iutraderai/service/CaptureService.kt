@@ -107,9 +107,6 @@ class CaptureService : Service() {
     @Volatile private var latestObservedPrice = Double.NaN
     private val priceQuoteReader = com.iutraderai.analysis.PriceQuoteReader()
     private var entryPriceAtStart = Double.NaN
-    // Coordenada vertical da faixa de preço no instante exato da entrada.
-    // Coordenadas menores ficam mais acima na tela; maiores, mais abaixo.
-    private var entryPriceLineYAtStart = -1
     private var entrySignalAtStart = TradeSignal.AGUARDAR
     private var entryTrendAtStart = Trend.INSUFICIENTE
     private var entryMovementAtStart: CandleDirection? = null
@@ -559,8 +556,15 @@ class CaptureService : Service() {
         val livePriceLine = LivePriceLineDetector.detect(
             frame.pixels, w, h, det.chartRegion, exclude
         )
+        // OCR captura o valor numérico da faixa de preço neste quadro.
+        // Esse valor, e não a posição vertical da linha roxa, decide o resultado.
+        val currentPriceQuote = livePriceLine?.let {
+            priceQuoteReader.read(frame.pixels, w, h, det.chartRegion, it.y, now)
+        }
+        if (currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
+            latestObservedPrice = currentPriceQuote
+        }
         val movementDirection = livePriceLine?.let {
-            priceQuoteReader.read(frame.pixels, w, h, det.chartRegion, it.y, now)?.let { quote -> latestObservedPrice = quote }
             movementTracker.botOnPriceY(it.y, now)
         } ?: movementTracker.currentBot(now)
 
@@ -608,19 +612,19 @@ class CaptureService : Service() {
             lastLoggedTradeSignal = confirmedTradeSignal
         }
 
-        // O resultado só é decidido DEPOIS dos 30s, comparando a faixa
-        // de preço atual com a posição congelada da linha roxa na entrada.
-        // Cruzamentos ocorridos durante a contagem não alteram o resultado.
+        // O OCR compara a cotação numérica da faixa no instante da entrada
+        // com a cotação numérica atual. A linha roxa é apenas uma marca visual fixa.
+        // A decisão só acontece depois dos 30 segundos e usa uma leitura OCR fresca.
         val elapsedNow = SystemClock.elapsedRealtime()
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
-            elapsedNow >= activeEntryUntilElapsed && livePriceLine != null) {
+            elapsedNow >= activeEntryUntilElapsed &&
+            currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
             val finishedSignal = entrySignalAtStart
-            val finalLineY = livePriceLine.y
-            val validResult = entryPriceLineYAtStart >= 0 && finalLineY >= 0
-            // No gráfico, Y menor = preço mais alto; Y maior = preço mais baixo.
+            val finalPrice = currentPriceQuote
+            val validResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0
             val won = validResult && when (finishedSignal) {
-                TradeSignal.COMPRA -> finalLineY < entryPriceLineYAtStart
-                TradeSignal.VENDA -> finalLineY > entryPriceLineYAtStart
+                TradeSignal.COMPRA -> finalPrice > entryPriceAtStart
+                TradeSignal.VENDA -> finalPrice < entryPriceAtStart
                 else -> false
             }
             if (validResult) {
@@ -630,18 +634,17 @@ class CaptureService : Service() {
                 )
                 getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
                     .edit().putString("outcomes", nextMovePredictor.exportLearning()).apply()
-                LogStore.log("aprendizado", "resultado visual aprendido: " + (if (won) "ACERTO" else "ERRO") +
+                LogStore.log("aprendizado", "resultado OCR aprendido: " + (if (won) "ACERTO" else "ERRO") +
                     "; tendência=$entryTrendAtStart movimento=$entryMovementAtStart força=$entryStrengthAtStart")
             } else {
-                LogStore.log("aprendizado", "resultado não contado: faixa de preço final indisponível")
+                LogStore.log("aprendizado", "resultado não contado: cotação OCR de entrada inválida")
             }
             LogStore.log("resultado", "ciclo 30s finalizado: " +
                 (if (validResult && won) "ACERTO" else if (validResult) "ERRO" else "SEM DADO") +
-                "; previsão=$finishedSignal linhaEntradaY=$entryPriceLineYAtStart linhaFinalY=$finalLineY " +
-                "(menor Y=mais alto; maior Y=mais baixo); acertos=$entryWins erros=$entryLosses")
+                "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice; " +
+                "comparação numérica feita somente no fim; acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
-            entryPriceLineYAtStart = -1
             activeEntrySignal = TradeSignal.AGUARDAR
             activeEntryUntilElapsed = 0L
             // Cada operação termina um ciclo de análise. A próxima entrada
@@ -664,18 +667,18 @@ class CaptureService : Service() {
         // Uma entrada por previsão contínua. A linha roxa nasce na linha de preço atual.
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
             confirmedTradeSignal != TradeSignal.AGUARDAR &&
-            livePriceLine != null && det.chartRegion != null) {
+            livePriceLine != null && det.chartRegion != null &&
+            currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
             val entrySignal = confirmedTradeSignal
             val entryY = livePriceLine.y
             activeEntrySignal = entrySignal
             entrySignalAtStart = entrySignal
-            entryPriceLineYAtStart = entryY
-            entryPriceAtStart = latestObservedPrice
+            entryPriceAtStart = currentPriceQuote
             entryTrendAtStart = trend
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
             activeEntryUntilElapsed = elapsedNow + 30_000L
-            LogStore.log("previsão", "entrada iniciada=$entrySignal; faixa de preço e linha roxa fixadas em y=$entryY; avaliação visual somente ao fim dos 30s")
+            LogStore.log("previsão", "entrada iniciada=$entrySignal; preço OCR de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; comparação OCR somente ao fim dos 30s")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h)
