@@ -47,22 +47,28 @@ object Descriptive {
      */
     fun displayTrend(candles: List<Candle>): Trend {
         if (candles.size < 3) return Trend.INSUFICIENTE
-        // Janela de 12 candles (incluindo o em formação): com 6, uma
-        // correção curta dentro de uma subida maior virava BAIXA na tela
-        // enquanto o gráfico estava subindo.
-        val recent = candles.takeLast(minOf(12, candles.size))
-        val slope = AnalysisEngine.linearSlope(recent.map { it.close })
+        // Trecho atual: últimos 5 candles incluindo o em formação, com
+        // peso maior nos mais recentes. A janela de 12 ficava presa na
+        // subida anterior e mostrava ALTA com o último candle descendo.
+        val recent = candles.takeLast(minOf(5, candles.size))
+        var weighted = 0.0
+        var weights = 0.0
+        for (i in 1 until recent.size) {
+            val w = (i + 1).toDouble()
+            weighted += (recent[i].close - recent[i - 1].close) * w
+            weights += w
+        }
+        val step = if (weights > 0) weighted / weights else 0.0
         val up = recent.count { it.direction == CandleDirection.ALTA }
         val down = recent.count { it.direction == CandleDirection.BAIXA }
-        val travel = recent.last().close - recent.first().close
-        val score = slope * 30 + travel * 2.0 + (up - down) * 0.15
+        val lastStep = recent.last().close - recent[recent.size - 2].close
+        val score = step * 60 + lastStep * 20 + (up - down) * 0.10
         return when {
-            score > 0.20 -> Trend.ALTA
-            score < -0.20 -> Trend.BAIXA
+            score > 0.10 -> Trend.ALTA
+            score < -0.10 -> Trend.BAIXA
             else -> Trend.LATERAL
         }
     }
-
     fun votes(candles: List<Candle>): ConfluenceVotes {
         var alta = 0; var baixa = 0; var lateral = 0
         fun vote(v: Int) { when { v > 0 -> alta++; v < 0 -> baixa++; else -> lateral++ } }

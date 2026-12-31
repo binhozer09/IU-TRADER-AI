@@ -573,9 +573,9 @@ class CaptureService : Service() {
         // entre o quadro anterior e o atual. O bot continua recebendo
         // exatamente trend/movementDirection de antes, logo abaixo.
         val displayTrend = com.iutraderai.analysis.Descriptive.displayTrend(det.candles)
-        val displayMovement = livePriceLine?.let {
-            movementTracker.instantDisplayOnPriceY(it.y, now)
-        } ?: movementTracker.currentInstantDisplay(now)
+        val displayMovement = movementTracker.instantDisplay(
+            livePriceLine?.y, det.candles.lastOrNull()?.close, now
+        )
 
         mainHandler.post {
             overlay?.setTrendAndMovement(displayTrend, displayMovement)

@@ -6,17 +6,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MovementTrackerTest {
-    @Test fun displayFollowsPriceNowAndReversesFast() {
+    @Test fun displayFollowsPriceNowFrameByFrame() {
         val tracker = MovementTracker()
         tracker.instantDisplayOnPriceY(200, 1_000)
-        tracker.instantDisplayOnPriceY(196, 1_100)
-        assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_100))
-        tracker.instantDisplayOnPriceY(195, 1_200)
-        // Tick isolado de volta não inverte: no conjunto ainda está subindo.
-        tracker.instantDisplayOnPriceY(198, 1_300)
-        assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_300))
-        tracker.instantDisplayOnPriceY(205, 1_500)
-        assertEquals(CandleDirection.BAIXA, tracker.currentInstantDisplay(1_500))
+        tracker.instantDisplayOnPriceY(199, 1_033)
+        assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_033))
+        tracker.instantDisplayOnPriceY(200, 1_066)
+        assertEquals(CandleDirection.BAIXA, tracker.currentInstantDisplay(1_066))
+    }
+
+    @Test fun formingCandleMovesDisplayWhenPriceLineStaysOnSamePixel() {
+        val tracker = MovementTracker()
+        tracker.instantDisplay(200, 0.50, 1_000)
+        tracker.instantDisplay(200, 0.49, 1_033)
+        assertEquals(CandleDirection.BAIXA, tracker.currentInstantDisplay(1_033))
+        tracker.instantDisplay(null, 0.48, 1_066)
+        assertEquals(CandleDirection.BAIXA, tracker.currentInstantDisplay(1_066))
+        tracker.instantDisplay(null, 0.49, 1_099)
+        assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_099))
     }
 
     @Test fun displayDoesNotHoldOldDirectionWhenPriceStops() {
