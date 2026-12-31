@@ -105,6 +105,7 @@ class CaptureService : Service() {
     @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
     @Volatile private var activeEntryUntilElapsed = 0L
     @Volatile private var latestObservedPrice = Double.NaN
+    private val priceQuoteReader = com.iutraderai.analysis.PriceQuoteReader()
     private var entryPriceAtStart = Double.NaN
     private var entrySignalAtStart = TradeSignal.AGUARDAR
     private var entryTrendAtStart = Trend.INSUFICIENTE
@@ -556,7 +557,7 @@ class CaptureService : Service() {
             frame.pixels, w, h, det.chartRegion, exclude
         )
         val movementDirection = livePriceLine?.let {
-            latestObservedPrice = it.normalizedPrice
+            priceQuoteReader.read(frame.pixels, w, h, det.chartRegion, it.y, now)?.let { quote -> latestObservedPrice = quote }
             movementTracker.botOnPriceY(it.y, now)
         } ?: movementTracker.currentBot(now)
 
@@ -614,7 +615,7 @@ class CaptureService : Service() {
                 TradeSignal.VENDA -> finalPrice < entryPriceAtStart
                 else -> false
             }
-            val validResult = !entryPriceAtStart.isNaN() && !finalPrice.isNaN()
+            val validResult = entryPriceAtStart.isFinite() && finalPrice.isFinite() && entryPriceAtStart > 0.0 && finalPrice > 0.0
             if (validResult) {
                 if (won) entryWins++ else entryLosses++
                 nextMovePredictor.recordOutcome(
@@ -625,9 +626,9 @@ class CaptureService : Service() {
                 LogStore.log("aprendizado", "resultado aprendido: " + (if (won) "ACERTO — reforçando este padrão" else "ERRO — reduzindo confiança neste padrão") +
                     "; tendência=$entryTrendAtStart movimento=$entryMovementAtStart força=$entryStrengthAtStart")
             } else {
-                LogStore.log("aprendizado", "resultado não aprendido: preço inicial/final inválido; não foi contado como erro")
+                LogStore.log("aprendizado", "resultado não aprendido: OCR não leu a cotação numérica na entrada ou no fim; não foi contado como erro")
             }
-            LogStore.log("resultado", "ciclo 30s finalizado: " + (if (validResult && won) "ACERTO" else if (validResult) "ERRO" else "SEM DADO") + "; previsão=$finishedSignal preçoInicial=$entryPriceAtStart preçoFinal=$finalPrice; acertos=$entryWins erros=$entryLosses")
+            LogStore.log("resultado", "ciclo 30s finalizado: " + (if (validResult && won) "ACERTO" else if (validResult) "ERRO" else "SEM DADO") + "; previsão=$finishedSignal cotaçãoEntrada=$entryPriceAtStart cotaçãoFinal=$finalPrice; acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
             activeEntrySignal = TradeSignal.AGUARDAR
@@ -662,7 +663,7 @@ class CaptureService : Service() {
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
             activeEntryUntilElapsed = elapsedNow + 30_000L
-            LogStore.log("previsão", "entrada iniciada=$entrySignal pela concordância tendência+movimento; linha roxa fixa em y=$entryY")
+            LogStore.log("previsão", "entrada iniciada=$entrySignal pela concordância tendência+movimento; cotação numérica de referência=$entryPriceAtStart; linha roxa fixa em y=$entryY")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h)
