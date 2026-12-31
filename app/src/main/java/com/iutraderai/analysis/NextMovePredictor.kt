@@ -5,7 +5,7 @@ enum class NextMove { POSSIVEL_SUBIR, POSSIVEL_DESCER, SUBIR, DESCER, AGUARDAR }
 
 data class NextMovePrediction(val direction: NextMove, val quality: Int, val reasons: List<String>, val detail: String, val alignedSamples: Int = 0, val totalSamples: Int = 0)
 
-class NextMovePredictor(private val samplesRequired: Int = 6, private val sampleIntervalMs: Long = 200L, private val minAlignedSamples: Int = 5) {
+class NextMovePredictor(private val samplesRequired: Int = 4, private val sampleIntervalMs: Long = 200L, private val minAlignedSamples: Int = 3) {
     private val agreement = ArrayDeque<Int>()
     private var lastSampleAt = Long.MIN_VALUE
     @Synchronized fun reset() { agreement.clear(); lastSampleAt = Long.MIN_VALUE }
