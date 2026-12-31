@@ -658,7 +658,7 @@ class CaptureService : Service() {
             val entryY = livePriceLine.y
             activeEntrySignal = entrySignal
             entrySignalAtStart = entrySignal
-            entryPriceAtStart = livePriceLine.normalizedPrice
+            entryPriceAtStart = latestObservedPrice
             entryTrendAtStart = trend
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
