@@ -640,12 +640,20 @@ class OverlayWindow(
     fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
         if (isBotMarkerFrozen()) return
         when (prediction.direction) {
+            com.iutraderai.analysis.NextMove.POSSIVEL_SUBIR -> {
+                setTextIfChanged(nextMoveText, "BOT: POSSÍVEL ENTRADA · SUBIR — CONFIRMANDO ${prediction.alignedSamples}/${prediction.totalSamples}")
+                nextMoveText.setTextColor(0xFFFFD54F.toInt())
+            }
+            com.iutraderai.analysis.NextMove.POSSIVEL_DESCER -> {
+                setTextIfChanged(nextMoveText, "BOT: POSSÍVEL ENTRADA · DESCER — CONFIRMANDO ${prediction.alignedSamples}/${prediction.totalSamples}")
+                nextMoveText.setTextColor(0xFFFFD54F.toInt())
+            }
             com.iutraderai.analysis.NextMove.SUBIR -> {
-                setTextIfChanged(nextMoveText, "BOT: PREVENDO SUBIR · FORÇA ${prediction.quality}/100")
+                setTextIfChanged(nextMoveText, "BOT: ENTRADA CONFIRMADA · SUBIR")
                 nextMoveText.setTextColor(0xFF4CAF50.toInt())
             }
             com.iutraderai.analysis.NextMove.DESCER -> {
-                setTextIfChanged(nextMoveText, "BOT: PREVENDO DESCER · FORÇA ${prediction.quality}/100")
+                setTextIfChanged(nextMoveText, "BOT: ENTRADA CONFIRMADA · DESCER")
                 nextMoveText.setTextColor(0xFFF44336.toInt())
             }
             com.iutraderai.analysis.NextMove.AGUARDAR -> showWaitingForEntry()
