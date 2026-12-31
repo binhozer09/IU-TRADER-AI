@@ -62,6 +62,7 @@ class OverlayWindow(
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val preview = ImageView(context)
     private val trendText = TextView(context)
+    private val movementText = TextView(context)
     private val readingText = TextView(context)
     private val confirmText = TextView(context)
     private val signalText = TextView(context)
@@ -184,6 +185,7 @@ class OverlayWindow(
         }
 
         trendText.apply { text = "Tendência: Em avaliação"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
+        movementText.apply { text = "Movimento: aguardando leitura"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         readingText.apply { text = "Leitura: AGUARDANDO LEITURA"; textSize = 16f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         confirmText.apply { text = "Confirmação: Leitura insuficiente"; textSize = 16f; setTextColor(Color.WHITE); setTypeface(android.graphics.Typeface.DEFAULT_BOLD) }
         signalText.apply { text = "SINAL: AGUARDANDO CONFIRMAÇÃO"; textSize = 17f; setTextColor(0xFFFFD54F.toInt()); setTypeface(android.graphics.Typeface.DEFAULT_BOLD); setPadding(0, dp(8), 0, dp(8)) }
@@ -205,6 +207,7 @@ class OverlayWindow(
 
 
         val rowTrend = row("\u2197", trendText)
+        val rowMovement = row("\\u25CE", movementText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
         // Interface simplificada: manter somente o indicador de movimento
@@ -212,6 +215,7 @@ class OverlayWindow(
         // Os textos antigos de leitura, entrada, previsão, qualidade,
         // diagnóstico visual e calibração não fazem parte desta tela.
         bodyViews.add(rowTrend)
+        bodyViews.add(rowMovement)
         bodyViews.add(nextMoveText)
         expandOnlyViews.add(preview)
 
@@ -539,6 +543,29 @@ class OverlayWindow(
      * mostra Alta/Baixa/Lateral ou Aguardando leitura; Confirmacao mostra
      * a qualidade da leitura (candles suficientes ou nao).
      */
+    /** Publica somente as duas leituras visuais, sem alimentar o sinal de entrada. */
+    fun setTrendAndMovement(
+        trend: com.iutraderai.analysis.Trend,
+        movement: com.iutraderai.analysis.CandleDirection?
+    ) {
+        val (trendLabel, trendColor) = when (trend) {
+            com.iutraderai.analysis.Trend.ALTA -> "TENDÊNCIA VISUAL: ALTA" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.Trend.BAIXA -> "TENDÊNCIA VISUAL: BAIXA" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.Trend.LATERAL -> "TENDÊNCIA VISUAL: LATERAL" to 0xFFFFD54F.toInt()
+            com.iutraderai.analysis.Trend.INSUFICIENTE -> "TENDÊNCIA VISUAL: AGUARDANDO" to 0xFFFFD54F.toInt()
+        }
+        val (movementLabel, movementColor) = when (movement) {
+            com.iutraderai.analysis.CandleDirection.ALTA -> "MOVIMENTO ATUAL: SUBINDO" to 0xFF4CAF50.toInt()
+            com.iutraderai.analysis.CandleDirection.BAIXA -> "MOVIMENTO ATUAL: DESCENDO" to 0xFFF44336.toInt()
+            com.iutraderai.analysis.CandleDirection.NEUTRO -> "MOVIMENTO ATUAL: SEM MOVIMENTO" to 0xFFFFD54F.toInt()
+            null -> "MOVIMENTO ATUAL: OBSERVANDO" to 0xFFFFD54F.toInt()
+        }
+        setTextIfChanged(trendText, trendLabel)
+        trendText.setTextColor(trendColor)
+        setTextIfChanged(movementText, movementLabel)
+        movementText.setTextColor(movementColor)
+    }
+
     fun setReading(
         trend: com.iutraderai.analysis.Trend,
         provisional: Boolean,
