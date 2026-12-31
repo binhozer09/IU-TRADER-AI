@@ -82,6 +82,9 @@ class OverlayWindow(
     private var lastMovementShown: String = ""
     private val markerHandler = Handler(Looper.getMainLooper())
     private var botMarkerView: BotMarkerView? = null
+    private var botMarkerLayoutParams: WindowManager.LayoutParams? = null
+    private var botMarkerFixedX = 0
+    private var botMarkerFixedY = 0
     @Volatile private var botMarkerBounds: RectPx? = null
     @Volatile private var botMarkerFrozenUntilElapsed = 0L
     private var botMarkerGeneration = 0
@@ -455,9 +458,17 @@ class OverlayWindow(
             }
         }
         val generation = ++botMarkerGeneration
+        // Congela a posição absoluta da tela no instante da entrada. Não usa
+        // mais a linha de preço nem qualquer coordenada do gráfico durante os 30s.
         botMarkerView = marker
+        botMarkerLayoutParams = markerParams
+        botMarkerFixedX = segmentLeft
+        botMarkerFixedY = y - markerHeight / 2
+        markerParams.x = botMarkerFixedX
+        markerParams.y = botMarkerFixedY
         botMarkerFrozenUntilElapsed = SystemClock.elapsedRealtime() + durationMs
         botMarkerBounds = RectPx(chartRegion.left, yCapture - 14, chartRegion.right, yCapture + 14)
+        LogStore.log("overlay", "linha roxa congelada na posição da entrada: screenX=$botMarkerFixedX screenY=$botMarkerFixedY (capturaY=$yCapture); não acompanhará o preço")
         try {
             wm.addView(marker, markerParams)
             val expiry = Runnable {
@@ -489,6 +500,19 @@ class OverlayWindow(
         val tick = object : Runnable {
             override fun run() {
                 if (generation != botMarkerGeneration || !isBotMarkerFrozen()) return
+                // Reaplica sempre as coordenadas salvas na entrada. Mesmo que
+                // o gráfico/preço se mova, a linha roxa permanece no mesmo Y.
+                val view = botMarkerView
+                val params = botMarkerLayoutParams
+                if (view != null && params != null && view.parent != null) {
+                    if (params.x != botMarkerFixedX || params.y != botMarkerFixedY) {
+                        params.x = botMarkerFixedX
+                        params.y = botMarkerFixedY
+                        try { wm.updateViewLayout(view, params) } catch (t: Throwable) {
+                            LogStore.logError("overlay", "não foi possível reafirmar posição fixa da linha roxa", t)
+                        }
+                    }
+                }
                 renderProgressCountdown()
                 markerHandler.postDelayed(this, 200L)
             }
@@ -523,6 +547,9 @@ class OverlayWindow(
             try { if (view.parent != null) wm.removeView(view) } catch (_: Throwable) { }
         }
         botMarkerView = null
+        botMarkerLayoutParams = null
+        botMarkerFixedX = 0
+        botMarkerFixedY = 0
         botMarkerBounds = null
     }
 
