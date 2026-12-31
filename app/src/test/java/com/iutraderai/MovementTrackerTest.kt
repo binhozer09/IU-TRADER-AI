@@ -12,8 +12,11 @@ class MovementTrackerTest {
         tracker.instantDisplayOnPriceY(196, 1_100)
         assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_100))
         tracker.instantDisplayOnPriceY(195, 1_200)
+        // Tick isolado de volta não inverte: no conjunto ainda está subindo.
         tracker.instantDisplayOnPriceY(198, 1_300)
-        assertEquals(CandleDirection.BAIXA, tracker.currentInstantDisplay(1_300))
+        assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_300))
+        tracker.instantDisplayOnPriceY(205, 1_500)
+        assertEquals(CandleDirection.BAIXA, tracker.currentInstantDisplay(1_500))
     }
 
     @Test fun displayDoesNotHoldOldDirectionWhenPriceStops() {

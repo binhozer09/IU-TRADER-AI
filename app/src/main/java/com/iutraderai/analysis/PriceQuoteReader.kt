@@ -25,10 +25,11 @@ class PriceQuoteReader {
         height: Int,
         region: RectPx?,
         priceLineY: Int,
-        nowMs: Long
+        nowMs: Long,
+        forceFresh: Boolean = false
     ): Double? {
         if (region == null || width <= 0 || height <= 0 || pixels.size < width * height) return null
-        if (lastAttemptAt != Long.MIN_VALUE && nowMs - lastAttemptAt < 700L) {
+        if (!forceFresh && lastAttemptAt != Long.MIN_VALUE && nowMs - lastAttemptAt < 700L) {
             return lastQuote.takeIf { it.isFinite() && nowMs - lastQuoteAt <= 1200L }
         }
         lastAttemptAt = nowMs
@@ -52,7 +53,7 @@ class PriceQuoteReader {
                 500L,
                 TimeUnit.MILLISECONDS
             )
-            val candidates = mutableListOf<Pair<Double, Int>>()
+            val candidates = mutableListOf<Triple<Double, Int, Int>>()
             for (block in result.textBlocks) {
                 for (line in block.lines) {
                     for (element in line.elements) {
@@ -68,11 +69,12 @@ class PriceQuoteReader {
                         val value = normalized.toDoubleOrNull() ?: continue
                         if (!value.isFinite() || value <= 0.0) continue
                         val centerY = top + box.centerY()
-                        candidates.add(value to kotlin.math.abs(centerY - priceLineY))
+                        candidates.add(Triple(value, kotlin.math.abs(centerY - priceLineY), normalized.substringAfter('.', "").length))
                     }
                 }
             }
-            val best = candidates.minByOrNull { it.second }?.first
+            val precise = candidates.filter { it.third >= 4 }
+            val best = (precise.ifEmpty { candidates }).minByOrNull { it.second }?.first
             if (best != null) {
                 lastQuote = best
                 lastQuoteAt = nowMs

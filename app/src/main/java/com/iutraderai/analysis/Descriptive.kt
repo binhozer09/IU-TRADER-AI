@@ -47,14 +47,18 @@ object Descriptive {
      */
     fun displayTrend(candles: List<Candle>): Trend {
         if (candles.size < 3) return Trend.INSUFICIENTE
-        val recent = candles.takeLast(minOf(6, candles.size))
+        // Janela de 12 candles (incluindo o em formação): com 6, uma
+        // correção curta dentro de uma subida maior virava BAIXA na tela
+        // enquanto o gráfico estava subindo.
+        val recent = candles.takeLast(minOf(12, candles.size))
         val slope = AnalysisEngine.linearSlope(recent.map { it.close })
         val up = recent.count { it.direction == CandleDirection.ALTA }
         val down = recent.count { it.direction == CandleDirection.BAIXA }
-        val score = slope * 40 + (up - down) * 0.20
+        val travel = recent.last().close - recent.first().close
+        val score = slope * 30 + travel * 2.0 + (up - down) * 0.15
         return when {
-            score > 0.25 -> Trend.ALTA
-            score < -0.25 -> Trend.BAIXA
+            score > 0.20 -> Trend.ALTA
+            score < -0.20 -> Trend.BAIXA
             else -> Trend.LATERAL
         }
     }

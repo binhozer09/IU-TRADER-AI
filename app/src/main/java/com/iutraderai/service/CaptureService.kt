@@ -558,7 +558,7 @@ class CaptureService : Service() {
         )
         // OCR captura o valor numérico da faixa de preço neste quadro.
         // Esse valor, e não a posição vertical da linha roxa, decide o resultado.
-        val currentPriceQuote = livePriceLine?.let {
+        var currentPriceQuote = livePriceLine?.let {
             priceQuoteReader.read(frame.pixels, w, h, det.chartRegion, it.y, now)
         }
         if (currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
@@ -610,6 +610,23 @@ class CaptureService : Service() {
         if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
             LogStore.log("previsão", "direção prevista=$confirmedTradeSignal; tendência=$trend; movimento=$movementDirection; força=${reading.strength}; qualidade=${prediction.quality}; motivo=${prediction.detail}")
             lastLoggedTradeSignal = confirmedTradeSignal
+        }
+
+        // Entrada e fechamento usam leitura OCR fresca da faixa de preço,
+        // nunca o valor em cache de até 700 ms atrás.
+        val elapsedForQuote = SystemClock.elapsedRealtime()
+        val needsFreshQuote = livePriceLine != null && (
+            (activeEntrySignal != TradeSignal.AGUARDAR && elapsedForQuote >= activeEntryUntilElapsed) ||
+            (activeEntrySignal == TradeSignal.AGUARDAR && confirmedTradeSignal != TradeSignal.AGUARDAR)
+        )
+        if (needsFreshQuote) {
+            val fresh = priceQuoteReader.read(
+                frame.pixels, w, h, det.chartRegion, livePriceLine!!.y, now, forceFresh = true
+            )
+            if (fresh != null && fresh.isFinite() && fresh > 0.0) {
+                currentPriceQuote = fresh
+                latestObservedPrice = fresh
+            }
         }
 
         // O OCR compara a cotação numérica da faixa no instante da entrada
