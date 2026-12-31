@@ -67,6 +67,7 @@ class OverlayWindow(
     private val confirmText = TextView(context)
     private val signalText = TextView(context)
     private val nextMoveText = TextView(context)
+    private val entryResultsText = TextView(context)
     private val statusText = TextView(context)
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
@@ -198,6 +199,14 @@ class OverlayWindow(
             setBackgroundColor(0x332A3648)
         }
 
+        entryResultsText.apply {
+            text = "ACERTOS: 0   ERROS: 0"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+            setPadding(0, dp(6), 0, dp(6))
+        }
+
         statusText.setTextColor(0xFFC7D3E8.toInt())
         statusText.textSize = 11.5f
         statusText.maxLines = 4
@@ -216,6 +225,7 @@ class OverlayWindow(
         // diagnóstico visual e calibração não fazem parte desta tela.
         bodyViews.add(rowTrend)
         bodyViews.add(rowMovement)
+        bodyViews.add(entryResultsText)
         bodyViews.add(nextMoveText)
         expandOnlyViews.add(preview)
 
@@ -533,6 +543,11 @@ class OverlayWindow(
             super.onDraw(canvas)
             canvas.drawLine(x1, lineY, x2, lineY, paint)
         }
+    }
+
+    fun setEntryResults(wins: Int, losses: Int) {
+        setTextIfChanged(entryResultsText, "ACERTOS: $wins   ERROS: $losses")
+        entryResultsText.setTextColor(if (wins >= losses) 0xFF69F0AE.toInt() else 0xFFFF8A80.toInt())
     }
 
     fun setStatus(text: String) { setTextIfChanged(statusText, text) }
