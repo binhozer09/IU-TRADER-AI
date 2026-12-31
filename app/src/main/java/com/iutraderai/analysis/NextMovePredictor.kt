@@ -1,11 +1,10 @@
 package com.iutraderai.analysis
 
 /**
- * Previsor baseado exclusivamente nos dois analisadores da janela:
- * tendência geral e movimento atual (linha de preço subindo/descendo).
- * Não recebe imagens de referência, altura de candle, indicadores extras
- * ou padrões visuais. A qualidade é força/concordância dos sinais, não
- * probabilidade estatística de acerto.
+ * Previsor baseado somente nos dois analisadores: tendência geral e
+ * movimento atual da linha de preço. Usa uma janela de confirmações para
+ * filtrar oscilações isoladas. Qualidade representa consistência do sinal,
+ * não probabilidade estatística de acerto.
  */
 enum class NextMove { SUBIR, DESCER, AGUARDAR }
 
@@ -17,8 +16,9 @@ data class NextMovePrediction(
 )
 
 class NextMovePredictor(
-    private val samplesRequired: Int = 4,
-    private val sampleIntervalMs: Long = 150L
+    private val samplesRequired: Int = 8,
+    private val sampleIntervalMs: Long = 150L,
+    private val minAlignedSamples: Int = 7
 ) {
     private val agreement = ArrayDeque<Int>()
     private var lastSampleAt = Long.MIN_VALUE
@@ -56,28 +56,35 @@ class NextMovePredictor(
         fun wait(reason: String) = NextMovePrediction(
             NextMove.AGUARDAR, 0, listOf(reason), reason
         )
-        if (trendSign == 0) return wait("Aguardando uma tendência geral definida.")
-        if (movementSign == 0) return wait("Tendência identificada; aguardando o movimento atual.")
+        if (trendSign == 0) return wait("Aguardando tendência geral definida.")
+        if (movementSign == 0) return wait("Aguardando movimento atual claro.")
         if (trendSign != movementSign) {
-            return wait("Tendência e movimento estão em conflito; o bot não força uma previsão.")
+            return wait("Tendência e movimento divergem; aguardando alinhamento.")
         }
         if (strength == TrendStrength.FRACA || strength == TrendStrength.INDEFINIDA) {
-            return wait("Tendência fraca; aguardando força e confirmação do movimento.")
+            return wait("Tendência sem força suficiente para confirmar a previsão.")
         }
+
         val alignedSamples = agreement.count { it == trendSign }
-        if (agreement.size < samplesRequired || alignedSamples < samplesRequired) {
-            return wait("Tendência e movimento concordam, mas o bot ainda está confirmando a continuidade.")
+        if (agreement.size < samplesRequired || alignedSamples < minAlignedSamples) {
+            return wait("Confirmando persistência: ${alignedSamples} de ${agreement.size} leituras alinhadas.")
         }
+
         val direction = if (trendSign > 0) NextMove.SUBIR else NextMove.DESCER
-        val strengthBonus = if (strength == TrendStrength.FORTE) 18 else 10
-        val quality = (65 + strengthBonus + alignedSamples * 2).coerceAtMost(91)
-        val directionLabel = if (direction == NextMove.SUBIR) "SUBIR" else "DESCER"
+        val strengthBonus = if (strength == TrendStrength.FORTE) 12 else 6
+        val consistency = (alignedSamples * 2).coerceAtMost(16)
+        val quality = (70 + strengthBonus + consistency).coerceAtMost(94)
+        val label = if (direction == NextMove.SUBIR) "SUBIR" else "DESCER"
         val trendLabel = if (trendSign > 0) "ALTA" else "BAIXA"
         return NextMovePrediction(
-            direction, quality,
-            listOf("Tendência geral: $trendLabel", "Movimento atual: $directionLabel",
-                "Concordância mantida em $alignedSamples leituras"),
-            "PREVISÃO: $directionLabel — tendência e movimento estão alinhados e persistentes."
+            direction,
+            quality,
+            listOf(
+                "Tendência geral: $trendLabel",
+                "Movimento atual: $label",
+                "Persistência: ${alignedSamples}/${agreement.size} leituras"
+            ),
+            "PREVISÃO: $label — os dois analisadores concordam e mantêm a direção."
         )
     }
 }
