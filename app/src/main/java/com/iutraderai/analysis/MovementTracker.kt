@@ -21,6 +21,43 @@ class MovementTracker {
     private var lastEventAt = 0L
     private var brusqueUntil = 0L
 
+    // Padrão visual enviado pelo usuário: queda de 51px em até 6.300ms.
+    // Y cresce para baixo. Mantém amostras recentes da linha de preço ao vivo,
+    // sem consultar candles históricos ou candles vizinhos.
+    private val gifPatternSamples = java.util.ArrayDeque<Pair<Long, Int>>()
+    private var gifPatternTriggered = false
+    private var gifPatternOriginY = 0
+
+    fun onGifDropPatternPriceY(y: Int, now: Long): Boolean {
+        if (gifPatternTriggered) {
+            // Rearma somente depois que o preço volta próximo da origem
+            // da queda; impede entradas repetidas no mesmo movimento.
+            if (y <= gifPatternOriginY + 5) {
+                gifPatternTriggered = false
+                gifPatternSamples.clear()
+                gifPatternSamples.addLast(now to y)
+                return false
+            }
+            return true
+        }
+
+        gifPatternSamples.addLast(now to y)
+        while (gifPatternSamples.isNotEmpty() &&
+            now - gifPatternSamples.peekFirst().first > 6_300L) {
+            gifPatternSamples.removeFirst()
+        }
+
+        if (gifPatternSamples.isEmpty()) return false
+        val originY = gifPatternSamples.minOf { it.second }
+        val dropPixels = y - originY
+        if (dropPixels >= 51) {
+            gifPatternTriggered = true
+            gifPatternOriginY = originY
+            return true
+        }
+        return false
+    }
+
     // Exibição "Movimento atual": SOMENTE o preço agora, quadro a quadro.
     // Separada de direction/brusque (que alimentam a decisão e não mudam):
     // a janela de 270ms acima segurava a direção já feita e renovava o
