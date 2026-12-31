@@ -39,6 +39,31 @@ class MovementTrackerTest {
         assertFalse(tracker.onGifDropPatternPriceY(220, 3_500))
     }
 
+
+    @Test fun gifRisePatternTriggersAt51PixelsWithin6300ms() {
+        val tracker = MovementTracker()
+        assertFalse(tracker.onGifRisePatternPriceY(300, 1_000))
+        assertFalse(tracker.onGifRisePatternPriceY(280, 2_000))
+        assertFalse(tracker.onGifRisePatternPriceY(260, 4_000))
+        assertTrue(tracker.onGifRisePatternPriceY(249, 7_000))
+    }
+
+    @Test fun gifRisePatternDoesNotTriggerBelow51Pixels() {
+        val tracker = MovementTracker()
+        tracker.onGifRisePatternPriceY(300, 1_000)
+        tracker.onGifRisePatternPriceY(280, 2_000)
+        assertFalse(tracker.onGifRisePatternPriceY(250, 7_000))
+    }
+
+    @Test fun gifRisePatternDoesNotRepeatUntilPriceReturnsNearOrigin() {
+        val tracker = MovementTracker()
+        tracker.onGifRisePatternPriceY(300, 1_000)
+        assertTrue(tracker.onGifRisePatternPriceY(249, 2_000))
+        assertTrue(tracker.onGifRisePatternPriceY(240, 2_500))
+        assertFalse(tracker.onGifRisePatternPriceY(296, 3_000))
+        assertFalse(tracker.onGifRisePatternPriceY(280, 3_500))
+    }
+
     @Test fun displayFollowsPriceNowAndReversesFast() {
         val tracker = MovementTracker()
         tracker.onPriceY(200, 1_000)
