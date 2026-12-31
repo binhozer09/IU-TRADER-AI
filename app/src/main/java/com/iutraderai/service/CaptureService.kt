@@ -525,23 +525,16 @@ class CaptureService : Service() {
             overlay?.setTrendAndMovement(visualTrend, movementDirection)
         }
 
-        // Única fonte de decisão: correspondência visual do candle atual
-        // com os padrões cadastrados (altura e cor). Sem indicadores,
-        // tendência, momentum ou previsão na decisão de entrada.
+        // O padrão é obrigatório; tendência e movimento entram na
+        // interpretação e precisam confirmar a direção visual do padrão.
+        // A operação continua sendo a inversão definida pelo padrão.
         val sizeMatch = CandleSizePatternDetector.detectCurrent(det.candles)
-        val decision = if (sizeMatch != null) {
-            val colorLabel = if (sizeMatch.color == CandleDirection.ALTA) "VERDE" else "VERMELHO"
-            com.iutraderai.analysis.TradeSignalDecision(
-                sizeMatch.signal,
-                "PADRÃO $colorLabel ${sizeMatch.heightPx}px reconhecido: " +
-                    if (sizeMatch.signal == TradeSignal.VENDA) "VENDA para DESCER." else "COMPRA para SUBIR.",
-                90
-            )
-        } else {
-            com.iutraderai.analysis.TradeSignalDecision(
-                TradeSignal.AGUARDAR, "BOT: AGUARDANDO UMA ENTRADA", 0
-            )
-        }
+        val interpretation = CandleSizePatternDetector.interpret(
+            sizeMatch, visualTrend, movementDirection
+        )
+        val decision = com.iutraderai.analysis.TradeSignalDecision(
+            interpretation.signal, interpretation.reason, interpretation.confidence
+        )
         val candidateSignal = decision.signal
         signalReason = decision.reason
         if (candidateSignal == TradeSignal.AGUARDAR) {
