@@ -17,16 +17,31 @@ class MovementTracker {
     private var displayAnchorY: Int? = null
     private var displayAnchorClose: Double? = null
     private var displayLastEventAt = 0L
+    private var pendingDisplayDirection: CandleDirection? = null
+    private var pendingDisplayCount = 0
 
     fun displayOnPriceY(y: Int, now: Long): CandleDirection? {
         val anchor = displayAnchorY
         if (anchor == null) { displayAnchorY = y; return currentDisplay(now) }
         val delta = y - anchor
         if (kotlin.math.abs(delta) > 120) { displayAnchorY = y; displayDirection = CandleDirection.NEUTRO; displayLastEventAt = 0L; return currentDisplay(now) }
-        if (kotlin.math.abs(delta) >= 1) {
-            displayDirection = if (delta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
-            displayAnchorY = y
-            displayLastEventAt = now
+        if (kotlin.math.abs(delta) >= 2) {
+            val candidate = if (delta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
+            if (pendingDisplayDirection == candidate) pendingDisplayCount++ else {
+                pendingDisplayDirection = candidate
+                pendingDisplayCount = 1
+            }
+            // Só confirma depois de duas leituras consecutivas na mesma direção.
+            if (pendingDisplayCount >= 2) {
+                displayDirection = candidate
+                displayAnchorY = y
+                displayLastEventAt = now
+                pendingDisplayDirection = null
+                pendingDisplayCount = 0
+            }
+        } else if (kotlin.math.abs(delta) < 2) {
+            pendingDisplayDirection = null
+            pendingDisplayCount = 0
         }
         return currentDisplay(now)
     }
@@ -40,6 +55,8 @@ class MovementTracker {
         displayAnchorY = null
         displayAnchorClose = null
         displayLastEventAt = 0L
+        pendingDisplayDirection = null
+        pendingDisplayCount = 0
     }
 
     /** Fallback exclusivamente visual; nunca gera sinal de entrada. */
@@ -56,7 +73,7 @@ class MovementTracker {
     }
 
     fun currentDisplay(now: Long): CandleDirection? {
-        if (displayLastEventAt > 0L && now - displayLastEventAt >= 1000L) {
+        if (displayLastEventAt > 0L && now - displayLastEventAt >= 1200L) {
             displayDirection = CandleDirection.NEUTRO
             displayLastEventAt = 0L
             displayAnchorY = null
