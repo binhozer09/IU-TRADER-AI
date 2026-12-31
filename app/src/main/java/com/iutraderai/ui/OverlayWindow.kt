@@ -70,6 +70,8 @@ class OverlayWindow(
     private val bodyViews = mutableListOf<android.view.View>()
     private val expandOnlyViews = mutableListOf<android.view.View>()
     private lateinit var btnMin: Button
+    private lateinit var btnAutoTrade: Button
+    @Volatile private var autoTradeEnabled = false
     private lateinit var titleText: TextView
     private var minimized = false
     @Volatile private var added = false
@@ -135,6 +137,21 @@ class OverlayWindow(
         preview.layoutParams = LinearLayout.LayoutParams(dp(84), dp(52))
         header.addView(titleCol); header.addView(preview)
 
+        // Interruptor único e explícito para habilitar/desabilitar compra automática.
+        autoTradeEnabled = context.getSharedPreferences("iu_trader_settings", Context.MODE_PRIVATE)
+            .getBoolean("auto_trade_enabled", false)
+        btnAutoTrade = Button(context).apply {
+            textSize = 12f
+            setOnClickListener {
+                autoTradeEnabled = !autoTradeEnabled
+                context.getSharedPreferences("iu_trader_settings", Context.MODE_PRIVATE)
+                    .edit().putBoolean("auto_trade_enabled", autoTradeEnabled).apply()
+                renderAutoTradeButton()
+                LogStore.log("auto_trade", if (autoTradeEnabled) "compra automática ativada pelo usuário" else "compra automática desativada pelo usuário")
+            }
+        }
+        renderAutoTradeButton()
+
         // Botoes discretos minimizar/fechar no topo.
         val tools = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -199,10 +216,21 @@ class OverlayWindow(
         expandOnlyViews.add(preview)
 
         root.addView(tools); root.addView(header)
+        root.addView(btnAutoTrade)
         bodyViews.forEach { root.addView(it) }
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshCachedBounds() }
         installDrag(header)
     }
+
+    private fun renderAutoTradeButton() {
+        if (!::btnAutoTrade.isInitialized) return
+        btnAutoTrade.text = if (autoTradeEnabled) "COMPRA AUTOMÁTICA DO BOT: LIGADA" else "COMPRA AUTOMÁTICA DO BOT: DESLIGADA"
+        btnAutoTrade.setTextColor(Color.WHITE)
+        btnAutoTrade.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            if (autoTradeEnabled) 0xFF16834A.toInt() else 0xFF465365.toInt())
+    }
+
+    fun isAutoTradeEnabled(): Boolean = autoTradeEnabled
 
     private fun installDrag(handle: android.view.View) {
         var startX = 0; var startY = 0; var touchX = 0f; var touchY = 0f
