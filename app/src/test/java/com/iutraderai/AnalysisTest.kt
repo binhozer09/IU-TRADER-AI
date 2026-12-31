@@ -304,6 +304,29 @@ class AnalysisTest {
     }
 
 
+    @Test fun detectorResumeSequenciaDosQuatroCandles() {
+        val alta = candlesSerie((0 until 8).map { 0.30 + it * 0.02 })
+        val baixa = candlesSerie((0 until 8).map { 0.76 - it * 0.02 })
+        assertEquals(CandleDirection.ALTA, CandlePatternAnalyzer.analyze(alta)!!.direction)
+        assertEquals(CandleDirection.BAIXA, CandlePatternAnalyzer.analyze(baixa)!!.direction)
+        assertNull(CandlePatternAnalyzer.analyze(alta.take(3)))
+    }
+
+    @Test fun previsorExigeConcordanciaDosTresSinaisNaCaptura() {
+        val predictor = NextMovePredictor()
+        val candles = CandleEvidence(CandleDirection.ALTA, 80, 4, "sequência de alta")
+        var result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 0L, candles)
+        repeat(3) { i ->
+            result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, (i + 1) * 200L, candles)
+        }
+        assertEquals(NextMove.SUBIR, result.direction)
+
+        predictor.reset()
+        val conflict = CandleEvidence(CandleDirection.BAIXA, 80, 4, "sequência de baixa")
+        result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 0L, conflict)
+        assertEquals(NextMove.AGUARDAR, result.direction)
+    }
+
     @Test fun leituraDivididaViraLateral() {
         val st = TrendStabilizer()
         assertEquals(Trend.LATERAL, st.next(Trend.ALTA, 0.05))
