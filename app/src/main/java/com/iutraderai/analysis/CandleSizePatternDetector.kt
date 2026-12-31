@@ -21,6 +21,15 @@ object CandleSizePatternDetector {
         val confidence: Int
     )
 
+    /**
+     * Progressively keeps the still-reachable reference sizes under comparison
+     * while the live candle grows. Final authorization is done only after close.
+     */
+    fun progressTargets(candle: Candle): List<Int> {
+        val liveHeight = candle.bodyBottomPx - candle.bodyTopPx + 1
+        return allowedHeights.filter { it >= liveHeight }
+    }
+
     fun detectCurrent(candles: List<Candle>): Match? {
         val current = candles.maxByOrNull { it.centerX } ?: return null
         // A referência define o tamanho do corpo; limita também a silhueta completa
