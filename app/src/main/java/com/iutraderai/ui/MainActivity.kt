@@ -68,7 +68,15 @@ class MainActivity : Activity() {
                     Uri.parse("package:$packageName")))
             } else Toast.makeText(this, "Janela flutuante já permitida", Toast.LENGTH_SHORT).show()
         })
-        root.addView(button("2) INICIAR CAPTURA E ANÁLISE") { startCapture() })
+        root.addView(button("2) AUTORIZAR COMPRA AUTOMÁTICA (ACESSIBILIDADE)") {
+            LogStore.log("acessibilidade", "usuario abriu configuracoes para autorizar o servico de compra automatica")
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            Toast.makeText(this, "Nas configurações, selecione IU TRADER AI e ative o serviço. A permissão não envia ordens sozinha.", Toast.LENGTH_LONG).show()
+        })
+        root.addView(label(
+            "Acessibilidade é opcional. Ativar a permissão não realiza compras; a execução só poderá ocorrer quando o interruptor de compra automática estiver ligado.",
+            12f, 0xFFFFD27A.toInt()))
+        root.addView(button("3) INICIAR CAPTURA E ANÁLISE") { startCapture() })
         root.addView(button("PARAR CAPTURA") {
             startService(Intent(this, CaptureService::class.java)
                 .setAction(CaptureService.ACTION_STOP))
