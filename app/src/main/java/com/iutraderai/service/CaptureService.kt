@@ -100,6 +100,11 @@ class CaptureService : Service() {
     @Volatile private var entryConsumedForCurrentPattern = false
     @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
     @Volatile private var activeEntryUntilElapsed = 0L
+    @Volatile private var latestObservedPrice = Double.NaN
+    private var entryPriceAtStart = Double.NaN
+    private var entrySignalAtStart = TradeSignal.AGUARDAR
+    private var entryWins = 0
+    private var entryLosses = 0
     private var signalReason = "iniciando análise"
     // Leituras descritivas independentes da decisão de entrada.
     private val movementTracker = MovementTracker()
@@ -518,6 +523,7 @@ class CaptureService : Service() {
         // nem alteram o sinal de entrada, que continua baseado no padrão.
         val visualTrend = AnalysisEngine.trendOf(det.candles)
         val currentCandleForMovement = det.candles.maxByOrNull { it.centerX }
+        currentCandleForMovement?.let { latestObservedPrice = it.close }
         val movementDirection = currentCandleForMovement?.let {
             movementTracker.displayOnCandleClose(it.close, now)
         } ?: movementTracker.currentDisplay(now)
@@ -562,9 +568,21 @@ class CaptureService : Service() {
         // Uma entrada por padrão contínuo; após 30s, rearma quando o padrão desaparecer.
         val elapsedNow = SystemClock.elapsedRealtime()
         if (activeEntrySignal != TradeSignal.AGUARDAR && elapsedNow >= activeEntryUntilElapsed) {
+            val finishedSignal = entrySignalAtStart
+            val finalPrice = latestObservedPrice
+            val won = !entryPriceAtStart.isNaN() && !finalPrice.isNaN() && when (finishedSignal) {
+                TradeSignal.COMPRA -> finalPrice > entryPriceAtStart
+                TradeSignal.VENDA -> finalPrice < entryPriceAtStart
+                else -> false
+            }
+            if (won) entryWins++ else entryLosses++
+            LogStore.log("resultado", "ciclo 30s finalizado: " + (if (won) "ACERTO" else "ERRO") + "; entrada=$finishedSignal preçoInicial=$entryPriceAtStart preçoFinal=$finalPrice; acertos=$entryWins erros=$entryLosses")
+            entrySignalAtStart = TradeSignal.AGUARDAR
+            entryPriceAtStart = Double.NaN
             activeEntrySignal = TradeSignal.AGUARDAR
             activeEntryUntilElapsed = 0L
             mainHandler.post {
+                overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.clearBotMarker(force = true)
                 overlay?.showWaitingForEntry()
             }
@@ -580,11 +598,16 @@ class CaptureService : Service() {
             if (entryY != null) {
                 val entrySignal = confirmedTradeSignal
                 activeEntrySignal = entrySignal
+                entrySignalAtStart = entrySignal
+                entryPriceAtStart = candle.close
                 activeEntryUntilElapsed = elapsedNow + 30_000L
                 lastConsumedTradeSignal = entrySignal
                 entryConsumedForCurrentPattern = true
                 LogStore.log("sinal", "entrada iniciada=$entrySignal por correspondência direta do padrão; linha roxa fixa em y=$entryY")
-                mainHandler.post { overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h) }
+                mainHandler.post {
+                    overlay?.setEntryResults(entryWins, entryLosses)
+                    overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h)
+                }
             }
         } else if (activeEntrySignal == TradeSignal.AGUARDAR) {
             mainHandler.post { overlay?.showWaitingForEntry() }
