@@ -219,7 +219,7 @@ class OverlayWindow(
 
 
         val rowTrend = row("\u2197", trendText)
-        val rowMovement = row("\\u25CE", movementText)
+        val rowMovement = row("\u25CE", movementText)
         val rowReading = row("\u25CE", readingText)
         val rowConfirm = row("\u2713", confirmText)
         // Interface simplificada: manter somente o indicador de movimento

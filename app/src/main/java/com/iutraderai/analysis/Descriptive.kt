@@ -39,6 +39,26 @@ object Descriptive {
         else -> TrendStrength.FRACA
     }
 
+    /**
+     * Tendência só de exibição, janela curta incluindo o candle em
+     * formação: reage no quadro em que o gráfico muda, sem o
+     * estabilizador. Nunca alimenta o bot (ele segue com a leitura
+     * estabilizada de antes).
+     */
+    fun displayTrend(candles: List<Candle>): Trend {
+        if (candles.size < 3) return Trend.INSUFICIENTE
+        val recent = candles.takeLast(minOf(6, candles.size))
+        val slope = AnalysisEngine.linearSlope(recent.map { it.close })
+        val up = recent.count { it.direction == CandleDirection.ALTA }
+        val down = recent.count { it.direction == CandleDirection.BAIXA }
+        val score = slope * 40 + (up - down) * 0.20
+        return when {
+            score > 0.25 -> Trend.ALTA
+            score < -0.25 -> Trend.BAIXA
+            else -> Trend.LATERAL
+        }
+    }
+
     fun votes(candles: List<Candle>): ConfluenceVotes {
         var alta = 0; var baixa = 0; var lateral = 0
         fun vote(v: Int) { when { v > 0 -> alta++; v < 0 -> baixa++; else -> lateral++ } }

@@ -8,28 +8,29 @@ import org.junit.Test
 class MovementTrackerTest {
     @Test fun displayFollowsPriceNowAndReversesFast() {
         val tracker = MovementTracker()
-        tracker.onPriceY(200, 1_000)
-        tracker.onPriceY(196, 1_100)
-        assertEquals(CandleDirection.ALTA, tracker.currentDisplay(1_100))
-        tracker.onPriceY(195, 1_200)
-        tracker.onPriceY(198, 1_300)
-        assertEquals(CandleDirection.BAIXA, tracker.currentDisplay(1_300))
+        tracker.instantDisplayOnPriceY(200, 1_000)
+        tracker.instantDisplayOnPriceY(196, 1_100)
+        assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_100))
+        tracker.instantDisplayOnPriceY(195, 1_200)
+        tracker.instantDisplayOnPriceY(198, 1_300)
+        assertEquals(CandleDirection.BAIXA, tracker.currentInstantDisplay(1_300))
     }
 
     @Test fun displayDoesNotHoldOldDirectionWhenPriceStops() {
         val tracker = MovementTracker()
-        tracker.onPriceY(200, 1_000)
-        tracker.onPriceY(190, 1_100)
-        assertEquals(CandleDirection.ALTA, tracker.currentDisplay(1_100))
-        tracker.onPriceY(190, 2_000)
-        tracker.onPriceY(190, 2_950)
-        assertEquals(CandleDirection.NEUTRO, tracker.currentDisplay(2_950))
+        tracker.instantDisplayOnPriceY(200, 1_000)
+        tracker.instantDisplayOnPriceY(190, 1_100)
+        assertEquals(CandleDirection.ALTA, tracker.currentInstantDisplay(1_100))
+        tracker.instantDisplayOnPriceY(190, 2_000)
+        tracker.instantDisplayOnPriceY(190, 2_950)
+        assertEquals(CandleDirection.NEUTRO, tracker.currentInstantDisplay(2_950))
     }
 
     @Test fun largeSceneJumpDoesNotBecomeSharpPriceSignal() {
         val tracker = MovementTracker()
-        tracker.onPriceY(200, 1_000)
-        tracker.onPriceY(350, 1_100)
+        tracker.instantDisplayOnPriceY(200, 1_000)
+        tracker.instantDisplayOnPriceY(350, 1_100)
+        assertEquals(CandleDirection.NEUTRO, tracker.currentInstantDisplay(1_100))
         assertEquals(null, tracker.brusqueDirection)
     }
 }

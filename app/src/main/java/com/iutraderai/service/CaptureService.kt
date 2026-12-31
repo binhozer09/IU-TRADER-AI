@@ -557,11 +557,20 @@ class CaptureService : Service() {
         )
         val movementDirection = livePriceLine?.let {
             latestObservedPrice = it.normalizedPrice
-            movementTracker.displayOnPriceY(it.y, now)
-        } ?: movementTracker.currentDisplay(now)
+            movementTracker.botOnPriceY(it.y, now)
+        } ?: movementTracker.currentBot(now)
+
+        // Só exibição, sem latência e sem alimentar o bot: tendência de
+        // janela curta sem estabilizador e movimento do deslocamento
+        // entre o quadro anterior e o atual. O bot continua recebendo
+        // exatamente trend/movementDirection de antes, logo abaixo.
+        val displayTrend = com.iutraderai.analysis.Descriptive.displayTrend(det.candles)
+        val displayMovement = livePriceLine?.let {
+            movementTracker.instantDisplayOnPriceY(it.y, now)
+        } ?: movementTracker.currentInstantDisplay(now)
 
         mainHandler.post {
-            overlay?.setTrendAndMovement(trend, movementDirection)
+            overlay?.setTrendAndMovement(displayTrend, displayMovement)
         }
 
         // Cérebro de previsão: usa somente os dois analisadores visuais.

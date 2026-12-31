@@ -247,11 +247,11 @@ class AnalysisTest {
 
     @Test fun movimentoPermaneceDisponivelDuranteConfirmacao() {
         val tracker = MovementTracker()
-        tracker.displayOnPriceY(100, 0L)
-        tracker.displayOnPriceY(103, 100L)
-        assertEquals(CandleDirection.BAIXA, tracker.displayOnPriceY(103, 200L))
-        assertEquals(CandleDirection.BAIXA, tracker.currentDisplay(2200L))
-        assertEquals(CandleDirection.NEUTRO, tracker.currentDisplay(2700L))
+        tracker.botOnPriceY(100, 0L)
+        tracker.botOnPriceY(103, 100L)
+        assertEquals(CandleDirection.BAIXA, tracker.botOnPriceY(103, 200L))
+        assertEquals(CandleDirection.BAIXA, tracker.currentBot(2200L))
+        assertEquals(CandleDirection.NEUTRO, tracker.currentBot(2700L))
     }
 
     @Test fun previsorUsaSomenteTendenciaEMovimentoAlinhados() {

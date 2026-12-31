@@ -11,6 +11,37 @@ class MovementTracker {
     private var displayLastEventAt = 0L
     private var pendingDisplayDirection: CandleDirection? = null
     private var pendingDisplayCount = 0
+    // Exibição instantânea (só tela, nunca alimenta o bot): direção do
+    // deslocamento da linha de preço entre o quadro anterior e o atual.
+    private var instantPrevY: Int? = null
+    private var instantDirection: CandleDirection? = null
+    private var instantLastEventAt = 0L
+
+    fun instantDisplayOnPriceY(y: Int, now: Long): CandleDirection? {
+        val prev = instantPrevY
+        instantPrevY = y
+        if (prev == null) return currentInstantDisplay(now)
+        val delta = y - prev
+        when {
+            kotlin.math.abs(delta) > 120 -> {
+                instantDirection = CandleDirection.NEUTRO; instantLastEventAt = 0L
+            }
+            delta < 0 -> { instantDirection = CandleDirection.ALTA; instantLastEventAt = now }
+            delta > 0 -> { instantDirection = CandleDirection.BAIXA; instantLastEventAt = now }
+        }
+        return currentInstantDisplay(now)
+    }
+
+    fun currentInstantDisplay(now: Long): CandleDirection? {
+        if (instantLastEventAt > 0L && now - instantLastEventAt >= 700L) {
+            instantDirection = CandleDirection.NEUTRO; instantLastEventAt = 0L
+        }
+        return instantDirection
+    }
+
+    /** Caminho do bot: lógica anterior intacta (confirmação e retenção). */
+    fun botOnPriceY(y: Int, now: Long): CandleDirection? = displayOnPriceY(y, now)
+    fun currentBot(now: Long): CandleDirection? = currentDisplay(now)
 
     fun displayOnPriceY(y: Int, now: Long): CandleDirection? {
         val anchor = displayAnchorY
@@ -36,6 +67,7 @@ class MovementTracker {
         direction = null; isBrusque = false; brusqueDirection = null; displayDirection = null
         displayAnchorY = null; displayAnchorClose = null; displayLastEventAt = 0L
         pendingDisplayDirection = null; pendingDisplayCount = 0
+        instantPrevY = null; instantDirection = null; instantLastEventAt = 0L
     }
 
     fun displayOnCandleClose(close: Double, now: Long): CandleDirection? {
