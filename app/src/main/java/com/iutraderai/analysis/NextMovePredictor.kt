@@ -25,7 +25,7 @@ data class NextMovePrediction(
 class NextMovePredictor(
     private val samplesRequired: Int = 4,
     private val sampleIntervalMs: Long = 200L,
-    private val minAlignedSamples: Int = 3
+    private val minAlignedSamples: Int = 4
 ) {
     private val agreement = ArrayDeque<Int>()
     private var lastSampleAt = Long.MIN_VALUE
@@ -153,11 +153,11 @@ class NextMovePredictor(
 
         // Aprendizado conservador: histórico ruim reduz a confiança e exige
         // novas confirmações; histórico bom dá um pequeno bônus, sem garantir acerto.
-        if (observed >= 5 && winRate < 0.40) {
+        if (stats != null && stats.losses >= 2 && stats.losses > stats.wins) {
             return NextMovePrediction(
                 possible, 0,
                 reasons + "Aprendizado: ${stats!!.wins} acertos e ${stats.losses} erros neste padrão.",
-                "PREVISÃO PARA 30s INDEFINIDA: este padrão acumulou muitos erros; o bot reduziu a confiança e está evitando confirmar a entrada.",
+                "PREVISÃO PARA 30s INDEFINIDA: este padrão já acumulou mais erros que acertos; o bot está evitando repetir essa combinação.",
                 aligned, agreement.size
             )
         }
