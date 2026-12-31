@@ -257,18 +257,18 @@ class AnalysisTest {
     @Test fun previsorUsaSomenteTendenciaEMovimentoAlinhados() {
         val predictor = NextMovePredictor()
         var result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 0L)
-        repeat(7) { i ->
+        repeat(3) { i ->
             result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, (i + 1) * 200L)
         }
         assertEquals(NextMove.SUBIR, result.direction)
         assertTrue(result.quality >= 80)
     }
 
-    @Test fun previsorToleraUmaLeituraRuimMasExigeSeteConfirmacoes() {
+    @Test fun previsorToleraUmaLeituraRuimEConfirmaComTresDeQuatro() {
         val predictor = NextMovePredictor()
         predictor.evaluate(Trend.ALTA, CandleDirection.BAIXA, TrendStrength.FORTE, 0L)
         var result = NextMovePrediction(NextMove.AGUARDAR, 0, emptyList(), "")
-        repeat(7) { i ->
+        repeat(4) { i ->
             result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, (i + 1) * 200L)
         }
         assertEquals(NextMove.SUBIR, result.direction)
