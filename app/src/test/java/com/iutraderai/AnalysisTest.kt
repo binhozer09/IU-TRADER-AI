@@ -229,6 +229,19 @@ class AnalysisTest {
         assertEquals("Venda: ${venda.reason}", TradeSignal.VENDA, venda.signal)
     }
 
+    @Test fun interpretacaoDoPadraoExigeConfluenciaDasDuasLeituras() {
+        val match = CandleSizePatternDetector.Match(51, 20, CandleDirection.ALTA, TradeSignal.VENDA)
+        val confirmed = CandleSizePatternDetector.interpret(match, Trend.ALTA, CandleDirection.ALTA)
+        assertEquals(TradeSignal.VENDA, confirmed.signal)
+        assertEquals(95, confirmed.confidence)
+        val missingMovement = CandleSizePatternDetector.interpret(match, Trend.ALTA, CandleDirection.NEUTRO)
+        assertEquals(TradeSignal.AGUARDAR, missingMovement.signal)
+        val conflictingTrend = CandleSizePatternDetector.interpret(match, Trend.BAIXA, CandleDirection.ALTA)
+        assertEquals(TradeSignal.AGUARDAR, conflictingTrend.signal)
+        val noPattern = CandleSizePatternDetector.interpret(null, Trend.ALTA, CandleDirection.ALTA)
+        assertEquals(TradeSignal.AGUARDAR, noPattern.signal)
+    }
+
     @Test fun leituraDivididaViraLateral() {
         val st = TrendStabilizer()
         assertEquals(Trend.LATERAL, st.next(Trend.ALTA, 0.05))
