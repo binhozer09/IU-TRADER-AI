@@ -9,7 +9,8 @@ data class NextMovePrediction(
     val reasons: List<String>,
     val detail: String,
     val alignedSamples: Int = 0,
-    val totalSamples: Int = 0
+    val totalSamples: Int = 0,
+    val horizonSeconds: Int = 30
 )
 
 /**
@@ -34,7 +35,7 @@ class NextMovePredictor(
     private fun learningKey(trend: Trend, movement: CandleDirection?, strength: TrendStrength): String =
         "${trend.name}|${movement?.name ?: "NONE"}|${strength.name}"
 
-    /** Registra o resultado real observado após o ciclo de 30 segundos. */
+    /** Aprende se a previsão de SUBIR/DESCER se confirmou ao fim dos 30 segundos. */
     @Synchronized
     fun recordOutcome(trend: Trend, movement: CandleDirection?, strength: TrendStrength, won: Boolean) {
         val stats = learned.getOrPut(learningKey(trend, movement, strength)) { OutcomeStats() }
@@ -129,7 +130,7 @@ class NextMovePredictor(
                 possible,
                 0,
                 reasons + "Força ainda insuficiente para confirmar entrada.",
-                "POSSÍVEL ENTRADA: $label — os dois analisadores concordam, mas a força ainda é insuficiente.",
+                "POSSÍVEL PREVISÃO PARA 30s: $label — os dois analisadores concordam, mas a força ainda é insuficiente para estimar o fechamento.",
                 aligned,
                 agreement.size
             )
@@ -140,7 +141,7 @@ class NextMovePredictor(
                 possible,
                 0,
                 reasons,
-                "POSSÍVEL ENTRADA: $label — confirmando a persistência dos dois analisadores ($aligned/${agreement.size}).",
+                "POSSÍVEL PREVISÃO PARA 30s: $label — confirmando se o movimento deve continuar ($aligned/${agreement.size}).",
                 aligned,
                 agreement.size
             )
@@ -156,7 +157,7 @@ class NextMovePredictor(
             return NextMovePrediction(
                 possible, 0,
                 reasons + "Aprendizado: ${stats!!.wins} acertos e ${stats.losses} erros neste padrão.",
-                "AGUARDAR/OBSERVAR: este padrão acumulou muitos erros; o bot reduziu a confiança e está evitando confirmar a entrada.",
+                "PREVISÃO PARA 30s INDEFINIDA: este padrão acumulou muitos erros; o bot reduziu a confiança e está evitando confirmar a entrada.",
                 aligned, agreement.size
             )
         }
@@ -170,7 +171,7 @@ class NextMovePredictor(
             confirmed,
             quality,
             reasons,
-            "ENTRADA CONFIRMADA: $label — tendência geral e movimento atual concordam de forma persistente.",
+            "PREVISÃO PARA 30s: $label — os dois analisadores concordam de forma persistente; o bot estima que o preço termine ${if (trendSign > 0) "acima" else "abaixo"} do valor de entrada.",
             aligned,
             agreement.size
         )
