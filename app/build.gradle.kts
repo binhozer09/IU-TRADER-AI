@@ -12,7 +12,7 @@ android {
         applicationId = "com.iutraderai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 71
+        versionCode = 72
         versionName = "1.10"
     }
 

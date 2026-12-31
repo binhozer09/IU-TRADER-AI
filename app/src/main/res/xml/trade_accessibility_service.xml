@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Configuracao minima: somente gesto (toque) para a compra automatica.
+     Nao le conteudo de janelas, nao recupera janelas, nao tira screenshot,
+     nao filtra teclas, nao explora toque e nao controla ampliacao. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:notificationTimeout="100"
     android:canRetrieveWindowContent="false"
     android:canPerformGestures="true"
+    android:canRequestTouchExplorationMode="false"
+    android:canRequestFilterKeyEvents="false"
+    android:canControlMagnification="false"
+    android:canTakeScreenshot="false"
     android:description="@string/trade_accessibility_description" />
