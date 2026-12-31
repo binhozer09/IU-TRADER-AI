@@ -247,6 +247,24 @@ class AnalysisTest {
         assertTrue(result.quality >= 80)
     }
 
+    @Test fun previsorToleraUmaLeituraRuimMasExigeSeteConfirmacoes() {
+        val predictor = NextMovePredictor()
+        predictor.evaluate(Trend.ALTA, CandleDirection.BAIXA, TrendStrength.FORTE, 0L)
+        var result = NextMovePrediction(NextMove.AGUARDAR, 0, emptyList(), "")
+        repeat(7) { i ->
+            result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, (i + 1) * 200L)
+        }
+        assertEquals(NextMove.SUBIR, result.direction)
+    }
+
+    @Test fun movimentoAtualIgnoraTremorDeUmPixelEConfirmaDeslocamento() {
+        val tracker = MovementTracker()
+        assertNull(tracker.displayOnPriceY(100, 0L))
+        assertNull(tracker.displayOnPriceY(101, 150L))
+        assertNull(tracker.displayOnPriceY(102, 300L))
+        assertEquals(CandleDirection.ALTA, tracker.displayOnPriceY(103, 450L))
+    }
+
     @Test fun previsorAguardaQuandoTendenciaEMovimentoDivergem() {
         val predictor = NextMovePredictor()
         repeat(8) { i ->
