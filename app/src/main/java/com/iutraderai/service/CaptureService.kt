@@ -36,6 +36,7 @@ import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.CandleDirection
+import com.iutraderai.analysis.CandlePatternAnalyzer
 import com.iutraderai.analysis.Trend
 import com.iutraderai.analysis.TradeSignal
 import com.iutraderai.log.LogStore
@@ -523,10 +524,11 @@ class CaptureService : Service() {
     }
 
     /**
-     * O bot recebe somente dois sinais:
-     * 1) tendência geral calculada pelo analisador de tendência;
-     * 2) movimento atual calculado pelo deslocamento da linha de preço.
-     * Não há reconhecimento de tamanho, altura ou imagem de referência.
+     * O bot recebe três fontes em tempo real:
+     * 1) tendência geral;
+     * 2) movimento atual da linha de preço;
+     * 3) evidência dos candles detectados (direção, corpo, pavios e sequência).
+     * A leitura usa os candles extraídos da captura, sem imagens de referência.
      */
     private fun analyzeFrame(frame: FrameBuffer.Frame, w: Int, h: Int, now: Long, interval: Long) {
         val exclude = buildList {
@@ -557,8 +559,13 @@ class CaptureService : Service() {
             overlay?.setTrendAndMovement(trend, movementDirection)
         }
 
-        // Cérebro de previsão: só cruza tendência + movimento e sua persistência.
-        val prediction = nextMovePredictor.evaluate(trend, movementDirection, reading.strength, now)
+        // Terceira fonte: resumo dos quatro candles mais recentes, incluindo corpo e pavios.
+        val candleEvidence = CandlePatternAnalyzer.analyze(det.candles)
+
+        // Cérebro de previsão: exige concordância entre tendência, movimento e candles.
+        val prediction = nextMovePredictor.evaluate(
+            trend, movementDirection, reading.strength, now, candleEvidence
+        )
         val candidateSignal = when (prediction.direction) {
             NextMove.SUBIR -> TradeSignal.COMPRA
             NextMove.DESCER -> TradeSignal.VENDA
@@ -629,7 +636,7 @@ class CaptureService : Service() {
             activeEntryUntilElapsed = elapsedNow + 30_000L
             lastConsumedTradeSignal = entrySignal
             entryConsumedForCurrentPattern = true
-            LogStore.log("previsão", "entrada iniciada=$entrySignal pela concordância tendência+movimento; linha roxa fixa em y=$entryY")
+            LogStore.log("previsão", "entrada iniciada=$entrySignal pela concordância tendência+movimento+candles; ${candleEvidence?.detail}; linha roxa fixa em y=$entryY")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h)
@@ -641,7 +648,7 @@ class CaptureService : Service() {
 
         if (now - lastAnalysisLogAt >= 1000) {
             lastAnalysisLogAt = now
-            LogStore.log("analisadores", "quadro #$frameCount ${w}x$h intervalo=${interval}ms região=${det.chartRegion} candles=${det.candles.size}; tendência=$trend (${reading.strength}); linhaPrecoDetectada=${livePriceLine != null}; movimento=$movementDirection; previsão=${prediction.direction}; sinal=$candidateSignal; leituras=${prediction.alignedSamples}/${prediction.totalSamples}; detalhe=${prediction.detail}")
+            LogStore.log("analisadores", "quadro #$frameCount ${w}x$h intervalo=${interval}ms região=${det.chartRegion} candles=${det.candles.size}; evidênciaCandles=${candleEvidence?.direction ?: "INSUFICIENTE"} (${candleEvidence?.quality ?: 0}); detalheCandles=${candleEvidence?.detail ?: "sem quatro candles"}; tendência=$trend (${reading.strength}); linhaPrecoDetectada=${livePriceLine != null}; movimento=$movementDirection; previsão=${prediction.direction}; sinal=$candidateSignal; leituras=${prediction.alignedSamples}/${prediction.totalSamples}; detalhe=${prediction.detail}")
         }
     }
 
