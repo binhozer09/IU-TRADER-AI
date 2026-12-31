@@ -681,21 +681,23 @@ class CaptureService : Service() {
             }
         }
 
-        // Uma entrada por previsão contínua. A linha roxa nasce na linha de preço atual.
+        // A confirmação visual da entrada não pode depender do OCR numérico.
+        // O OCR é usado apenas para contabilizar o resultado; a linha roxa deve
+        // aparecer imediatamente na faixa de preço assim que houver confirmação.
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
             confirmedTradeSignal != TradeSignal.AGUARDAR &&
-            livePriceLine != null && det.chartRegion != null &&
-            currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
+            livePriceLine != null && det.chartRegion != null) {
             val entrySignal = confirmedTradeSignal
             val entryY = livePriceLine.y
             activeEntrySignal = entrySignal
             entrySignalAtStart = entrySignal
             entryPriceAtStart = currentPriceQuote
+                ?.takeIf { it.isFinite() && it > 0.0 } ?: Double.NaN
             entryTrendAtStart = trend
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
             activeEntryUntilElapsed = elapsedNow + 30_000L
-            LogStore.log("previsão", "entrada iniciada=$entrySignal; preço OCR de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; comparação OCR somente ao fim dos 30s")
+            LogStore.log("previsão", "entrada confirmada e marcador solicitado=$entrySignal; preço OCR de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; comparação OCR somente ao fim dos 30s")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h)
