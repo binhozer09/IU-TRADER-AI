@@ -28,6 +28,39 @@ class NextMovePredictor(
 ) {
     private val agreement = ArrayDeque<Int>()
     private var lastSampleAt = Long.MIN_VALUE
+    private data class OutcomeStats(var wins: Int = 0, var losses: Int = 0)
+    private val learned = mutableMapOf<String, OutcomeStats>()
+
+    private fun learningKey(trend: Trend, movement: CandleDirection?, strength: TrendStrength): String =
+        "${trend.name}|${movement?.name ?: "NONE"}|${strength.name}"
+
+    /** Registra o resultado real observado após o ciclo de 30 segundos. */
+    @Synchronized
+    fun recordOutcome(trend: Trend, movement: CandleDirection?, strength: TrendStrength, won: Boolean) {
+        val stats = learned.getOrPut(learningKey(trend, movement, strength)) { OutcomeStats() }
+        if (won) stats.wins++ else stats.losses++
+    }
+
+    /** Formato compacto e local para persistir o aprendizado entre sessões. */
+    @Synchronized
+    fun exportLearning(): String = learned.entries.joinToString(";") { (key, stats) ->
+        "$key|${stats.wins}|${stats.losses}"
+    }
+
+    @Synchronized
+    fun restoreLearning(raw: String) {
+        learned.clear()
+        raw.split(";").forEach { row ->
+            val parts = row.split("|")
+            if (parts.size == 5) {
+                val wins = parts[3].toIntOrNull() ?: 0
+                val losses = parts[4].toIntOrNull() ?: 0
+                if (wins >= 0 && losses >= 0 && wins + losses > 0) {
+                    learned["${parts[0]}|${parts[1]}|${parts[2]}"] = OutcomeStats(wins, losses)
+                }
+            }
+        }
+    }
 
     @Synchronized
     fun reset() {
@@ -113,9 +146,25 @@ class NextMovePredictor(
             )
         }
 
+        val stats = learned[learningKey(trend, movement, strength)]
+        val observed = (stats?.wins ?: 0) + (stats?.losses ?: 0)
+        val winRate = if (observed > 0) (stats!!.wins.toDouble() / observed) else 0.5
+
+        // Aprendizado conservador: histórico ruim reduz a confiança e exige
+        // novas confirmações; histórico bom dá um pequeno bônus, sem garantir acerto.
+        if (observed >= 5 && winRate < 0.40) {
+            return NextMovePrediction(
+                possible, 0,
+                reasons + "Aprendizado: ${stats!!.wins} acertos e ${stats.losses} erros neste padrão.",
+                "AGUARDAR/OBSERVAR: este padrão acumulou muitos erros; o bot reduziu a confiança e está evitando confirmar a entrada.",
+                aligned, agreement.size
+            )
+        }
+
         val strengthBonus = if (strength == TrendStrength.FORTE) 12 else 6
-        val quality = (70 + strengthBonus + (aligned * 3).coerceAtMost(12))
-            .coerceAtMost(94)
+        val learningBonus = if (observed >= 5 && winRate >= 0.65) 5 else 0
+        val quality = (70 + strengthBonus + (aligned * 3).coerceAtMost(12) + learningBonus)
+            .coerceAtMost(96)
 
         return NextMovePrediction(
             confirmed,
