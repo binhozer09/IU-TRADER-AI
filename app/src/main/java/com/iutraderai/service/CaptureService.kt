@@ -558,27 +558,21 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            // O cérebro de entrada procura exclusivamente os dois padrões GIF
-            // na linha de preço ao vivo: vermelho = queda; verde = subida.
-            // Não usa os demais candles nem o impulso antigo de 270ms.
-            val gifDropPattern = livePriceLine != null &&
-                movementTracker.onGifDropPatternPriceY(livePriceLine.y, now)
-            val gifRisePattern = livePriceLine != null &&
-                movementTracker.onGifRisePatternPriceY(livePriceLine.y, now)
-            val decision = when {
-                gifDropPattern -> com.iutraderai.analysis.TradeSignalDecision(
-                    TradeSignal.COMPRA,
-                    "PADRÃO GIF VERMELHO: queda de pelo menos 51px em até 6.300ms; COMPRA para SUBIR.",
-                    82
+            // Entrada baseada exclusivamente no tamanho e na cor do candle atual.
+            // Verde (51/69/97 x 19px) -> VENDA/DESCER; vermelho -> COMPRA/SUBIR.
+            val sizeMatch = CandleSizePatternDetector.detectCurrent(det.candles)
+            val decision = if (sizeMatch != null) {
+                val colorLabel = if (sizeMatch.color == com.iutraderai.analysis.CandleDirection.ALTA) "VERDE" else "VERMELHO"
+                com.iutraderai.analysis.TradeSignalDecision(
+                    sizeMatch.signal,
+                    "PADRÃO $colorLabel ${sizeMatch.heightPx}x${sizeMatch.widthPx}px: " +
+                        if (sizeMatch.signal == TradeSignal.VENDA) "VENDA para DESCER." else "COMPRA para SUBIR.",
+                    90
                 )
-                gifRisePattern -> com.iutraderai.analysis.TradeSignalDecision(
-                    TradeSignal.VENDA,
-                    "PADRÃO GIF VERDE: subida de pelo menos 51px em até 6.300ms; VENDA para DESCER.",
-                    82
-                )
-                else -> com.iutraderai.analysis.TradeSignalDecision(
+            } else {
+                com.iutraderai.analysis.TradeSignalDecision(
                     TradeSignal.AGUARDAR,
-                    "analisando os padrões GIF ao vivo: aguardando queda vermelha ou subida verde de 51px em até 6.300ms",
+                    "aguardando candle atual de 51x19, 69x19 ou 97x19px (verde/vermelho)",
                     0
                 )
             }
@@ -640,7 +634,7 @@ class CaptureService : Service() {
             // candidato de um único quadro. Não mostra entrada prematura.
             val finalReason = if (confirmedTradeSignal == TradeSignal.AGUARDAR) {
                 if (candidateSignal == TradeSignal.AGUARDAR) decision.reason
-                else "confirmando impulso brusco ($pendingTradeSignalFrames/2 quadros)"
+                else "confirmando padrão de tamanho ($pendingTradeSignalFrames/2 quadros)"
             } else decision.reason
             val nextMove = NextMovePrediction(
                 direction = when (confirmedTradeSignal) {
@@ -651,9 +645,9 @@ class CaptureService : Service() {
                 quality = if (confirmedTradeSignal == TradeSignal.AGUARDAR) 0 else decision.confidence.coerceIn(0, 100),
                 reasons = listOf(finalReason),
                 detail = when (confirmedTradeSignal) {
-                    TradeSignal.COMPRA -> "Queda brusca confirmada: COMPRA para a reação de SUBIR."
-                    TradeSignal.VENDA -> "Subida brusca confirmada: VENDA para a reação de DESCER."
-                    TradeSignal.AGUARDAR -> "Aguardando confirmação de uma queda ou subida brusca."
+                    TradeSignal.COMPRA -> "Candle vermelho no tamanho configurado: COMPRA para SUBIR."
+                    TradeSignal.VENDA -> "Candle verde no tamanho configurado: VENDA para DESCER."
+                    TradeSignal.AGUARDAR -> "Aguardando candle de 51x19, 69x19 ou 97x19px."
                 }
             )
             val ms = (System.nanoTime() - t0) / 1_000_000
