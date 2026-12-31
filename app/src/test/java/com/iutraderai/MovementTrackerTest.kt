@@ -8,26 +8,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MovementTrackerTest {
-    @Test fun sharpDropAccumulatedAcrossFramesMeansBuyForRise() {
+    @Test fun gifDropPatternTriggersAt51PixelsWithin6300ms() {
         val tracker = MovementTracker()
-        tracker.onPriceY(200, 1_000)
-        tracker.onPriceY(220, 1_060)
-        tracker.onPriceY(240, 1_120)
-        tracker.onPriceY(261, 1_200)
-
-        assertTrue(tracker.isBrusque)
-        assertEquals(CandleDirection.BAIXA, tracker.brusqueDirection)
+        assertFalse(tracker.onGifDropPatternPriceY(200, 1_000))
+        assertFalse(tracker.onGifDropPatternPriceY(220, 2_000))
+        assertFalse(tracker.onGifDropPatternPriceY(240, 4_000))
+        assertTrue(tracker.onGifDropPatternPriceY(251, 7_000))
     }
 
-    @Test fun sharpRiseAccumulatedAcrossFramesMeansSellForFall() {
+    @Test fun gifDropPatternDoesNotTriggerBelow51Pixels() {
         val tracker = MovementTracker()
-        tracker.onPriceY(261, 1_000)
-        tracker.onPriceY(241, 1_060)
-        tracker.onPriceY(221, 1_120)
-        tracker.onPriceY(200, 1_200)
+        tracker.onGifDropPatternPriceY(200, 1_000)
+        tracker.onGifDropPatternPriceY(220, 2_000)
+        assertFalse(tracker.onGifDropPatternPriceY(250, 7_000))
+    }
 
-        assertTrue(tracker.isBrusque)
-        assertEquals(CandleDirection.ALTA, tracker.brusqueDirection)
+    @Test fun gifDropPatternExpiresAfter6300ms() {
+        val tracker = MovementTracker()
+        tracker.onGifDropPatternPriceY(200, 1_000)
+        tracker.onGifDropPatternPriceY(220, 2_000)
+        assertFalse(tracker.onGifDropPatternPriceY(251, 7_301))
+    }
+
+    @Test fun gifDropPatternDoesNotRepeatUntilPriceReturnsNearOrigin() {
+        val tracker = MovementTracker()
+        tracker.onGifDropPatternPriceY(200, 1_000)
+        assertTrue(tracker.onGifDropPatternPriceY(251, 2_000))
+        assertTrue(tracker.onGifDropPatternPriceY(260, 2_500))
+        assertFalse(tracker.onGifDropPatternPriceY(204, 3_000))
+        assertFalse(tracker.onGifDropPatternPriceY(220, 3_500))
     }
 
     @Test fun displayFollowsPriceNowAndReversesFast() {
