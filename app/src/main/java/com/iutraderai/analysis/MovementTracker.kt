@@ -2,7 +2,7 @@ package com.iutraderai.analysis
 
 /**
  * Leitura visual do movimento atual. Não produz sinais de entrada;
- * as entradas são decididas pelo CandleSizePatternDetector.
+ * as previsões são decididas pelo cruzamento dos dois analisadores.
  */
 class MovementTracker {
     var direction: CandleDirection? = null
