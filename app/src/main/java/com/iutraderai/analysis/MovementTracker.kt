@@ -1,10 +1,8 @@
 package com.iutraderai.analysis
 
 /**
- * Leitura do movimento atual e detector exclusivo do padrão GIF.
- * A entrada é válida somente após deslocamento de 51px em até 6.300ms
- * na linha de preço ao vivo. Não existe detector alternativo de 270ms,
- * nem gatilho de entrada baseado em passos de candles.
+ * Leitura visual do movimento atual. Não produz sinais de entrada;
+ * as entradas são decididas pelo CandleSizePatternDetector.
  */
 class MovementTracker {
     var direction: CandleDirection? = null
@@ -13,69 +11,6 @@ class MovementTracker {
         private set
     var brusqueDirection: CandleDirection? = null
         private set
-
-    private val gifDropSamples = java.util.ArrayDeque<Pair<Long, Int>>()
-    private var gifDropTriggered = false
-    private var gifDropOriginY = 0
-    private val gifRiseSamples = java.util.ArrayDeque<Pair<Long, Int>>()
-    private var gifRiseTriggered = false
-    private var gifRiseOriginY = 0
-
-    /** Vermelho: preço cai (Y aumenta) 51px em até 6.300ms. */
-    fun onGifDropPatternPriceY(y: Int, now: Long): Boolean {
-        if (gifDropTriggered) {
-            if (y <= gifDropOriginY + 5) {
-                gifDropTriggered = false
-                gifDropSamples.clear()
-                gifDropSamples.addLast(now to y)
-                return false
-            }
-            return true
-        }
-        gifDropSamples.addLast(now to y)
-        while (gifDropSamples.isNotEmpty() &&
-            now - gifDropSamples.peekFirst().first > 6_300L) {
-            gifDropSamples.removeFirst()
-        }
-        if (gifDropSamples.isEmpty()) return false
-        val originY = gifDropSamples.minOf { it.second }
-        if (y - originY >= 51) {
-            gifDropTriggered = true
-            gifDropOriginY = originY
-            isBrusque = true
-            brusqueDirection = CandleDirection.BAIXA
-            return true
-        }
-        return false
-    }
-
-    /** Verde: preço sobe (Y diminui) 51px em até 6.300ms. */
-    fun onGifRisePatternPriceY(y: Int, now: Long): Boolean {
-        if (gifRiseTriggered) {
-            if (y >= gifRiseOriginY - 5) {
-                gifRiseTriggered = false
-                gifRiseSamples.clear()
-                gifRiseSamples.addLast(now to y)
-                return false
-            }
-            return true
-        }
-        gifRiseSamples.addLast(now to y)
-        while (gifRiseSamples.isNotEmpty() &&
-            now - gifRiseSamples.peekFirst().first > 6_300L) {
-            gifRiseSamples.removeFirst()
-        }
-        if (gifRiseSamples.isEmpty()) return false
-        val originY = gifRiseSamples.maxOf { it.second }
-        if (originY - y >= 51) {
-            gifRiseTriggered = true
-            gifRiseOriginY = originY
-            isBrusque = true
-            brusqueDirection = CandleDirection.ALTA
-            return true
-        }
-        return false
-    }
 
     var displayDirection: CandleDirection? = null
         private set
