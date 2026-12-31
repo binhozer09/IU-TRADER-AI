@@ -562,7 +562,7 @@ class CaptureService : Service() {
         val candidateSignal = when (prediction.direction) {
             NextMove.SUBIR -> TradeSignal.COMPRA
             NextMove.DESCER -> TradeSignal.VENDA
-            NextMove.AGUARDAR -> TradeSignal.AGUARDAR
+            NextMove.POSSIVEL_SUBIR, NextMove.POSSIVEL_DESCER, NextMove.AGUARDAR -> TradeSignal.AGUARDAR
         }
         signalReason = prediction.detail
         mainHandler.post { overlay?.setNextMove(prediction) }
@@ -634,13 +634,14 @@ class CaptureService : Service() {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h)
             }
-        } else if (activeEntrySignal == TradeSignal.AGUARDAR) {
+        } else if (activeEntrySignal == TradeSignal.AGUARDAR &&
+            prediction.direction == NextMove.AGUARDAR) {
             mainHandler.post { overlay?.showWaitingForEntry() }
         }
 
         if (now - lastAnalysisLogAt >= 1000) {
             lastAnalysisLogAt = now
-            LogStore.log("analisadores", "quadro #$frameCount ${w}x$h intervalo=${interval}ms região=${det.chartRegion} candles=${det.candles.size}; tendência=$trend (${reading.strength}); movimento=$movementDirection; previsão=$candidateSignal (${prediction.quality})")
+            LogStore.log("analisadores", "quadro #$frameCount ${w}x$h intervalo=${interval}ms região=${det.chartRegion} candles=${det.candles.size}; tendência=$trend (${reading.strength}); linhaPrecoDetectada=${livePriceLine != null}; movimento=$movementDirection; previsão=${prediction.direction}; sinal=$candidateSignal; leituras=${prediction.alignedSamples}/${prediction.totalSamples}; detalhe=${prediction.detail}")
         }
     }
 
