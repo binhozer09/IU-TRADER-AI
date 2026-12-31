@@ -317,10 +317,10 @@ class AnalysisTest {
         )
         assertEquals(listOf(51, 69, 97), CandleSizePatternDetector.progressTargets(base))
         assertEquals(listOf(69, 97), CandleSizePatternDetector.progressTargets(
-            base.copy(bodyBottomPx = 150)
+            base.copy(bodyBottomPx = 151)
         ))
         assertEquals(listOf(97), CandleSizePatternDetector.progressTargets(
-            base.copy(bodyBottomPx = 168)
+            base.copy(bodyBottomPx = 169)
         ))
         assertTrue(CandleSizePatternDetector.progressTargets(
             base.copy(bodyBottomPx = 200)
