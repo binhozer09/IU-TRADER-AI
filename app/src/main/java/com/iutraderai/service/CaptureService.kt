@@ -591,14 +591,7 @@ class CaptureService : Service() {
             pendingTradeSignalFrames = 0
             confirmedTradeSignal = TradeSignal.AGUARDAR
             lastLoggedTradeSignal = TradeSignal.AGUARDAR
-            neutralSignalFrames++
-            if (activeEntrySignal == TradeSignal.AGUARDAR && neutralSignalFrames >= 6) {
-                lastConsumedTradeSignal = TradeSignal.AGUARDAR
-                if (entryConsumedForCurrentPattern) {
-                    entryConsumedForCurrentPattern = false
-                    LogStore.log("sinal", "previsão anterior encerrada: tendência/movimento ficaram neutros ou divergentes")
-                }
-            }
+            neutralSignalFrames = 0
         } else {
             neutralSignalFrames = 0
             pendingTradeSignal = candidateSignal
@@ -639,6 +632,16 @@ class CaptureService : Service() {
             entryPriceAtStart = Double.NaN
             activeEntrySignal = TradeSignal.AGUARDAR
             activeEntryUntilElapsed = 0L
+            // Cada operação termina um ciclo de análise. A próxima entrada
+            // precisa de quatro novas leituras, sem herdar a confirmação anterior.
+            nextMovePredictor.reset()
+            confirmedTradeSignal = TradeSignal.AGUARDAR
+            pendingTradeSignal = TradeSignal.AGUARDAR
+            pendingTradeSignalFrames = 0
+            lastConsumedTradeSignal = TradeSignal.AGUARDAR
+            entryConsumedForCurrentPattern = false
+            lastLoggedTradeSignal = TradeSignal.AGUARDAR
+            LogStore.log("aprendizado", "ciclo encerrado; iniciando nova busca com quatro leituras de confirmação")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.clearBotMarker(force = true)
@@ -648,9 +651,7 @@ class CaptureService : Service() {
 
         // Uma entrada por previsão contínua. A linha roxa nasce na linha de preço atual.
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
-            !entryConsumedForCurrentPattern &&
             confirmedTradeSignal != TradeSignal.AGUARDAR &&
-            confirmedTradeSignal != lastConsumedTradeSignal &&
             livePriceLine != null && det.chartRegion != null) {
             val entrySignal = confirmedTradeSignal
             val entryY = livePriceLine.y
@@ -661,8 +662,6 @@ class CaptureService : Service() {
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
             activeEntryUntilElapsed = elapsedNow + 30_000L
-            lastConsumedTradeSignal = entrySignal
-            entryConsumedForCurrentPattern = true
             LogStore.log("previsão", "entrada iniciada=$entrySignal pela concordância tendência+movimento; linha roxa fixa em y=$entryY")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
