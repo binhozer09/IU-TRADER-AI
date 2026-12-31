@@ -573,7 +573,7 @@ class CaptureService : Service() {
             } else {
                 com.iutraderai.analysis.TradeSignalDecision(
                     TradeSignal.AGUARDAR,
-                    "aguardando candle atual de 51x19, 69x19 ou 97x19px (verde/vermelho)",
+                    "comparando candle em formação com padrões de 51, 69 ou 97px (verde/vermelho)",
                     0
                 )
             }
@@ -591,16 +591,16 @@ class CaptureService : Service() {
                         LogStore.log("sinal", "trava liberada: ciclo anterior terminou e uma nova análise voltou a AGUARDAR")
                     }
                 }
-            } else if (candidateSignal == pendingTradeSignal) {
-                pendingTradeSignalFrames++
-                if (pendingTradeSignalFrames >= 2) confirmedTradeSignal = candidateSignal
             } else {
+                // Reconhecimento direto do candle em formação: a comparação
+                // visual já foi feita neste quadro (altura + cor). Confirma
+                // no próprio quadro, sem esperar um segundo quadro/analisador.
                 pendingTradeSignal = candidateSignal
                 pendingTradeSignalFrames = 1
-                confirmedTradeSignal = TradeSignal.AGUARDAR
+                confirmedTradeSignal = candidateSignal
             }
             if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
-                LogStore.log("sinal", "sinal confirmado=$confirmedTradeSignal após $pendingTradeSignalFrames quadros consecutivos; motivo=" + decision.reason)
+                LogStore.log("sinal", "padrão visual reconhecido no quadro atual: sinal=$confirmedTradeSignal; motivo=" + decision.reason)
                 lastLoggedTradeSignal = confirmedTradeSignal
             }
 
@@ -635,7 +635,7 @@ class CaptureService : Service() {
             // candidato de um único quadro. Não mostra entrada prematura.
             val finalReason = if (confirmedTradeSignal == TradeSignal.AGUARDAR) {
                 if (candidateSignal == TradeSignal.AGUARDAR) decision.reason
-                else "confirmando padrão de tamanho ($pendingTradeSignalFrames/2 quadros)"
+                else "comparando candle em formação com os padrões"
             } else decision.reason
             val nextMove = NextMovePrediction(
                 direction = when (confirmedTradeSignal) {
@@ -648,7 +648,7 @@ class CaptureService : Service() {
                 detail = when (confirmedTradeSignal) {
                     TradeSignal.COMPRA -> "Candle vermelho no tamanho configurado: COMPRA para SUBIR."
                     TradeSignal.VENDA -> "Candle verde no tamanho configurado: VENDA para DESCER."
-                    TradeSignal.AGUARDAR -> "Aguardando candle de 51x19, 69x19 ou 97x19px."
+                    TradeSignal.AGUARDAR -> "Aguardando candle com altura de 51, 69 ou 97px."
                 }
             )
             val ms = (System.nanoTime() - t0) / 1_000_000
