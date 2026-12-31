@@ -229,6 +229,36 @@ class AnalysisTest {
         assertEquals("Venda: ${venda.reason}", TradeSignal.VENDA, venda.signal)
     }
 
+    @Test fun rejeitaCandleMaiorQueOPadraoDeReferencia() {
+        val candleWithReferenceBody = Candle(
+            centerX = 100, widthPx = 18, direction = CandleDirection.ALTA,
+            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
+            bodyTopPx = 100, bodyBottomPx = 150,
+            wickTopPx = 80, wickBottomPx = 180
+        )
+        // O corpo tem 51px, mas a silhueta total é 101px: não pode passar
+        // como se fosse o padrão de 51px.
+        assertNull(CandleSizePatternDetector.detectCurrent(listOf(candleWithReferenceBody)))
+
+        val oversizedBody = candleWithReferenceBody.copy(
+            bodyTopPx = 80, bodyBottomPx = 200,
+            wickTopPx = 75, wickBottomPx = 205
+        )
+        assertNull(CandleSizePatternDetector.detectCurrent(listOf(oversizedBody)))
+    }
+
+    @Test fun aceitaSomenteTamanhoDeReferenciaComPavioProporcional() {
+        val reference = Candle(
+            centerX = 100, widthPx = 18, direction = CandleDirection.ALTA,
+            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
+            bodyTopPx = 100, bodyBottomPx = 150,
+            wickTopPx = 94, wickBottomPx = 156
+        )
+        val match = CandleSizePatternDetector.detectCurrent(listOf(reference))
+        assertNotNull(match)
+        assertEquals(51, match!!.heightPx)
+    }
+
     @Test fun interpretacaoDoPadraoExigeConfluenciaDasDuasLeituras() {
         val match = CandleSizePatternDetector.Match(51, 20, CandleDirection.ALTA, TradeSignal.VENDA)
         val confirmed = CandleSizePatternDetector.interpret(match, Trend.ALTA, CandleDirection.ALTA)
