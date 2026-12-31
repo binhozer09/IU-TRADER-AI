@@ -8,7 +8,7 @@ import kotlin.math.abs
  */
 object AnalysisEngine {
 
-    const val MIN_CANDLES_FULL = 5
+    const val MIN_CANDLES_FULL = 3
 
     fun analyze(candles: List<Candle>, nowMs: Long = System.currentTimeMillis()): Reading {
         if (candles.size < 3) {
