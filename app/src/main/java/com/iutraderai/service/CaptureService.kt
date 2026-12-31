@@ -653,7 +653,7 @@ class CaptureService : Service() {
         // Uma entrada por previsão contínua. A linha roxa nasce na linha de preço atual.
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
             confirmedTradeSignal != TradeSignal.AGUARDAR &&
-            livePriceLine != null && det.chartRegion != null) {
+            livePriceLine != null && det.chartRegion != null && latestObservedPrice.isFinite() && latestObservedPrice > 0.0) {
             val entrySignal = confirmedTradeSignal
             val entryY = livePriceLine.y
             activeEntrySignal = entrySignal
