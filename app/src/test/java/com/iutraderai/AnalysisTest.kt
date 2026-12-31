@@ -237,6 +237,23 @@ class AnalysisTest {
 
 
 
+    @Test fun previsorMostraPossivelEntradaAntesDaConfirmacao() {
+        val predictor = NextMovePredictor()
+        assertEquals(NextMove.AGUARDAR, predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 0L).direction)
+        val possible = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 200L)
+        assertEquals(NextMove.POSSIVEL_SUBIR, possible.direction)
+        assertEquals(2, possible.alignedSamples)
+    }
+
+    @Test fun movimentoPermaneceDisponivelDuranteConfirmacao() {
+        val tracker = MovementTracker()
+        tracker.displayOnPriceY(100, 0L)
+        tracker.displayOnPriceY(103, 100L)
+        assertEquals(CandleDirection.BAIXA, tracker.displayOnPriceY(103, 200L))
+        assertEquals(CandleDirection.BAIXA, tracker.currentDisplay(2200L))
+        assertEquals(CandleDirection.NEUTRO, tracker.currentDisplay(2700L))
+    }
+
     @Test fun previsorUsaSomenteTendenciaEMovimentoAlinhados() {
         val predictor = NextMovePredictor()
         var result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 0L)
