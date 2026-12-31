@@ -28,7 +28,7 @@ class PriceQuoteReader {
         nowMs: Long
     ): Double? {
         if (region == null || width <= 0 || height <= 0 || pixels.size < width * height) return null
-        if (lastAttemptAt != Long.MIN_VALUE && nowMs - lastAttemptAt < 450L) {
+        if (lastAttemptAt != Long.MIN_VALUE && nowMs - lastAttemptAt < 700L) {
             return lastQuote.takeIf { it.isFinite() && nowMs - lastQuoteAt <= 1200L }
         }
         lastAttemptAt = nowMs
@@ -49,7 +49,7 @@ class PriceQuoteReader {
         try {
             val result = Tasks.await(
                 recognizer.process(InputImage.fromBitmap(bitmap, 0)),
-                700L,
+                500L,
                 TimeUnit.MILLISECONDS
             )
             val candidates = mutableListOf<Pair<Double, Int>>()
@@ -58,7 +58,7 @@ class PriceQuoteReader {
                     for (element in line.elements) {
                         val box = element.boundingBox ?: continue
                         val centerX = box.centerX()
-                        if (centerX < cropWidth * 0.35f) continue
+                        if (centerX < cropWidth * 0.58f) continue
                         val normalized = element.text
                             .replace(" ", "")
                             .replace(",", ".")
