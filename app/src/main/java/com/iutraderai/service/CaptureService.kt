@@ -29,6 +29,7 @@ import android.view.Display
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.CandleSizePatternDetector
 import com.iutraderai.analysis.CandleCloseTracker
+import com.iutraderai.analysis.CandleScaleCalibrator
 import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.ReadingHistory
@@ -108,6 +109,7 @@ class CaptureService : Service() {
     private var entryLosses = 0
     private var signalReason = "iniciando análise"
     private val candleCloseTracker = CandleCloseTracker()
+    private val candleScaleCalibrator = CandleScaleCalibrator()
     // Leituras descritivas independentes da decisão de entrada.
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
@@ -303,6 +305,7 @@ class CaptureService : Service() {
         }
         stopped = false
         candleCloseTracker.reset()
+        candleScaleCalibrator.reset()
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val proj = mpm.getMediaProjection(resultCode, data)
@@ -520,6 +523,8 @@ class CaptureService : Service() {
         }
         stallLogged = false
         val det = CandleDetector.detect(frame.pixels, w, h, exclude)
+        // Calibração invisível: a largura mediana detectada acompanha mudanças de zoom.
+        val scaleFactor = candleScaleCalibrator.observe(det.candles)
 
         // A vela mais à direita é a única acompanhada. A comparação dos tamanhos
         // evolui durante a formação, mas o sinal só pode nascer quando o tracker
@@ -543,13 +548,13 @@ class CaptureService : Service() {
         // Comparação progressiva: mantém em avaliação os próximos tamanhos
         // alcançáveis (51 -> 69 -> 97). Isso não autoriza entrada.
         val progressTargets = currentCandle?.let {
-            CandleSizePatternDetector.progressTargets(it)
+            CandleSizePatternDetector.progressTargets(it, scaleFactor)
         }.orEmpty()
 
         // A classificação final usa o último snapshot da vela fechada, nunca
         // a altura provisória da vela que ainda está sendo desenhada.
         val sizeMatch = closedCandle?.let {
-            CandleSizePatternDetector.detectCurrent(listOf(it))
+            CandleSizePatternDetector.detectCurrent(listOf(it), scaleFactor)
         }
         val closedDirection = closedCandle?.direction
             ?.takeIf { it != CandleDirection.NEUTRO }
@@ -640,7 +645,7 @@ class CaptureService : Service() {
 
         if (now - lastAnalysisLogAt >= 1000) {
             lastAnalysisLogAt = now
-            LogStore.log("detector", "quadro #$frameCount ${w}x$h intervalo=${interval}ms regiao=${det.chartRegion} candles=${det.candles.size} sinal=$candidateSignal comparando=${progressTargets.joinToString("/")}; fechado=${sizeMatch?.heightPx ?: "aguardando"}")
+            LogStore.log("detector", "quadro #$frameCount ${w}x$h intervalo=${interval}ms regiao=${det.chartRegion} candles=${det.candles.size} sinal=$candidateSignal comparando=${progressTargets.joinToString("/")}; escala=${scaleFactor}; fechado=${sizeMatch?.heightPx ?: "aguardando"}")
         }
     }
 

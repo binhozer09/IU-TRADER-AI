@@ -12,7 +12,8 @@ object CandleSizePatternDetector {
         val heightPx: Int,
         val widthPx: Int,
         val color: CandleDirection,
-        val signal: TradeSignal
+        val signal: TradeSignal,
+        val referenceHeightPx: Int = heightPx
     )
 
     data class Interpretation(
@@ -25,34 +26,29 @@ object CandleSizePatternDetector {
      * Progressively keeps the still-reachable reference sizes under comparison
      * while the live candle grows. Final authorization is done only after close.
      */
-    fun progressTargets(candle: Candle): List<Int> {
+    fun progressTargets(candle: Candle, scaleFactor: Double = 1.0): List<Int> {
         val liveHeight = candle.bodyBottomPx - candle.bodyTopPx + 1
-        return allowedHeights.filter { it >= liveHeight }
+        return allowedHeights.filter { scaledHeight(it, scaleFactor) >= liveHeight }
     }
 
-    fun detectCurrent(candles: List<Candle>): Match? {
+    fun detectCurrent(candles: List<Candle>, scaleFactor: Double = 1.0): Match? {
         val current = candles.maxByOrNull { it.centerX } ?: return null
-        // A referência define o tamanho do corpo; limita também a silhueta completa
-        // para rejeitar candles com pavios desproporcionalmente grandes.
+        // O padrão usa somente a altura do corpo. Pavios não alteram a medida.
         val height = current.bodyBottomPx - current.bodyTopPx + 1
-        if (height !in allowedHeights) return null
-        val fullHeight = current.wickBottomPx - current.wickTopPx + 1
-        val maxFullHeight = height + maxOf(12, height / 4)
-        if (fullHeight > maxFullHeight) return null
+        val referenceHeight = allowedHeights.firstOrNull {
+            scaledHeight(it, scaleFactor) == height
+        } ?: return null
         val signal = when (current.direction) {
             CandleDirection.ALTA -> TradeSignal.VENDA
             CandleDirection.BAIXA -> TradeSignal.COMPRA
             CandleDirection.NEUTRO -> return null
         }
-        return Match(height, current.widthPx, current.direction, signal)
+        return Match(height, current.widthPx, current.direction, signal, referenceHeight)
     }
 
-    /**
-     * Interpreta o padrão junto das duas leituras ao vivo.
-     * Tendência e movimento precisam confirmar a direção visual do candle
-     * reconhecido; só então é liberada a operação contrária já definida
-     * pelo padrão (verde -> VENDA, vermelho -> COMPRA).
-     */
+    private fun scaledHeight(referenceHeight: Int, scaleFactor: Double): Int =
+        kotlin.math.round(referenceHeight * scaleFactor.coerceIn(0.6, 1.8)).toInt()
+
     fun interpret(match: Match?, trend: Trend, movement: CandleDirection?): Interpretation {
         if (match == null) return Interpretation(TradeSignal.AGUARDAR, "BOT: AGUARDANDO UMA ENTRADA — nenhum padrão reconhecido.", 0)
         val trendDirection = when (trend) {
@@ -69,6 +65,6 @@ object CandleSizePatternDetector {
         val colorLabel = if (match.color == CandleDirection.ALTA) "VERDE" else "VERMELHO"
         val directionLabel = if (match.color == CandleDirection.ALTA) "ALTA / SUBINDO" else "BAIXA / DESCENDO"
         val operation = if (match.signal == TradeSignal.VENDA) "VENDA para DESCER" else "COMPRA para SUBIR"
-        return Interpretation(match.signal, "PADRÃO $colorLabel ${match.heightPx}px + tendência e movimento confirmam $directionLabel: $operation.", 95)
+        return Interpretation(match.signal, "PADRÃO $colorLabel ${match.referenceHeightPx}px (medido ${match.heightPx}px) + tendência e movimento confirmam $directionLabel: $operation.", 95)
     }
 }

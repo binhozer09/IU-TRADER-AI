@@ -236,9 +236,8 @@ class AnalysisTest {
             bodyTopPx = 100, bodyBottomPx = 150,
             wickTopPx = 80, wickBottomPx = 180
         )
-        // O corpo tem 51px, mas a silhueta total é 101px: não pode passar
-        // como se fosse o padrão de 51px.
-        assertNull(CandleSizePatternDetector.detectCurrent(listOf(candleWithReferenceBody)))
+        // O corpo tem 51px: pavios não alteram a medida do padrão.
+        assertNotNull(CandleSizePatternDetector.detectCurrent(listOf(candleWithReferenceBody)))
 
         val oversizedBody = candleWithReferenceBody.copy(
             bodyTopPx = 80, bodyBottomPx = 200,
@@ -325,6 +324,29 @@ class AnalysisTest {
         assertTrue(CandleSizePatternDetector.progressTargets(
             base.copy(bodyBottomPx = 200)
         ).isEmpty())
+    }
+
+    @Test fun calibradorAcompanhaMudancaDeZoomPelaLarguraMediana() {
+        val calibrator = CandleScaleCalibrator()
+        val base = (0 until 7).map { i ->
+            Candle(i * 30, 20, CandleDirection.ALTA, 0.4, 0.8, 0.3, 0.7, 100, 120, 94, 126)
+        }
+        assertEquals(1.0, calibrator.observe(base), 0.001)
+        val zoomed = base.map { it.copy(widthPx = 30) }
+        var factor = 1.0
+        repeat(10) { factor = calibrator.observe(zoomed) }
+        assertTrue("a escala deve acompanhar o aumento de largura: " + factor, factor > 1.4)
+        assertTrue(CandleScaleCalibrator.scaledHeight(51, factor) > 70)
+        calibrator.reset()
+        assertEquals(1.0, calibrator.currentScale(), 0.001)
+    }
+
+    @Test fun padraoUsaAlturaCorrigidaPelaCalibracao() {
+        val candle = Candle(100, 28, CandleDirection.ALTA, 0.40, 0.90, 0.30, 0.80, 100, 160, 80, 180)
+        val match = CandleSizePatternDetector.detectCurrent(listOf(candle), 1.2)
+        assertNotNull(match)
+        assertEquals(61, match!!.heightPx)
+        assertEquals(51, match.referenceHeightPx)
     }
 
     @Test fun leituraDivididaViraLateral() {
