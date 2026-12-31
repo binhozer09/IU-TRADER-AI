@@ -519,22 +519,29 @@ class CaptureService : Service() {
         stallLogged = false
         val det = CandleDetector.detect(frame.pixels, w, h, exclude)
 
-        // Somente as duas leituras visuais solicitadas. Elas não geram
-        // nem alteram o sinal de entrada, que continua baseado no padrão.
-        val visualTrend = AnalysisEngine.trendOf(det.candles)
-        val currentCandleForMovement = det.candles.maxByOrNull { it.centerX }
-        currentCandleForMovement?.let { latestObservedPrice = it.close }
-        val movementDirection = currentCandleForMovement?.let {
-            movementTracker.displayOnCandleClose(it.close, now)
-        } ?: movementTracker.currentDisplay(now)
+        // Todas as decisões usam EXCLUSIVAMENTE o candle mais à direita,
+        // que está sendo formado agora. Candles anteriores não alimentam
+        // tendência, movimento nem reconhecimento do padrão.
+        val currentCandle = det.candles.maxByOrNull { it.centerX }
+        currentCandle?.let { latestObservedPrice = it.close }
+        val currentDirection = currentCandle?.direction
+            ?.takeIf { it != CandleDirection.NEUTRO }
+        val visualTrend = when (currentDirection) {
+            CandleDirection.ALTA -> Trend.ALTA
+            CandleDirection.BAIXA -> Trend.BAIXA
+            else -> Trend.INSUFICIENTE
+        }
+        // Movimento atual vem da cor/direção do mesmo candle em formação;
+        // não compara com fechamentos de candles anteriores.
+        val movementDirection = currentDirection
         mainHandler.post {
             overlay?.setTrendAndMovement(visualTrend, movementDirection)
         }
 
-        // O padrão é obrigatório; tendência e movimento entram na
-        // interpretação e precisam confirmar a direção visual do padrão.
-        // A operação continua sendo a inversão definida pelo padrão.
-        val sizeMatch = CandleSizePatternDetector.detectCurrent(det.candles)
+        // O detector recebe somente o candle atual, nunca a série histórica.
+        val sizeMatch = CandleSizePatternDetector.detectCurrent(
+            if (currentCandle == null) emptyList() else listOf(currentCandle)
+        )
         val interpretation = CandleSizePatternDetector.interpret(
             sizeMatch, visualTrend, movementDirection
         )
