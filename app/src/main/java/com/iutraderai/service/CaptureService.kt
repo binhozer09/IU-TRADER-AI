@@ -556,29 +556,22 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            // O cérebro de entrada usa SOMENTE a linha de preço ao vivo.
-            // Não espera candles nem consulta o motor de histórico.
-            // 65px em até 270ms na queda vermelha (BAIXA) -> COMPRA/SUBIR;
-            // 68px em até 270ms na subida verde (ALTA) -> VENDA/DESCER.
-            val liveImpulseSignal = when (movementTracker.brusqueDirection) {
-                CandleDirection.BAIXA -> TradeSignal.COMPRA
-                CandleDirection.ALTA -> TradeSignal.VENDA
-                else -> TradeSignal.AGUARDAR
-            }
-            val decision = if (livePriceLine != null && movementTracker.isBrusque &&
-                liveImpulseSignal != TradeSignal.AGUARDAR) {
+            // O cérebro de entrada procura exclusivamente o padrão do GIF:
+            // a linha de preço ao vivo cai 51px em até 6.300ms.
+            // A queda (Y aumenta) gera COMPRA para a reação esperada de SUBIR.
+            // Não usa os demais candles nem o impulso antigo de 270ms.
+            val gifDropPattern = livePriceLine != null &&
+                movementTracker.onGifDropPatternPriceY(livePriceLine.y, now)
+            val decision = if (gifDropPattern) {
                 com.iutraderai.analysis.TradeSignalDecision(
-                    liveImpulseSignal,
-                    if (liveImpulseSignal == TradeSignal.COMPRA)
-                        "QUEDA BRUSCA AO VIVO: linha caiu pelo menos 65px em até 270ms (vermelho); COMPRA para SUBIR."
-                    else
-                        "SUBIDA BRUSCA AO VIVO: linha subiu pelo menos 68px em até 270ms (verde); VENDA para DESCER.",
+                    TradeSignal.COMPRA,
+                    "PADRÃO GIF: queda de pelo menos 51px em até 6.300ms pela linha de preço ao vivo; COMPRA para SUBIR.",
                     82
                 )
             } else {
                 com.iutraderai.analysis.TradeSignalDecision(
                     TradeSignal.AGUARDAR,
-                    "aguardando queda vermelha de 65px ou subida verde de 68px em até 270ms pela linha de preço",
+                    "analisando linha de preço ao vivo: aguardando queda de 51px em até 6.300ms (padrão GIF)",
                     0
                 )
             }
