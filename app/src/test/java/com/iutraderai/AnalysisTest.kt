@@ -240,7 +240,7 @@ class AnalysisTest {
     @Test fun previsorUsaSomenteTendenciaEMovimentoAlinhados() {
         val predictor = NextMovePredictor()
         var result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 0L)
-        repeat(3) { i ->
+        repeat(7) { i ->
             result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, (i + 1) * 200L)
         }
         assertEquals(NextMove.SUBIR, result.direction)
