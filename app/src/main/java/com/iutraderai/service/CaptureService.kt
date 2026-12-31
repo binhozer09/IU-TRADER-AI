@@ -28,6 +28,8 @@ import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.CandleSizePatternDetector
+import com.iutraderai.analysis.AnalysisEngine
+import com.iutraderai.analysis.MovementTracker
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.CandleDirection
@@ -99,6 +101,8 @@ class CaptureService : Service() {
     @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
     @Volatile private var activeEntryUntilElapsed = 0L
     private var signalReason = "iniciando análise"
+    // Leituras descritivas independentes da decisão de entrada.
+    private val movementTracker = MovementTracker()
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
     private var pendingResize: Runnable? = null
@@ -509,6 +513,17 @@ class CaptureService : Service() {
         }
         stallLogged = false
         val det = CandleDetector.detect(frame.pixels, w, h, exclude)
+
+        // Somente as duas leituras visuais solicitadas. Elas não geram
+        // nem alteram o sinal de entrada, que continua baseado no padrão.
+        val visualTrend = AnalysisEngine.trendOf(det.candles)
+        val currentCandleForMovement = det.candles.maxByOrNull { it.centerX }
+        val movementDirection = currentCandleForMovement?.let {
+            movementTracker.displayOnCandleClose(it.close, now)
+        } ?: movementTracker.currentDisplay(now)
+        mainHandler.post {
+            overlay?.setTrendAndMovement(visualTrend, movementDirection)
+        }
 
         // Única fonte de decisão: correspondência visual do candle atual
         // com os padrões cadastrados (altura e cor). Sem indicadores,
