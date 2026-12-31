@@ -151,13 +151,15 @@ class NextMovePredictor(
         val observed = (stats?.wins ?: 0) + (stats?.losses ?: 0)
         val winRate = if (observed > 0) (stats!!.wins.toDouble() / observed) else 0.5
 
-        // Aprendizado conservador: histórico ruim reduz a confiança e exige
-        // novas confirmações; histórico bom dá um pequeno bônus, sem garantir acerto.
-        if (stats != null && stats.losses >= 2 && stats.losses > stats.wins) {
+        // Um único erro bloqueia permanentemente esta combinação aprendida.
+        // Acertos não prendem o bot a esse padrão: ele continua avaliando
+        // combinações novas normalmente, mas nunca reutiliza uma combinação
+        // que já tenha produzido erro.
+        if (stats != null && stats.losses > 0) {
             return NextMovePrediction(
                 possible, 0,
-                reasons + "Aprendizado: ${stats!!.wins} acertos e ${stats.losses} erros neste padrão.",
-                "PREVISÃO PARA 30s INDEFINIDA: este padrão já acumulou mais erros que acertos; o bot está evitando repetir essa combinação.",
+                reasons + "Aprendizado: ${stats.wins} acertos e ${stats.losses} erros neste padrão.",
+                "PREVISÃO PARA 30s INDEFINIDA: este padrão já produziu erro; o bot não vai repetir essa combinação e continuará procurando outros padrões.",
                 aligned, agreement.size
             )
         }
