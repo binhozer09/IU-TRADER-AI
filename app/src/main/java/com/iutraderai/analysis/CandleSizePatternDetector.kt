@@ -1,7 +1,7 @@
 package com.iutraderai.analysis
 
 /**
- * Reconhece os três tamanhos de corpo pela ALTURA בלבד.
+ * Reconhece os três tamanhos de corpo somente pela ALTURA.
  * A largura é mantida apenas como informação; não bloqueia o reconhecimento.
  * A cor define a direção visual do candle; a entrada é contrária.
  */
