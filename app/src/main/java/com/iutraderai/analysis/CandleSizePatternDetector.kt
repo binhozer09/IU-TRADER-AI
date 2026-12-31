@@ -23,8 +23,13 @@ object CandleSizePatternDetector {
 
     fun detectCurrent(candles: List<Candle>): Match? {
         val current = candles.maxByOrNull { it.centerX } ?: return null
+        // A referência define o tamanho do corpo; limita também a silhueta completa
+        // para rejeitar candles com pavios desproporcionalmente grandes.
         val height = current.bodyBottomPx - current.bodyTopPx + 1
         if (height !in allowedHeights) return null
+        val fullHeight = current.wickBottomPx - current.wickTopPx + 1
+        val maxFullHeight = height + maxOf(12, height / 4)
+        if (fullHeight > maxFullHeight) return null
         val signal = when (current.direction) {
             CandleDirection.ALTA -> TradeSignal.VENDA
             CandleDirection.BAIXA -> TradeSignal.COMPRA
