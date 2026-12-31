@@ -556,22 +556,27 @@ class CaptureService : Service() {
                     LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
                 }
             }
-            // O cérebro de entrada procura exclusivamente o padrão do GIF:
-            // a linha de preço ao vivo cai 51px em até 6.300ms.
-            // A queda (Y aumenta) gera COMPRA para a reação esperada de SUBIR.
+            // O cérebro de entrada procura exclusivamente os dois padrões GIF
+            // na linha de preço ao vivo: vermelho = queda; verde = subida.
             // Não usa os demais candles nem o impulso antigo de 270ms.
             val gifDropPattern = livePriceLine != null &&
                 movementTracker.onGifDropPatternPriceY(livePriceLine.y, now)
-            val decision = if (gifDropPattern) {
-                com.iutraderai.analysis.TradeSignalDecision(
+            val gifRisePattern = livePriceLine != null &&
+                movementTracker.onGifRisePatternPriceY(livePriceLine.y, now)
+            val decision = when {
+                gifDropPattern -> com.iutraderai.analysis.TradeSignalDecision(
                     TradeSignal.COMPRA,
-                    "PADRÃO GIF: queda de pelo menos 51px em até 6.300ms pela linha de preço ao vivo; COMPRA para SUBIR.",
+                    "PADRÃO GIF VERMELHO: queda de pelo menos 51px em até 6.300ms; COMPRA para SUBIR.",
                     82
                 )
-            } else {
-                com.iutraderai.analysis.TradeSignalDecision(
+                gifRisePattern -> com.iutraderai.analysis.TradeSignalDecision(
+                    TradeSignal.VENDA,
+                    "PADRÃO GIF VERDE: subida de pelo menos 51px em até 6.300ms; VENDA para DESCER.",
+                    82
+                )
+                else -> com.iutraderai.analysis.TradeSignalDecision(
                     TradeSignal.AGUARDAR,
-                    "analisando linha de preço ao vivo: aguardando queda de 51px em até 6.300ms (padrão GIF)",
+                    "analisando os padrões GIF ao vivo: aguardando queda vermelha ou subida verde de 51px em até 6.300ms",
                     0
                 )
             }
