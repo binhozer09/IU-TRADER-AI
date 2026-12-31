@@ -107,6 +107,9 @@ class CaptureService : Service() {
     @Volatile private var latestObservedPrice = Double.NaN
     private var entryPriceAtStart = Double.NaN
     private var entrySignalAtStart = TradeSignal.AGUARDAR
+    private var entryTrendAtStart = Trend.INSUFICIENTE
+    private var entryMovementAtStart: CandleDirection? = null
+    private var entryStrengthAtStart = com.iutraderai.analysis.TrendStrength.INDEFINIDA
     private var entryWins = 0
     private var entryLosses = 0
     private var signalReason = "iniciando análise"
@@ -311,6 +314,9 @@ class CaptureService : Service() {
         movementTracker.reset()
         trendStabilizer.reset()
         nextMovePredictor.reset()
+        nextMovePredictor.restoreLearning(
+            getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE).getString("outcomes", "") ?: ""
+        )
         neutralSignalFrames = 0
         latestObservedPrice = Double.NaN
         try {
@@ -606,8 +612,20 @@ class CaptureService : Service() {
                 TradeSignal.VENDA -> finalPrice < entryPriceAtStart
                 else -> false
             }
-            if (won) entryWins++ else entryLosses++
-            LogStore.log("resultado", "ciclo 30s finalizado: " + (if (won) "ACERTO" else "ERRO") + "; previsão=$finishedSignal preçoInicial=$entryPriceAtStart preçoFinal=$finalPrice; acertos=$entryWins erros=$entryLosses")
+            val validResult = !entryPriceAtStart.isNaN() && !finalPrice.isNaN()
+            if (validResult) {
+                if (won) entryWins++ else entryLosses++
+                nextMovePredictor.recordOutcome(
+                    entryTrendAtStart, entryMovementAtStart, entryStrengthAtStart, won
+                )
+                getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
+                    .edit().putString("outcomes", nextMovePredictor.exportLearning()).apply()
+                LogStore.log("aprendizado", "resultado aprendido: " + (if (won) "ACERTO — reforçando este padrão" else "ERRO — reduzindo confiança neste padrão") +
+                    "; tendência=$entryTrendAtStart movimento=$entryMovementAtStart força=$entryStrengthAtStart")
+            } else {
+                LogStore.log("aprendizado", "resultado não aprendido: preço inicial/final inválido; não foi contado como erro")
+            }
+            LogStore.log("resultado", "ciclo 30s finalizado: " + (if (validResult && won) "ACERTO" else if (validResult) "ERRO" else "SEM DADO") + "; previsão=$finishedSignal preçoInicial=$entryPriceAtStart preçoFinal=$finalPrice; acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
             activeEntrySignal = TradeSignal.AGUARDAR
@@ -630,6 +648,9 @@ class CaptureService : Service() {
             activeEntrySignal = entrySignal
             entrySignalAtStart = entrySignal
             entryPriceAtStart = livePriceLine.normalizedPrice
+            entryTrendAtStart = trend
+            entryMovementAtStart = movementDirection
+            entryStrengthAtStart = reading.strength
             activeEntryUntilElapsed = elapsedNow + 30_000L
             lastConsumedTradeSignal = entrySignal
             entryConsumedForCurrentPattern = true
