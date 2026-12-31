@@ -24,35 +24,60 @@ class MovementTracker {
     // Padrão visual enviado pelo usuário: queda de 51px em até 6.300ms.
     // Y cresce para baixo. Mantém amostras recentes da linha de preço ao vivo,
     // sem consultar candles históricos ou candles vizinhos.
-    private val gifPatternSamples = java.util.ArrayDeque<Pair<Long, Int>>()
-    private var gifPatternTriggered = false
-    private var gifPatternOriginY = 0
+    private val gifDropSamples = java.util.ArrayDeque<Pair<Long, Int>>()
+    private var gifDropTriggered = false
+    private var gifDropOriginY = 0
+    private val gifRiseSamples = java.util.ArrayDeque<Pair<Long, Int>>()
+    private var gifRiseTriggered = false
+    private var gifRiseOriginY = 0
 
+    /** Vermelho: preço cai (Y aumenta) 51px em até 6.300ms. */
     fun onGifDropPatternPriceY(y: Int, now: Long): Boolean {
-        if (gifPatternTriggered) {
-            // Rearma somente depois que o preço volta próximo da origem
-            // da queda; impede entradas repetidas no mesmo movimento.
-            if (y <= gifPatternOriginY + 5) {
-                gifPatternTriggered = false
-                gifPatternSamples.clear()
-                gifPatternSamples.addLast(now to y)
+        if (gifDropTriggered) {
+            if (y <= gifDropOriginY + 5) {
+                gifDropTriggered = false
+                gifDropSamples.clear()
+                gifDropSamples.addLast(now to y)
                 return false
             }
             return true
         }
-
-        gifPatternSamples.addLast(now to y)
-        while (gifPatternSamples.isNotEmpty() &&
-            now - gifPatternSamples.peekFirst().first > 6_300L) {
-            gifPatternSamples.removeFirst()
+        gifDropSamples.addLast(now to y)
+        while (gifDropSamples.isNotEmpty() &&
+            now - gifDropSamples.peekFirst().first > 6_300L) {
+            gifDropSamples.removeFirst()
         }
+        if (gifDropSamples.isEmpty()) return false
+        val originY = gifDropSamples.minOf { it.second }
+        if (y - originY >= 51) {
+            gifDropTriggered = true
+            gifDropOriginY = originY
+            return true
+        }
+        return false
+    }
 
-        if (gifPatternSamples.isEmpty()) return false
-        val originY = gifPatternSamples.minOf { it.second }
-        val dropPixels = y - originY
-        if (dropPixels >= 51) {
-            gifPatternTriggered = true
-            gifPatternOriginY = originY
+    /** Verde: preço sobe (Y diminui) 51px em até 6.300ms. */
+    fun onGifRisePatternPriceY(y: Int, now: Long): Boolean {
+        if (gifRiseTriggered) {
+            if (y >= gifRiseOriginY - 5) {
+                gifRiseTriggered = false
+                gifRiseSamples.clear()
+                gifRiseSamples.addLast(now to y)
+                return false
+            }
+            return true
+        }
+        gifRiseSamples.addLast(now to y)
+        while (gifRiseSamples.isNotEmpty() &&
+            now - gifRiseSamples.peekFirst().first > 6_300L) {
+            gifRiseSamples.removeFirst()
+        }
+        if (gifRiseSamples.isEmpty()) return false
+        val originY = gifRiseSamples.maxOf { it.second }
+        if (originY - y >= 51) {
+            gifRiseTriggered = true
+            gifRiseOriginY = originY
             return true
         }
         return false
