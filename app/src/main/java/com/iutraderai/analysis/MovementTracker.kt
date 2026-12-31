@@ -22,8 +22,8 @@ class MovementTracker {
         val anchor = displayAnchorY
         if (anchor == null) { displayAnchorY = y; return currentDisplay(now) }
         val delta = y - anchor
-        if (kotlin.math.abs(delta) > 120) { displayAnchorY = y; return currentDisplay(now) }
-        if (kotlin.math.abs(delta) >= 2) {
+        if (kotlin.math.abs(delta) > 120) { displayAnchorY = y; displayDirection = CandleDirection.NEUTRO; displayLastEventAt = 0L; return currentDisplay(now) }
+        if (kotlin.math.abs(delta) >= 1) {
             displayDirection = if (delta < 0) CandleDirection.ALTA else CandleDirection.BAIXA
             displayAnchorY = y
             displayLastEventAt = now
@@ -45,7 +45,7 @@ class MovementTracker {
     }
 
     fun currentDisplay(now: Long): CandleDirection? {
-        if (displayLastEventAt > 0L && now - displayLastEventAt >= 1_800L) {
+        if (displayLastEventAt > 0L && now - displayLastEventAt >= 500L) {
             displayDirection = CandleDirection.NEUTRO
             displayLastEventAt = 0L
             displayAnchorY = null
