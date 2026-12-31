@@ -302,6 +302,7 @@ class CaptureService : Service() {
             teardownProjection("reinício com nova autorização")
         }
         stopped = false
+        candleCloseTracker.reset()
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val proj = mpm.getMediaProjection(resultCode, data)
