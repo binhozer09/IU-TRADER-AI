@@ -29,10 +29,10 @@ import android.view.Display
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.CandleSizePatternDetector
 import com.iutraderai.analysis.AnalysisEngine
-import com.iutraderai.analysis.MovementTracker
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.CandleDirection
+import com.iutraderai.analysis.Trend
 import com.iutraderai.analysis.TradeSignal
 import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
@@ -107,7 +107,6 @@ class CaptureService : Service() {
     private var entryLosses = 0
     private var signalReason = "iniciando análise"
     // Leituras descritivas independentes da decisão de entrada.
-    private val movementTracker = MovementTracker()
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
     private var pendingResize: Runnable? = null
