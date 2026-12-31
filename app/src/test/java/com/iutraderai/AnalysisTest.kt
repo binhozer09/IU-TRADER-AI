@@ -229,125 +229,45 @@ class AnalysisTest {
         assertEquals("Venda: ${venda.reason}", TradeSignal.VENDA, venda.signal)
     }
 
-    @Test fun rejeitaCandleMaiorQueOPadraoDeReferencia() {
-        val candleWithReferenceBody = Candle(
-            centerX = 100, widthPx = 18, direction = CandleDirection.ALTA,
-            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
-            bodyTopPx = 100, bodyBottomPx = 150,
-            wickTopPx = 80, wickBottomPx = 180
-        )
-        // O corpo tem 51px: pavios não alteram a medida do padrão.
-        assertNotNull(CandleSizePatternDetector.detectCurrent(listOf(candleWithReferenceBody)))
 
-        val oversizedBody = candleWithReferenceBody.copy(
-            bodyTopPx = 80, bodyBottomPx = 200,
-            wickTopPx = 75, wickBottomPx = 205
-        )
-        assertNull(CandleSizePatternDetector.detectCurrent(listOf(oversizedBody)))
-    }
 
-    @Test fun somenteOCandleMaisRecentePodeGerarCorrespondencia() {
-        val olderReference = Candle(
-            centerX = 100, widthPx = 18, direction = CandleDirection.ALTA,
-            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
-            bodyTopPx = 100, bodyBottomPx = 150,
-            wickTopPx = 94, wickBottomPx = 156
-        )
-        val currentOversized = olderReference.copy(
-            centerX = 200,
-            bodyTopPx = 80, bodyBottomPx = 220,
-            wickTopPx = 75, wickBottomPx = 225
-        )
-        // Um padrão antigo válido não pode autorizar entrada no candle atual gigante.
-        assertNull(CandleSizePatternDetector.detectCurrent(listOf(olderReference, currentOversized)))
-    }
 
-    @Test fun aceitaSomenteTamanhoDeReferenciaComPavioProporcional() {
-        val reference = Candle(
-            centerX = 100, widthPx = 18, direction = CandleDirection.ALTA,
-            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
-            bodyTopPx = 100, bodyBottomPx = 150,
-            wickTopPx = 94, wickBottomPx = 156
-        )
-        val match = CandleSizePatternDetector.detectCurrent(listOf(reference))
-        assertNotNull(match)
-        assertEquals(51, match!!.heightPx)
-    }
 
-    @Test fun interpretacaoDoPadraoExigeConfluenciaDasDuasLeituras() {
-        val match = CandleSizePatternDetector.Match(51, 20, CandleDirection.ALTA, TradeSignal.VENDA)
-        val confirmed = CandleSizePatternDetector.interpret(match, Trend.ALTA, CandleDirection.ALTA)
-        assertEquals(TradeSignal.VENDA, confirmed.signal)
-        assertEquals(95, confirmed.confidence)
-        val missingMovement = CandleSizePatternDetector.interpret(match, Trend.ALTA, CandleDirection.NEUTRO)
-        assertEquals(TradeSignal.AGUARDAR, missingMovement.signal)
-        val conflictingTrend = CandleSizePatternDetector.interpret(match, Trend.BAIXA, CandleDirection.ALTA)
-        assertEquals(TradeSignal.AGUARDAR, conflictingTrend.signal)
-        val noPattern = CandleSizePatternDetector.interpret(null, Trend.ALTA, CandleDirection.ALTA)
-        assertEquals(TradeSignal.AGUARDAR, noPattern.signal)
-    }
 
-    @Test fun entradaSoEhLiberadaQuandoUmaNovaVelaComeca() {
-        val tracker = CandleCloseTracker()
-        val first = Candle(
-            centerX = 100, widthPx = 19, direction = CandleDirection.ALTA,
-            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
-            bodyTopPx = 100, bodyBottomPx = 150,
-            wickTopPx = 94, wickBottomPx = 156
-        )
-        val firstGrowing = first.copy(bodyBottomPx = 168, wickBottomPx = 174, close = 0.84)
-        val next = first.copy(centerX = 120, bodyTopPx = 110, bodyBottomPx = 178)
-        assertNull(tracker.observe(first))
-        assertNull(tracker.observe(firstGrowing))
-        // Atingir 51px/69px durante a formação não fecha nem libera a entrada.
-        assertEquals(69, firstGrowing.bodyBottomPx - firstGrowing.bodyTopPx + 1)
-        val closed = tracker.observe(next)
-        assertNotNull(closed)
-        assertEquals(69, closed!!.bodyBottomPx - closed.bodyTopPx + 1)
-        assertNull(tracker.observe(next.copy(bodyBottomPx = 190)))
-    }
 
-    @Test fun comparacaoProgressivaMantemOsProximosTamanhos() {
-        val base = Candle(
-            centerX = 100, widthPx = 19, direction = CandleDirection.ALTA,
-            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
-            bodyTopPx = 100, bodyBottomPx = 120,
-            wickTopPx = 94, wickBottomPx = 126
-        )
-        assertEquals(listOf(51, 69, 97), CandleSizePatternDetector.progressTargets(base))
-        assertEquals(listOf(69, 97), CandleSizePatternDetector.progressTargets(
-            base.copy(bodyBottomPx = 151)
-        ))
-        assertEquals(listOf(97), CandleSizePatternDetector.progressTargets(
-            base.copy(bodyBottomPx = 169)
-        ))
-        assertTrue(CandleSizePatternDetector.progressTargets(
-            base.copy(bodyBottomPx = 200)
-        ).isEmpty())
-    }
 
-    @Test fun calibradorAcompanhaMudancaDeZoomPelaLarguraMediana() {
-        val calibrator = CandleScaleCalibrator()
-        val base = (0 until 7).map { i ->
-            Candle(i * 30, 20, CandleDirection.ALTA, 0.4, 0.8, 0.3, 0.7, 100, 120, 94, 126)
+
+    @Test fun previsorUsaSomenteTendenciaEMovimentoAlinhados() {
+        val predictor = NextMovePredictor()
+        var result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, 0L)
+        repeat(3) { i ->
+            result = predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FORTE, (i + 1) * 200L)
         }
-        assertEquals(1.0, calibrator.observe(base), 0.001)
-        val zoomed = base.map { it.copy(widthPx = 30) }
-        var factor = 1.0
-        repeat(10) { factor = calibrator.observe(zoomed) }
-        assertTrue("a escala deve acompanhar o aumento de largura: " + factor, factor > 1.4)
-        assertTrue(CandleScaleCalibrator.scaledHeight(51, factor) > 70)
-        calibrator.reset()
-        assertEquals(1.0, calibrator.currentScale(), 0.001)
+        assertEquals(NextMove.SUBIR, result.direction)
+        assertTrue(result.quality >= 80)
     }
 
-    @Test fun padraoUsaAlturaCorrigidaPelaCalibracao() {
-        val candle = Candle(100, 28, CandleDirection.ALTA, 0.40, 0.90, 0.30, 0.80, 100, 160, 80, 180)
-        val match = CandleSizePatternDetector.detectCurrent(listOf(candle), 1.2)
-        assertNotNull(match)
-        assertEquals(61, match!!.heightPx)
-        assertEquals(51, match.referenceHeightPx)
+    @Test fun previsorAguardaQuandoTendenciaEMovimentoDivergem() {
+        val predictor = NextMovePredictor()
+        repeat(8) { i ->
+            predictor.evaluate(Trend.ALTA, CandleDirection.BAIXA, TrendStrength.FORTE, i * 200L)
+        }
+        val result = predictor.evaluate(Trend.ALTA, CandleDirection.BAIXA, TrendStrength.FORTE, 1800L)
+        assertEquals(NextMove.AGUARDAR, result.direction)
     }
+
+    @Test fun previsorAguardaQuandoTendenciaEstaFracaOuMovimentoAusente() {
+        val predictor = NextMovePredictor()
+        repeat(8) { i ->
+            predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FRACA, i * 200L)
+        }
+        assertEquals(NextMove.AGUARDAR,
+            predictor.evaluate(Trend.ALTA, CandleDirection.ALTA, TrendStrength.FRACA, 1800L).direction)
+        predictor.reset()
+        assertEquals(NextMove.AGUARDAR,
+            predictor.evaluate(Trend.ALTA, null, TrendStrength.FORTE, 0L).direction)
+    }
+
 
     @Test fun leituraDivididaViraLateral() {
         val st = TrendStabilizer()

@@ -31,6 +31,17 @@ class MovementTracker {
         return currentDisplay(now)
     }
 
+    @Synchronized
+    fun reset() {
+        direction = null
+        isBrusque = false
+        brusqueDirection = null
+        displayDirection = null
+        displayAnchorY = null
+        displayAnchorClose = null
+        displayLastEventAt = 0L
+    }
+
     /** Fallback exclusivamente visual; nunca gera sinal de entrada. */
     fun displayOnCandleClose(close: Double, now: Long): CandleDirection? {
         val anchor = displayAnchorClose
@@ -45,7 +56,7 @@ class MovementTracker {
     }
 
     fun currentDisplay(now: Long): CandleDirection? {
-        if (displayLastEventAt > 0L && now - displayLastEventAt >= 500L) {
+        if (displayLastEventAt > 0L && now - displayLastEventAt >= 1000L) {
             displayDirection = CandleDirection.NEUTRO
             displayLastEventAt = 0L
             displayAnchorY = null
