@@ -28,6 +28,7 @@ import android.provider.Settings
 import android.view.Display
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.CandleSizePatternDetector
+import com.iutraderai.analysis.CandleCloseTracker
 import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.FrameBuffer
 import com.iutraderai.analysis.ReadingHistory
@@ -106,6 +107,7 @@ class CaptureService : Service() {
     private var entryWins = 0
     private var entryLosses = 0
     private var signalReason = "iniciando análise"
+    private val candleCloseTracker = CandleCloseTracker()
     // Leituras descritivas independentes da decisão de entrada.
     @Volatile private var stopped = false        // parada total (janela fecha)
     @Volatile private var projectionAlive = false
@@ -518,11 +520,13 @@ class CaptureService : Service() {
         stallLogged = false
         val det = CandleDetector.detect(frame.pixels, w, h, exclude)
 
-        // Todas as decisões usam EXCLUSIVAMENTE o candle mais à direita,
-        // que está sendo formado agora. Candles anteriores não alimentam
-        // tendência, movimento nem reconhecimento do padrão.
+        // A vela mais à direita é a única acompanhada. A comparação dos tamanhos
+        // evolui durante a formação, mas o sinal só pode nascer quando o tracker
+        // detectar que uma nova vela começou (fechamento da anterior).
         val currentCandle = det.candles.maxByOrNull { it.centerX }
         currentCandle?.let { latestObservedPrice = it.close }
+        val closedCandle = candleCloseTracker.observe(currentCandle)
+
         val currentDirection = currentCandle?.direction
             ?.takeIf { it != CandleDirection.NEUTRO }
         val visualTrend = when (currentDirection) {
@@ -530,20 +534,34 @@ class CaptureService : Service() {
             CandleDirection.BAIXA -> Trend.BAIXA
             else -> Trend.INSUFICIENTE
         }
-        // Movimento atual vem da cor/direção do mesmo candle em formação;
-        // não compara com fechamentos de candles anteriores.
         val movementDirection = currentDirection
         mainHandler.post {
             overlay?.setTrendAndMovement(visualTrend, movementDirection)
         }
 
-        // O detector recebe somente o candle atual, nunca a série histórica.
-        val sizeMatch = CandleSizePatternDetector.detectCurrent(
-            if (currentCandle == null) emptyList() else listOf(currentCandle)
-        )
-        val interpretation = CandleSizePatternDetector.interpret(
-            sizeMatch, visualTrend, movementDirection
-        )
+        // Comparação progressiva: mantém em avaliação os próximos tamanhos
+        // alcançáveis (51 -> 69 -> 97). Isso não autoriza entrada.
+        val progressTargets = currentCandle?.let {
+            CandleSizePatternDetector.progressTargets(it)
+        }.orEmpty()
+
+        // A classificação final usa o último snapshot da vela fechada, nunca
+        // a altura provisória da vela que ainda está sendo desenhada.
+        val sizeMatch = closedCandle?.let {
+            CandleSizePatternDetector.detectCurrent(listOf(it))
+        }
+        val closedDirection = closedCandle?.direction
+            ?.takeIf { it != CandleDirection.NEUTRO }
+        val closedTrend = when (closedDirection) {
+            CandleDirection.ALTA -> Trend.ALTA
+            CandleDirection.BAIXA -> Trend.BAIXA
+            else -> Trend.INSUFICIENTE
+        }
+        val interpretation = if (closedCandle == null) {
+            CandleSizePatternDetector.interpret(null, Trend.INSUFICIENTE, null)
+        } else {
+            CandleSizePatternDetector.interpret(sizeMatch, closedTrend, closedDirection)
+        }
         val decision = com.iutraderai.analysis.TradeSignalDecision(
             interpretation.signal, interpretation.reason, interpretation.confidence
         )
@@ -597,7 +615,7 @@ class CaptureService : Service() {
             !entryConsumedForCurrentPattern &&
             confirmedTradeSignal != TradeSignal.AGUARDAR &&
             confirmedTradeSignal != lastConsumedTradeSignal && det.chartRegion != null) {
-            val candle = det.candles.maxByOrNull { it.centerX }
+            val candle = closedCandle
             val entryY = candle?.let {
                 (det.chartRegion.bottom - 1 - it.close.coerceIn(0.0, 1.0) * (det.chartRegion.height - 1)).toInt()
             }
@@ -621,7 +639,7 @@ class CaptureService : Service() {
 
         if (now - lastAnalysisLogAt >= 1000) {
             lastAnalysisLogAt = now
-            LogStore.log("detector", "quadro #$frameCount ${w}x$h intervalo=${interval}ms regiao=${det.chartRegion} candles=${det.candles.size} sinal=$candidateSignal padrao=${sizeMatch?.heightPx ?: "aguardando"}")
+            LogStore.log("detector", "quadro #$frameCount ${w}x$h intervalo=${interval}ms regiao=${det.chartRegion} candles=${det.candles.size} sinal=$candidateSignal comparando=${progressTargets.joinToString("/")}; fechado=${sizeMatch?.heightPx ?: "aguardando"}")
         }
     }
 
