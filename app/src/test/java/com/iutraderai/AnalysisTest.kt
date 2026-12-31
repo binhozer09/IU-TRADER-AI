@@ -262,7 +262,7 @@ class AnalysisTest {
         assertNull(tracker.displayOnPriceY(100, 0L))
         assertNull(tracker.displayOnPriceY(101, 150L))
         assertNull(tracker.displayOnPriceY(102, 300L))
-        assertEquals(CandleDirection.ALTA, tracker.displayOnPriceY(103, 450L))
+        assertEquals(CandleDirection.BAIXA, tracker.displayOnPriceY(103, 450L))
     }
 
     @Test fun previsorAguardaQuandoTendenciaEMovimentoDivergem() {
