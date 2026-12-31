@@ -29,6 +29,7 @@ import android.view.Display
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.CandleSizePatternDetector
 import com.iutraderai.analysis.FrameBuffer
+import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.CandleDirection
 import com.iutraderai.analysis.TradeSignal
 import com.iutraderai.log.LogStore
@@ -69,6 +70,8 @@ class CaptureService : Service() {
         const val EXTRA_RESULT_DATA = "resultData"
         const val ACTION_STOP = "com.iutraderai.STOP"
         @Volatile var running = false
+        val history = ReadingHistory() // Mantido apenas para compatibilidade com a tela principal; não recebe análises.
+        @Volatile var lastSummary: String = "Captura parada."
     }
 
     private var projection: MediaProjection? = null
@@ -303,6 +306,7 @@ class CaptureService : Service() {
                     LogStore.log("captura", "MediaProjection encerrada pelo sistema; janela mantida visivel com aviso")
                     projectionAlive = false
                     running = false
+                    lastSummary = "Captura encerrada pelo sistema. Inicie a captura de novo no app."
                     mainHandler.post {
                         overlay?.setStatus("Captura encerrada pelo sistema.\nAbra o IU TRADER AI e inicie a captura de novo.")
                         overlay?.ensureVisible("projeção encerrada pelo sistema")
@@ -350,6 +354,7 @@ class CaptureService : Service() {
             mainHandler.postDelayed(watchdog, 2500)
             projectionAlive = true
             running = true
+            lastSummary = "Captura ativa — BOT: AGUARDANDO UMA ENTRADA."
             LogStore.log("captura", "iniciada em ${w}x$h (paisagem=${w > h}) dpi=$densityDpi sdk=${Build.VERSION.SDK_INT}")
         } catch (t: Throwable) {
             LogStore.logError("captura", "falha ao iniciar captura", t)
