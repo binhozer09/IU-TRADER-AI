@@ -57,3 +57,4 @@ object CandleSizePatternDetector {
         val operation = if (match.signal == TradeSignal.VENDA) "VENDA para DESCER" else "COMPRA para SUBIR"
         return Interpretation(match.signal, "PADRÃO $colorLabel ${match.heightPx}px + tendência e movimento confirmam $directionLabel: $operation.", 95)
     }
+}
