@@ -247,6 +247,22 @@ class AnalysisTest {
         assertNull(CandleSizePatternDetector.detectCurrent(listOf(oversizedBody)))
     }
 
+    @Test fun somenteOCandleMaisRecentePodeGerarCorrespondencia() {
+        val olderReference = Candle(
+            centerX = 100, widthPx = 18, direction = CandleDirection.ALTA,
+            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
+            bodyTopPx = 100, bodyBottomPx = 150,
+            wickTopPx = 94, wickBottomPx = 156
+        )
+        val currentOversized = olderReference.copy(
+            centerX = 200,
+            bodyTopPx = 80, bodyBottomPx = 220,
+            wickTopPx = 75, wickBottomPx = 225
+        )
+        // Um padrão antigo válido não pode autorizar entrada no candle atual gigante.
+        assertNull(CandleSizePatternDetector.detectCurrent(listOf(olderReference, currentOversized)))
+    }
+
     @Test fun aceitaSomenteTamanhoDeReferenciaComPavioProporcional() {
         val reference = Candle(
             centerX = 100, widthPx = 18, direction = CandleDirection.ALTA,
