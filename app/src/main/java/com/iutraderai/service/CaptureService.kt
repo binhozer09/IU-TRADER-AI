@@ -99,6 +99,8 @@ class CaptureService : Service() {
     private var confirmedTradeSignal = TradeSignal.AGUARDAR
     private var lastLoggedTradeSignal = TradeSignal.AGUARDAR
     private var lastConsumedTradeSignal = TradeSignal.AGUARDAR
+    // One entry per continuous pattern. Rearms only after the 30s cycle ends and a fresh neutral analysis is seen.
+    @Volatile private var entryConsumedForCurrentPattern = false
     @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
     @Volatile private var activeEntryUntilElapsed = 0L
     private var signalReason = "iniciando análise"
@@ -587,7 +589,13 @@ class CaptureService : Service() {
                 pendingTradeSignalFrames = 0
                 confirmedTradeSignal = TradeSignal.AGUARDAR
                 lastLoggedTradeSignal = TradeSignal.AGUARDAR
-                if (activeEntrySignal == TradeSignal.AGUARDAR) lastConsumedTradeSignal = TradeSignal.AGUARDAR
+                if (activeEntrySignal == TradeSignal.AGUARDAR) {
+                    lastConsumedTradeSignal = TradeSignal.AGUARDAR
+                    if (entryConsumedForCurrentPattern) {
+                        entryConsumedForCurrentPattern = false
+                        LogStore.log("sinal", "trava liberada: ciclo anterior terminou e uma nova análise voltou a AGUARDAR")
+                    }
+                }
             } else if (candidateSignal == pendingTradeSignal) {
                 pendingTradeSignalFrames++
                 if (pendingTradeSignalFrames >= 2) confirmedTradeSignal = candidateSignal
@@ -612,6 +620,7 @@ class CaptureService : Service() {
                 }
             }
             if (activeEntrySignal == TradeSignal.AGUARDAR &&
+                !entryConsumedForCurrentPattern &&
                 confirmedTradeSignal != TradeSignal.AGUARDAR &&
                 confirmedTradeSignal != lastConsumedTradeSignal && det.chartRegion != null) {
                 val entryY = livePriceLine?.y ?: det.candles.maxByOrNull { it.centerX }?.let { candle ->
@@ -622,7 +631,8 @@ class CaptureService : Service() {
                     activeEntrySignal = entrySignal
                     activeEntryUntilElapsed = elapsedNow + 30_000L
                     lastConsumedTradeSignal = entrySignal
-                    LogStore.log("sinal", "entrada iniciada=$entrySignal; linha roxa fixa em y=$entryY por 30s; motivo=${decision.reason}")
+                    entryConsumedForCurrentPattern = true
+                    LogStore.log("sinal", "entrada única iniciada=$entrySignal; trava contra repetição ativada; nova entrada só após 30s e nova análise neutra; linha roxa fixa em y=$entryY; motivo=${decision.reason}")
                     mainHandler.post { overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h) }
                 }
             }
