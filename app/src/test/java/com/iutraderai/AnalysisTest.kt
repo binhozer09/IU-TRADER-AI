@@ -288,6 +288,45 @@ class AnalysisTest {
         assertEquals(TradeSignal.AGUARDAR, noPattern.signal)
     }
 
+    @Test fun entradaSoEhLiberadaQuandoUmaNovaVelaComeca() {
+        val tracker = CandleCloseTracker()
+        val first = Candle(
+            centerX = 100, widthPx = 19, direction = CandleDirection.ALTA,
+            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
+            bodyTopPx = 100, bodyBottomPx = 150,
+            wickTopPx = 94, wickBottomPx = 156
+        )
+        val firstGrowing = first.copy(bodyBottomPx = 168, wickBottomPx = 174, close = 0.84)
+        val next = first.copy(centerX = 120, bodyTopPx = 110, bodyBottomPx = 178)
+        assertNull(tracker.observe(first))
+        assertNull(tracker.observe(firstGrowing))
+        // Atingir 51px/69px durante a formação não fecha nem libera a entrada.
+        assertEquals(69, firstGrowing.bodyBottomPx - firstGrowing.bodyTopPx + 1)
+        val closed = tracker.observe(next)
+        assertNotNull(closed)
+        assertEquals(69, closed!!.bodyBottomPx - closed.bodyTopPx + 1)
+        assertNull(tracker.observe(next.copy(bodyBottomPx = 190)))
+    }
+
+    @Test fun comparacaoProgressivaMantemOsProximosTamanhos() {
+        val base = Candle(
+            centerX = 100, widthPx = 19, direction = CandleDirection.ALTA,
+            open = 0.40, high = 0.90, low = 0.30, close = 0.80,
+            bodyTopPx = 100, bodyBottomPx = 120,
+            wickTopPx = 94, wickBottomPx = 126
+        )
+        assertEquals(listOf(51, 69, 97), CandleSizePatternDetector.progressTargets(base))
+        assertEquals(listOf(69, 97), CandleSizePatternDetector.progressTargets(
+            base.copy(bodyBottomPx = 150)
+        ))
+        assertEquals(listOf(97), CandleSizePatternDetector.progressTargets(
+            base.copy(bodyBottomPx = 168)
+        ))
+        assertTrue(CandleSizePatternDetector.progressTargets(
+            base.copy(bodyBottomPx = 200)
+        ).isEmpty())
+    }
+
     @Test fun leituraDivididaViraLateral() {
         val st = TrendStabilizer()
         assertEquals(Trend.LATERAL, st.next(Trend.ALTA, 0.05))
