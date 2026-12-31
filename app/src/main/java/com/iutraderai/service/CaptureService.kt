@@ -26,16 +26,10 @@ import android.os.SystemClock
 import android.os.Process
 import android.provider.Settings
 import android.view.Display
-import com.iutraderai.analysis.AnalysisEngine
 import com.iutraderai.analysis.CandleDetector
 import com.iutraderai.analysis.CandleSizePatternDetector
 import com.iutraderai.analysis.FrameBuffer
-import com.iutraderai.analysis.NextMovePrediction
-import com.iutraderai.analysis.LivePriceLineDetector
-import com.iutraderai.analysis.MovementTracker
 import com.iutraderai.analysis.CandleDirection
-import com.iutraderai.analysis.Reading
-import com.iutraderai.analysis.ReadingHistory
 import com.iutraderai.analysis.TradeSignal
 import com.iutraderai.log.LogStore
 import com.iutraderai.ui.MainActivity
@@ -75,9 +69,6 @@ class CaptureService : Service() {
         const val EXTRA_RESULT_DATA = "resultData"
         const val ACTION_STOP = "com.iutraderai.STOP"
         @Volatile var running = false
-        val history = ReadingHistory()
-        @Volatile var lastReading: Reading? = null
-        @Volatile var lastSummary: String = "Captura parada."
     }
 
     private var projection: MediaProjection? = null
@@ -111,10 +102,6 @@ class CaptureService : Service() {
     // Ultima leitura valida: se a janela cobrir o grafico e um quadro
     // vier com <3 candles, mantem esta (sem inventar) por ate 60s em
     // vez de zerar tendencia/leitura/confirmação na tela dele.
-    @Volatile private var lastValidReading: Reading? = null
-    private val movementTracker = MovementTracker()
-    @Volatile private var lastValidCandles = 0
-    @Volatile private var lastValidAt = 0L
     @Volatile private var stallLogged = false
     // Tempo real: buffers reutilizados, publicação coalescida (só o
     // quadro/leitura mais recente vai para a thread principal, sem fila
@@ -316,7 +303,6 @@ class CaptureService : Service() {
                     LogStore.log("captura", "MediaProjection encerrada pelo sistema; janela mantida visivel com aviso")
                     projectionAlive = false
                     running = false
-                    lastSummary = "Captura encerrada pelo sistema. Inicie a captura de novo no app."
                     mainHandler.post {
                         overlay?.setStatus("Captura encerrada pelo sistema.\nAbra o IU TRADER AI e inicie a captura de novo.")
                         overlay?.ensureVisible("projeção encerrada pelo sistema")
@@ -350,6 +336,7 @@ class CaptureService : Service() {
             }
             mainHandler.post {
                 overlay?.show()
+                overlay?.showWaitingForEntry()
                 overlay?.ensureVisible("início da captura")
             }
 
@@ -509,173 +496,91 @@ class CaptureService : Service() {
         }
     }
 
-    /** Leitura dos candles/movimento quadro a quadro, na thread de
-     *  análise: candle em formação atualizado na hora, sem freio. */
+    /** Reconhecimento visual direto do candle em formação contra os padrões configurados. */
     private fun analyzeFrame(frame: FrameBuffer.Frame, w: Int, h: Int, now: Long, interval: Long) {
-            val exclude = buildList {
-                overlay?.let { add(it.boundsOnScreen()) }
-                overlay?.botMarkerBoundsOnScreen()?.let { add(it) }
-            }
-            val t0 = System.nanoTime()
-            stallLogged = false
-            val det = CandleDetector.detect(frame.pixels, w, h, exclude)
-            // Movimento atual copiado do Expert 1.7: usa a linha de preço
-            // ao vivo; se ela não for detectada, acompanha o passo do candle.
-            val livePriceLine = LivePriceLineDetector.detect(frame.pixels, w, h,
-                det.chartRegion, exclude)?.takeIf { it.confidence >= 0.15 }
-            // Decisão continua recebendo exatamente o mesmo de antes
-            // (onPriceY/onCandleStep). A EXIBIÇÃO do movimento é separada:
-            // só o preço agora, sem a janela de 270ms segurar direção velha.
-            val currentMovementDirection: com.iutraderai.analysis.CandleDirection?
-            if (livePriceLine != null) {
-                movementTracker.onPriceY(livePriceLine.y, now)
-                currentMovementDirection = movementTracker.currentDisplay(now)
-            } else {
-                val ordered = det.candles.sortedBy { it.centerX }
-                if (ordered.size >= 2) {
-                    movementTracker.onCandleStep(
-                        ordered.last().close - ordered[ordered.size - 2].close, now
-                    )
-                    currentMovementDirection =
-                        movementTracker.displayOnCandleClose(ordered.last().close, now)
-                } else {
-                    movementTracker.current(now)
-                    currentMovementDirection = movementTracker.currentDisplay(now)
-                }
-            }
-            val displayIsBrusque = movementTracker.isBrusque &&
-                movementTracker.brusqueDirection == currentMovementDirection
-            var reading = AnalysisEngine.analyze(det.candles, now)
-            var displayCandles = det.candles.size
-            var heldLastValid = false
-            if (det.candles.size >= 3) {
-                lastValidReading = reading; lastValidCandles = det.candles.size; lastValidAt = now
-            } else {
-                val lv = lastValidReading
-                if (lv != null && now - lastValidAt < 60_000) {
-                    // Janela cobrindo o grafico / quadro ruim: nao zera.
-                    heldLastValid = true
-                    reading = lv; displayCandles = lastValidCandles
-                    LogStore.log("analise", "quadro com ${det.candles.size} candles (<3); mantendo ultima leitura valida de ${lastValidCandles} candles ha ${now - lastValidAt}ms (janela cobrindo grafico?) exclusao=$exclude")
-                }
-            }
-            // Entrada baseada exclusivamente no tamanho e na cor do candle atual.
-            // Verde (51/69/97 x 19px) -> VENDA/DESCER; vermelho -> COMPRA/SUBIR.
-            val sizeMatch = CandleSizePatternDetector.detectCurrent(det.candles)
-            val decision = if (sizeMatch != null) {
-                val colorLabel = if (sizeMatch.color == com.iutraderai.analysis.CandleDirection.ALTA) "VERDE" else "VERMELHO"
-                com.iutraderai.analysis.TradeSignalDecision(
-                    sizeMatch.signal,
-                    "PADRÃO $colorLabel ${sizeMatch.heightPx}x${sizeMatch.widthPx}px: " +
-                        if (sizeMatch.signal == TradeSignal.VENDA) "VENDA para DESCER." else "COMPRA para SUBIR.",
-                    90
-                )
-            } else {
-                com.iutraderai.analysis.TradeSignalDecision(
-                    TradeSignal.AGUARDAR,
-                    "comparando candle em formação com padrões de 51, 69 ou 97px (verde/vermelho)",
-                    0
-                )
-            }
-            val candidateSignal = decision.signal
-            signalReason = decision.reason
-            if (candidateSignal == TradeSignal.AGUARDAR) {
-                pendingTradeSignal = TradeSignal.AGUARDAR
-                pendingTradeSignalFrames = 0
-                confirmedTradeSignal = TradeSignal.AGUARDAR
-                lastLoggedTradeSignal = TradeSignal.AGUARDAR
-                if (activeEntrySignal == TradeSignal.AGUARDAR) {
-                    lastConsumedTradeSignal = TradeSignal.AGUARDAR
-                    if (entryConsumedForCurrentPattern) {
-                        entryConsumedForCurrentPattern = false
-                        LogStore.log("sinal", "trava liberada: ciclo anterior terminou e uma nova análise voltou a AGUARDAR")
-                    }
-                }
-            } else {
-                // Reconhecimento direto do candle em formação: a comparação
-                // visual já foi feita neste quadro (altura + cor). Confirma
-                // no próprio quadro, sem esperar um segundo quadro/analisador.
-                pendingTradeSignal = candidateSignal
-                pendingTradeSignalFrames = 1
-                confirmedTradeSignal = candidateSignal
-            }
-            if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
-                LogStore.log("sinal", "padrão visual reconhecido no quadro atual: sinal=$confirmedTradeSignal; motivo=" + decision.reason)
-                lastLoggedTradeSignal = confirmedTradeSignal
-            }
+        val exclude = buildList {
+            overlay?.let { add(it.boundsOnScreen()) }
+            overlay?.botMarkerBoundsOnScreen()?.let { add(it) }
+        }
+        stallLogged = false
+        val det = CandleDetector.detect(frame.pixels, w, h, exclude)
 
-            // Abre uma única entrada por sinal confirmado e mantém o ciclo por 30s.
-            val elapsedNow = SystemClock.elapsedRealtime()
-            if (activeEntrySignal != TradeSignal.AGUARDAR && elapsedNow >= activeEntryUntilElapsed) {
-                activeEntrySignal = TradeSignal.AGUARDAR
-                activeEntryUntilElapsed = 0L
-                mainHandler.post {
-                    overlay?.clearBotMarker(force = true)
-                    overlay?.showWaitingForEntry()
-                }
-            }
-            if (activeEntrySignal == TradeSignal.AGUARDAR &&
-                !entryConsumedForCurrentPattern &&
-                confirmedTradeSignal != TradeSignal.AGUARDAR &&
-                confirmedTradeSignal != lastConsumedTradeSignal && det.chartRegion != null) {
-                val entryY = livePriceLine?.y ?: det.candles.maxByOrNull { it.centerX }?.let { candle ->
-                    (det.chartRegion!!.bottom - 1 - candle.close.coerceIn(0.0, 1.0) * (det.chartRegion!!.height - 1)).toInt()
-                }
-                if (entryY != null) {
-                    val entrySignal = confirmedTradeSignal
-                    activeEntrySignal = entrySignal
-                    activeEntryUntilElapsed = elapsedNow + 30_000L
-                    lastConsumedTradeSignal = entrySignal
-                    entryConsumedForCurrentPattern = true
-                    LogStore.log("sinal", "entrada única iniciada=$entrySignal; trava contra repetição ativada; nova entrada só após 30s e nova análise neutra; linha roxa fixa em y=$entryY; motivo=${decision.reason}")
-                    mainHandler.post { overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h) }
-                }
-            }
-            // A previsão exibida reflete o SINAL CONFIRMADO, nunca o
-            // candidato de um único quadro. Não mostra entrada prematura.
-            val finalReason = if (confirmedTradeSignal == TradeSignal.AGUARDAR) {
-                if (candidateSignal == TradeSignal.AGUARDAR) decision.reason
-                else "comparando candle em formação com os padrões"
-            } else decision.reason
-            val nextMove = NextMovePrediction(
-                direction = when (confirmedTradeSignal) {
-                    TradeSignal.COMPRA -> com.iutraderai.analysis.NextMove.SUBIR
-                    TradeSignal.VENDA -> com.iutraderai.analysis.NextMove.DESCER
-                    TradeSignal.AGUARDAR -> com.iutraderai.analysis.NextMove.AGUARDAR
-                },
-                quality = if (confirmedTradeSignal == TradeSignal.AGUARDAR) 0 else decision.confidence.coerceIn(0, 100),
-                reasons = listOf(finalReason),
-                detail = when (confirmedTradeSignal) {
-                    TradeSignal.COMPRA -> "Candle vermelho no tamanho configurado: COMPRA para SUBIR."
-                    TradeSignal.VENDA -> "Candle verde no tamanho configurado: VENDA para DESCER."
-                    TradeSignal.AGUARDAR -> "Aguardando candle com altura de 51, 69 ou 97px."
-                }
+        // Única fonte de decisão: correspondência visual do candle atual
+        // com os padrões cadastrados (altura e cor). Sem indicadores,
+        // tendência, momentum ou previsão na decisão de entrada.
+        val sizeMatch = CandleSizePatternDetector.detectCurrent(det.candles)
+        val decision = if (sizeMatch != null) {
+            val colorLabel = if (sizeMatch.color == CandleDirection.ALTA) "VERDE" else "VERMELHO"
+            com.iutraderai.analysis.TradeSignalDecision(
+                sizeMatch.signal,
+                "PADRÃO $colorLabel ${sizeMatch.heightPx}px reconhecido: " +
+                    if (sizeMatch.signal == TradeSignal.VENDA) "VENDA para DESCER." else "COMPRA para SUBIR.",
+                90
             )
-            val ms = (System.nanoTime() - t0) / 1_000_000
-            history.add(reading)
-            lastReading = reading
-            lastSummary = reading.summary
+        } else {
+            com.iutraderai.analysis.TradeSignalDecision(
+                TradeSignal.AGUARDAR, "BOT: AGUARDANDO UMA ENTRADA", 0
+            )
+        }
+        val candidateSignal = decision.signal
+        signalReason = decision.reason
+        if (candidateSignal == TradeSignal.AGUARDAR) {
+            pendingTradeSignal = TradeSignal.AGUARDAR
+            pendingTradeSignalFrames = 0
+            confirmedTradeSignal = TradeSignal.AGUARDAR
+            lastLoggedTradeSignal = TradeSignal.AGUARDAR
+            if (activeEntrySignal == TradeSignal.AGUARDAR) {
+                lastConsumedTradeSignal = TradeSignal.AGUARDAR
+                if (entryConsumedForCurrentPattern) {
+                    entryConsumedForCurrentPattern = false
+                    LogStore.log("sinal", "trava liberada: detector não encontra mais o padrão")
+                }
+            }
+        } else {
+            pendingTradeSignal = candidateSignal
+            pendingTradeSignalFrames = 1
+            confirmedTradeSignal = candidateSignal
+        }
+        if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
+            LogStore.log("sinal", "padrão visual reconhecido no quadro atual: sinal=$confirmedTradeSignal; motivo=${decision.reason}")
+            lastLoggedTradeSignal = confirmedTradeSignal
+        }
 
-            if (now - lastAnalysisLogAt >= 1000) { lastAnalysisLogAt = now; LogStore.log("analise",
-                "quadro #$frameCount ${w}x$h intervalo=${interval}ms proc=${ms}ms " +
-                "pixels=${det.analyzedPixels} colunasColoridas=${det.coloredColumns} " +
-                "regiao=${det.chartRegion} candles=${det.candles.size} rejeitados=${det.rejectedGroups} " +
-                "tendencia=${reading.trend} forca=${reading.strength} score=${"%.2f".format(reading.score)} confluencia=${reading.confluenceVotes} provisoria=${reading.provisional} " +
-                "sinalCandidato=$candidateSignal motivoSinal=$signalReason " +
-                "proximoMovimento=${nextMove.direction} qualidade=${nextMove.quality} motivos=${nextMove.reasons} " +
-                "exclusaoJanela=$exclude" +
-                if (det.rejectionReasons.isNotEmpty()) " motivos=${det.rejectionReasons.take(5)}" else "") }
+        // Uma entrada por padrão contínuo; após 30s, rearma quando o padrão desaparecer.
+        val elapsedNow = SystemClock.elapsedRealtime()
+        if (activeEntrySignal != TradeSignal.AGUARDAR && elapsedNow >= activeEntryUntilElapsed) {
+            activeEntrySignal = TradeSignal.AGUARDAR
+            activeEntryUntilElapsed = 0L
+            mainHandler.post {
+                overlay?.clearBotMarker(force = true)
+                overlay?.showWaitingForEntry()
+            }
+        }
+        if (activeEntrySignal == TradeSignal.AGUARDAR &&
+            !entryConsumedForCurrentPattern &&
+            confirmedTradeSignal != TradeSignal.AGUARDAR &&
+            confirmedTradeSignal != lastConsumedTradeSignal && det.chartRegion != null) {
+            val candle = det.candles.maxByOrNull { it.centerX }
+            val entryY = candle?.let {
+                (det.chartRegion.bottom - 1 - it.close.coerceIn(0.0, 1.0) * (det.chartRegion.height - 1)).toInt()
+            }
+            if (entryY != null) {
+                val entrySignal = confirmedTradeSignal
+                activeEntrySignal = entrySignal
+                activeEntryUntilElapsed = elapsedNow + 30_000L
+                lastConsumedTradeSignal = entrySignal
+                entryConsumedForCurrentPattern = true
+                LogStore.log("sinal", "entrada iniciada=$entrySignal por correspondência direta do padrão; linha roxa fixa em y=$entryY")
+                mainHandler.post { overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h) }
+            }
+        } else if (activeEntrySignal == TradeSignal.AGUARDAR) {
+            mainHandler.post { overlay?.showWaitingForEntry() }
+        }
 
-            publishReadingCoalesced(Runnable {
-                // Tendencia/Leitura/Confirmacao em tempo real, a cada quadro.
-                overlay?.setReading(reading.trend, reading.provisional,
-                    displayCandles, det.coloredColumns, det.rejectedGroups, w, h,
-                    reading.strength, reading.confluenceVotes, confirmedTradeSignal, signalReason, currentMovementDirection, displayIsBrusque)
-                if (heldLastValid) overlay?.setStatus(
-                    "Janela cobrindo o gráfico: mantendo última leitura válida " +
-                    "($displayCandles candles). Mova/minimize a janela para atualizar.")
-                overlay?.setNextMove(nextMove)
-            })
+        if (now - lastAnalysisLogAt >= 1000) {
+            lastAnalysisLogAt = now
+            LogStore.log("detector", "quadro #$frameCount ${w}x$h intervalo=${interval}ms regiao=${det.chartRegion} candles=${det.candles.size} sinal=$candidateSignal padrao=${sizeMatch?.heightPx ?: "aguardando"}")
+        }
     }
 
     private fun acquireWakeLock() {
