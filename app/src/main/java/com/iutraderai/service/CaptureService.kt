@@ -109,6 +109,9 @@ class CaptureService : Service() {
     private var entryPriceAtStart = Double.NaN
     // Posição da faixa no instante da entrada: fallback quando o OCR falha no fechamento.
     private var entryPriceLineYAtStart = -1
+    // Última posição conhecida da faixa: se a linha sumir no quadro do
+    // fechamento, o ciclo ainda fecha e conta com esta posição.
+    private var lastKnownPriceLineY = -1
     private var entrySignalAtStart = TradeSignal.AGUARDAR
     private var entryTrendAtStart = Trend.INSUFICIENTE
     private var entryMovementAtStart: CandleDirection? = null
@@ -560,6 +563,7 @@ class CaptureService : Service() {
         )
         // OCR captura o valor numérico da faixa de preço neste quadro.
         // Esse valor, e não a posição vertical da linha roxa, decide o resultado.
+        if (livePriceLine != null) lastKnownPriceLineY = livePriceLine.y
         var currentPriceQuote = livePriceLine?.let {
             priceQuoteReader.read(frame.pixels, w, h, det.chartRegion, it.y, now)
         }
@@ -635,39 +639,43 @@ class CaptureService : Service() {
         // com a cotação numérica atual. A linha roxa é apenas uma marca visual fixa.
         // A decisão só acontece depois dos 30 segundos e usa uma leitura OCR fresca.
         val elapsedNow = SystemClock.elapsedRealtime()
+        // Todo ciclo de 30s que termina soma +1 em acerto OU erro, nunca
+        // nenhum dos dois: o fechamento não depende de OCR nem da linha
+        // aparecer no quadro final. Ordem: numeração da faixa (OCR fresco,
+        // ou última cotação observada); sem número, posição da faixa
+        // (atual ou última conhecida); sem dado nenhum, conta ERRO.
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
-            elapsedNow >= activeEntryUntilElapsed &&
-            (currentPriceQuote != null || (livePriceLine != null && entryPriceLineYAtStart >= 0))) {
+            elapsedNow >= activeEntryUntilElapsed) {
             val finishedSignal = entrySignalAtStart
             val finalPrice = currentPriceQuote
+                ?: latestObservedPrice.takeIf { it.isFinite() && it > 0.0 }
             val validOcrResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0 &&
                 finalPrice != null && finalPrice.isFinite() && finalPrice > 0.0
-            val validVisualResult = !validOcrResult && livePriceLine != null && entryPriceLineYAtStart >= 0
-            // Prioriza a cotação OCR. Se o OCR falhar no último quadro, compara
-            // a posição da faixa capturada na entrada com a posição atual.
+            val finalLineY = livePriceLine?.y ?: lastKnownPriceLineY
+            val validVisualResult = !validOcrResult && finalLineY >= 0 && entryPriceLineYAtStart >= 0
             val validResult = validOcrResult || validVisualResult
             val won = validResult && when (finishedSignal) {
-                TradeSignal.COMPRA -> if (validOcrResult) finalPrice!! > entryPriceAtStart else livePriceLine!!.y < entryPriceLineYAtStart
-                TradeSignal.VENDA -> if (validOcrResult) finalPrice!! < entryPriceAtStart else livePriceLine!!.y > entryPriceLineYAtStart
+                TradeSignal.COMPRA -> if (validOcrResult) finalPrice!! > entryPriceAtStart else finalLineY < entryPriceLineYAtStart
+                TradeSignal.VENDA -> if (validOcrResult) finalPrice!! < entryPriceAtStart else finalLineY > entryPriceLineYAtStart
                 else -> false
             }
+            // Um lado só, +1 por ciclo, sempre: sem dado válido conta erro,
+            // nunca descarta o ciclo sem somar no placar.
+            if (won) entryWins++ else entryLosses++
             if (validResult) {
-                if (won) entryWins++ else entryLosses++
                 nextMovePredictor.recordOutcome(
                     entryTrendAtStart, entryMovementAtStart, entryStrengthAtStart, won
                 )
                 getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
                     .edit().putString("outcomes", nextMovePredictor.exportLearning()).apply()
-                LogStore.log("aprendizado", "resultado OCR aprendido: " + (if (won) "ACERTO" else "ERRO") +
+                LogStore.log("aprendizado", "resultado aprendido: " + (if (won) "ACERTO" else "ERRO") +
                     "; tendência=$entryTrendAtStart movimento=$entryMovementAtStart força=$entryStrengthAtStart")
-            } else {
-                LogStore.log("aprendizado", "resultado não contado: cotação OCR de entrada inválida")
             }
             LogStore.log("resultado", "ciclo 30s finalizado: " +
-                (if (won) "ACERTO" else if (validResult) "ERRO" else "SEM DADO") +
+                (if (won) "ACERTO" else "ERRO") +
                 "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
-                "linhaEntradaY=$entryPriceLineYAtStart linhaFinalY=${livePriceLine?.y}; " +
-                "método=${if (validOcrResult) "OCR" else "posição da faixa (fallback)"}; " +
+                "linhaEntradaY=$entryPriceLineYAtStart linhaFinalY=$finalLineY; " +
+                "método=${if (validOcrResult) "OCR" else if (validVisualResult) "posição da faixa (fallback)" else "sem dado, erro contado"}; " +
                 "acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
