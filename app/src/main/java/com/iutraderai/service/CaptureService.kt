@@ -107,6 +107,8 @@ class CaptureService : Service() {
     @Volatile private var latestObservedPrice = Double.NaN
     private val priceQuoteReader = com.iutraderai.analysis.PriceQuoteReader()
     private var entryPriceAtStart = Double.NaN
+    // Posição da faixa no instante da entrada: fallback quando o OCR falha no fechamento.
+    private var entryPriceLineYAtStart = -1
     private var entrySignalAtStart = TradeSignal.AGUARDAR
     private var entryTrendAtStart = Trend.INSUFICIENTE
     private var entryMovementAtStart: CandleDirection? = null
@@ -635,13 +637,18 @@ class CaptureService : Service() {
         val elapsedNow = SystemClock.elapsedRealtime()
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
             elapsedNow >= activeEntryUntilElapsed &&
-            currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
+            (currentPriceQuote != null || (livePriceLine != null && entryPriceLineYAtStart >= 0))) {
             val finishedSignal = entrySignalAtStart
             val finalPrice = currentPriceQuote
-            val validResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0
+            val validOcrResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0 &&
+                finalPrice != null && finalPrice.isFinite() && finalPrice > 0.0
+            val validVisualResult = !validOcrResult && livePriceLine != null && entryPriceLineYAtStart >= 0
+            // Prioriza a cotação OCR. Se o OCR falhar no último quadro, compara
+            // a posição da faixa capturada na entrada com a posição atual.
+            val validResult = validOcrResult || validVisualResult
             val won = validResult && when (finishedSignal) {
-                TradeSignal.COMPRA -> finalPrice > entryPriceAtStart
-                TradeSignal.VENDA -> finalPrice < entryPriceAtStart
+                TradeSignal.COMPRA -> if (validOcrResult) finalPrice!! > entryPriceAtStart else livePriceLine!!.y < entryPriceLineYAtStart
+                TradeSignal.VENDA -> if (validOcrResult) finalPrice!! < entryPriceAtStart else livePriceLine!!.y > entryPriceLineYAtStart
                 else -> false
             }
             if (validResult) {
@@ -657,11 +664,14 @@ class CaptureService : Service() {
                 LogStore.log("aprendizado", "resultado não contado: cotação OCR de entrada inválida")
             }
             LogStore.log("resultado", "ciclo 30s finalizado: " +
-                (if (validResult && won) "ACERTO" else if (validResult) "ERRO" else "SEM DADO") +
-                "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice; " +
-                "comparação numérica feita somente no fim; acertos=$entryWins erros=$entryLosses")
+                (if (won) "ACERTO" else if (validResult) "ERRO" else "SEM DADO") +
+                "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
+                "linhaEntradaY=$entryPriceLineYAtStart linhaFinalY=${livePriceLine?.y}; " +
+                "método=${if (validOcrResult) "OCR" else "posição da faixa (fallback)"}; " +
+                "acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
+            entryPriceLineYAtStart = -1
             activeEntrySignal = TradeSignal.AGUARDAR
             activeEntryUntilElapsed = 0L
             // Cada operação termina um ciclo de análise. A próxima entrada
@@ -693,6 +703,7 @@ class CaptureService : Service() {
             entrySignalAtStart = entrySignal
             entryPriceAtStart = currentPriceQuote
                 ?.takeIf { it.isFinite() && it > 0.0 } ?: Double.NaN
+            entryPriceLineYAtStart = entryY
             entryTrendAtStart = trend
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
