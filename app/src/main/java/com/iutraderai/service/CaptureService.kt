@@ -683,7 +683,7 @@ class CaptureService : Service() {
             activeEntrySignal = TradeSignal.AGUARDAR
             activeEntryUntilElapsed = 0L
             // Cada operação termina um ciclo de análise. A próxima entrada
-            // precisa de quatro novas leituras, sem herdar a confirmação anterior.
+            // precisa de duas confirmações alinhadas, sem herdar a confirmação anterior.
             nextMovePredictor.reset()
             confirmedTradeSignal = TradeSignal.AGUARDAR
             pendingTradeSignal = TradeSignal.AGUARDAR
@@ -691,7 +691,7 @@ class CaptureService : Service() {
             lastConsumedTradeSignal = TradeSignal.AGUARDAR
             entryConsumedForCurrentPattern = false
             lastLoggedTradeSignal = TradeSignal.AGUARDAR
-            LogStore.log("aprendizado", "ciclo encerrado; iniciando nova busca com quatro leituras de confirmação")
+            LogStore.log("aprendizado", "ciclo encerrado; iniciando nova busca com duas confirmações alinhadas")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.clearBotMarker(force = true)
