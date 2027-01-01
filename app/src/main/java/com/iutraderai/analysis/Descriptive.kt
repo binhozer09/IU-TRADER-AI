@@ -102,7 +102,7 @@ object Descriptive {
  * Histerese: troca Alta<->Baixa só após quadros consecutivos na direção
  * oposta com margem; leitura dividida vira Lateral em vez de flipar.
  */
-class TrendStabilizer(private val confirmFrames: Int = 3) {
+class TrendStabilizer(private val confirmFrames: Int = 2) {
     private var shown: Trend = Trend.INSUFICIENTE
     private var pending: Trend? = null
     private var pendingCount = 0
