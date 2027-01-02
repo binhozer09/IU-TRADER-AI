@@ -658,16 +658,17 @@ class CaptureService : Service() {
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
             elapsedNow >= activeEntryUntilElapsed) {
             val finishedSignal = entrySignalAtStart
+            // Resultado exclusivamente pelo OCR numérico. Nunca reutiliza uma
+            // cotação antiga nem a coordenada Y da faixa: o gráfico pode rolar
+            // durante a operação, mas isso não altera o preço efetivo da entrada.
             val finalPrice = currentPriceQuote
-                ?: latestObservedPrice.takeIf { it.isFinite() && it > 0.0 }
+                ?.takeIf { it.isFinite() && it > 0.0 }
             val validOcrResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0 &&
-                finalPrice != null && finalPrice.isFinite() && finalPrice > 0.0
-            val finalLineY = livePriceLine?.y ?: lastKnownPriceLineY
-            val validVisualResult = !validOcrResult && finalLineY >= 0 && entryPriceLineYAtStart >= 0
-            val validResult = validOcrResult || validVisualResult
+                finalPrice != null
+            val validResult = validOcrResult
             val won = validResult && when (finishedSignal) {
-                TradeSignal.COMPRA -> if (validOcrResult) finalPrice!! > entryPriceAtStart else finalLineY < entryPriceLineYAtStart
-                TradeSignal.VENDA -> if (validOcrResult) finalPrice!! < entryPriceAtStart else finalLineY > entryPriceLineYAtStart
+                TradeSignal.COMPRA -> finalPrice!! > entryPriceAtStart
+                TradeSignal.VENDA -> finalPrice!! < entryPriceAtStart
                 else -> false
             }
             // Um lado só, +1 por ciclo, sempre: sem dado válido conta erro,
