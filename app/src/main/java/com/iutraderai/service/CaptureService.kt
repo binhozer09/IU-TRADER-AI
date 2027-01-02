@@ -820,7 +820,7 @@ class CaptureService : Service() {
             LogStore.log("previsão", "entrada confirmada e marcador solicitado=$entrySignal; preço OCR de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; comparação OCR somente ao fim dos 30s")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
-                overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h, currentPriceQuote)
+                overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h, entryPriceAtStart)
             }
         } else if (activeEntrySignal == TradeSignal.AGUARDAR &&
             prediction.direction == NextMove.AGUARDAR) {
