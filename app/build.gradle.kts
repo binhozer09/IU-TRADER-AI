@@ -12,8 +12,8 @@ android {
         applicationId = "com.iutraderai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 74
-        versionName = "1.10"
+        versionCode = 75
+        versionName = "1.11"
     }
 
     buildTypes {
@@ -34,6 +34,5 @@ android {
 }
 
 dependencies {
-    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
 }
