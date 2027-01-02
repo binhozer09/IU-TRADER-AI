@@ -493,6 +493,26 @@ class OverlayWindow(
         }
     }
 
+    /** Reposiciona a marca para continuar presa ao preço de entrada quando o gráfico desloca a escala vertical. */
+    fun updateBotMarkerAtY(yCapture: Int, chartRegion: RectPx?, captureWidth: Int, captureHeight: Int) {
+        if (!isBotMarkerFrozen() || botMarkerView == null || chartRegion == null ||
+            captureWidth < 1 || captureHeight < 1) return
+        val (_, screenH) = screenSize()
+        val sy = screenH.toFloat() / captureHeight
+        val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
+        val params = botMarkerLayoutParams ?: return
+        val nextY = y - params.height / 2
+        if (kotlin.math.abs(nextY - params.y) < 1) return
+        params.y = nextY
+        botMarkerFixedY = nextY
+        try {
+            wm.updateViewLayout(botMarkerView, params)
+            botMarkerBounds = RectPx(chartRegion.left, yCapture - 14, chartRegion.right, yCapture + 14)
+        } catch (t: Throwable) {
+            LogStore.logError("overlay", "falha ao manter linha roxa ancorada ao preço de entrada", t)
+        }
+    }
+
     private fun clipMarkerSegment(left: Int, right: Int, y: Int, screenW: Int): Pair<Int, Int> {
         var l = left
         var r = minOf(right, (screenW * 0.865f).toInt())
