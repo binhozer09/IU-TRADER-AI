@@ -670,7 +670,7 @@ class OverlayWindow(
             val direction = if (prediction.direction == com.iutraderai.analysis.NextMove.POSSIVEL_SUBIR) "SUBIR" else "DESCER"
             setTextIfChanged(
                 nextMoveText,
-                "BOT: PADRÃO BLOQUEADO · ${direction} — JÁ APRENDEU COM ERRO (${prediction.alignedSamples}/${prediction.totalSamples})"
+                "BOT: PADRÃO BLOQUEADO · ${direction} — DESCARTADO APÓS ERRO (${prediction.alignedSamples}/${prediction.totalSamples})"
             )
             nextMoveText.setTextColor(0xFFFF8A80.toInt())
             return
