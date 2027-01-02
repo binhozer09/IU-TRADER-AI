@@ -722,6 +722,22 @@ class CaptureService : Service() {
             // Com preço de entrada e preço final válidos, todo ciclo termina
             // em ACERTO ou ERRO. Nunca deixa a operação sem contabilização.
             val validResult = validOcrResult
+            // No fechamento, usa o OCR final + escala calibrada para fazer
+            // uma última correção visual da linha até o preço original da entrada.
+            // O preço de entrada permanece imutável; o preço final serve apenas
+            // como referência para converter preço em coordenada Y neste quadro.
+            val closingLineY = livePriceLine?.y ?: lastKnownPriceLineY
+            val closingAnchorY = if (finalPrice != null && closingLineY >= 0 &&
+                anchorPixelsPerPrice.isFinite() && entryPriceAtStart.isFinite()) {
+                (closingLineY + (finalPrice - entryPriceAtStart) * anchorPixelsPerPrice)
+                    .toInt().coerceIn(det.chartRegion?.top ?: 0, (det.chartRegion?.bottom ?: h) - 1)
+            } else lastAnchoredMarkerY.takeIf { it >= 0 } ?: entryPriceLineYAtStart
+            if (closingAnchorY >= 0 && det.chartRegion != null) {
+                mainHandler.post {
+                    overlay?.finishBotMarkerAtY(closingAnchorY, det.chartRegion, w, h)
+                }
+                LogStore.log("OCR", "correção final da linha roxa: preçoEntrada=$entryPriceAtStart preçoFinal=$finalPrice yOriginalRecalculado=$closingAnchorY")
+            }
             val won = validResult && when (finishedSignal) {
                 TradeSignal.COMPRA -> finalPrice!! > entryPriceAtStart
                 TradeSignal.VENDA -> finalPrice!! < entryPriceAtStart
