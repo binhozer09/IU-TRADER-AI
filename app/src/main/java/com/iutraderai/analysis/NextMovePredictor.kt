@@ -10,7 +10,8 @@ data class NextMovePrediction(
     val detail: String,
     val alignedSamples: Int = 0,
     val totalSamples: Int = 0,
-    val horizonSeconds: Int = 30
+    val horizonSeconds: Int = 30,
+    val blockedByLearning: Boolean = false
 )
 
 /**
@@ -160,7 +161,8 @@ class NextMovePredictor(
                 possible, 0,
                 reasons + "Aprendizado: ${stats.wins} acertos e ${stats.losses} erros neste padrão.",
                 "PREVISÃO PARA 30s INDEFINIDA: este padrão já produziu erro; o bot não vai repetir essa combinação e continuará procurando outros padrões.",
-                aligned, agreement.size
+                aligned, agreement.size,
+                blockedByLearning = true
             )
         }
 
