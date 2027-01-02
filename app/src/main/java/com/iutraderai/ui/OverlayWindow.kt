@@ -404,7 +404,10 @@ class OverlayWindow(
         captureWidth: Int,
         captureHeight: Int
     ) {
-        if (signal == com.iutraderai.analysis.TradeSignal.AGUARDAR || isBotMarkerFrozen()) return
+        // Uma entrada já marcada mantém sua linha original até o fim do ciclo.
+        // Não permitir que uma nova atualização/reconfirmação reposicione o marcador.
+        if (signal == com.iutraderai.analysis.TradeSignal.AGUARDAR ||
+            isBotMarkerFrozen() || botMarkerView != null) return
         val label = if (signal == com.iutraderai.analysis.TradeSignal.COMPRA)
             "BOT: COMPRA / SUBIR" else "BOT: VENDA / DESCER"
         progressTemplate = "$label • 30s"
@@ -426,7 +429,10 @@ class OverlayWindow(
         captureWidth: Int,
         captureHeight: Int
     ) {
-        if (isBotMarkerFrozen() || chartRegion == null || captureWidth < 1 || captureHeight < 1) return
+        // O marcador é criado uma única vez por entrada. Nunca recalcular
+        // sua posição a partir da faixa móvel enquanto existir uma linha ativa.
+        if (isBotMarkerFrozen() || botMarkerView != null ||
+            chartRegion == null || captureWidth < 1 || captureHeight < 1) return
         val (screenW, screenH) = screenSize()
         val sx = screenW.toFloat() / captureWidth
         val sy = screenH.toFloat() / captureHeight
@@ -501,19 +507,9 @@ class OverlayWindow(
         val tick = object : Runnable {
             override fun run() {
                 if (generation != botMarkerGeneration || !isBotMarkerFrozen()) return
-                // Reaplica sempre as coordenadas salvas na entrada. Mesmo que
-                // o gráfico/preço se mova, a linha roxa permanece no mesmo Y.
-                val view = botMarkerView
-                val params = botMarkerLayoutParams
-                if (view != null && params != null && view.parent != null) {
-                    if (params.x != botMarkerFixedX || params.y != botMarkerFixedY) {
-                        params.x = botMarkerFixedX
-                        params.y = botMarkerFixedY
-                        try { wm.updateViewLayout(view, params) } catch (t: Throwable) {
-                            LogStore.logError("overlay", "não foi possível reafirmar posição fixa da linha roxa", t)
-                        }
-                    }
-                }
+                // A posição X/Y é definida somente no addView() da entrada.
+                // Durante os 30s, o tick atualiza exclusivamente o contador:
+                // não chama updateViewLayout e não lê novamente a faixa/candles.
                 renderProgressCountdown()
                 markerHandler.postDelayed(this, 200L)
             }
