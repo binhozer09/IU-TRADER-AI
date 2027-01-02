@@ -643,46 +643,6 @@ class CaptureService : Service() {
             lastLoggedTradeSignal = confirmedTradeSignal
         }
 
-        // Mantém a linha roxa ancorada ao preço numérico da entrada.
-        // A escala vertical é calibrada pelo deslocamento observado da faixa
-        // branca em relação às mudanças do preço OCR (pixels por unidade).
-        if (activeEntrySignal != TradeSignal.AGUARDAR &&
-            livePriceLine != null && currentPriceQuote != null &&
-            currentPriceQuote.isFinite() && currentPriceQuote > 0.0 &&
-            entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0) {
-            val samplePrice = currentPriceQuote
-            val sampleY = livePriceLine.y
-            if (lastAnchorSamplePrice.isFinite() && lastAnchorSampleY >= 0) {
-                val dp = samplePrice - lastAnchorSamplePrice
-                val dy = sampleY - lastAnchorSampleY
-                if (kotlin.math.abs(dp) > 1e-10 && kotlin.math.abs(dy) >= 1) {
-                    val measuredScale = -dy.toDouble() / dp
-                    if (measuredScale.isFinite() && measuredScale in 0.01..10_000_000.0) {
-                        anchorPixelsPerPrice = if (anchorPixelsPerPrice.isFinite()) {
-                            anchorPixelsPerPrice * 0.7 + measuredScale * 0.3
-                        } else measuredScale
-                    }
-                }
-            }
-            if (!lastAnchorSamplePrice.isFinite() ||
-                kotlin.math.abs(samplePrice - lastAnchorSamplePrice) > 1e-10 ||
-                sampleY != lastAnchorSampleY) {
-                lastAnchorSamplePrice = samplePrice
-                lastAnchorSampleY = sampleY
-            }
-            if (anchorPixelsPerPrice.isFinite()) {
-                val anchoredY = (sampleY +
-                    (samplePrice - entryPriceAtStart) * anchorPixelsPerPrice)
-                    .toInt().coerceIn(det.chartRegion?.top ?: 0, (det.chartRegion?.bottom ?: h) - 1)
-                if (kotlin.math.abs(anchoredY - lastAnchoredMarkerY) >= 1) {
-                    lastAnchoredMarkerY = anchoredY
-                    mainHandler.post {
-                        overlay?.updateBotMarkerAtY(anchoredY, det.chartRegion, w, h)
-                    }
-                }
-            }
-        }
-
         // Entrada e fechamento usam leitura OCR fresca da faixa de preço,
         // nunca o valor em cache de até 700 ms atrás.
         val elapsedForQuote = SystemClock.elapsedRealtime()
@@ -710,11 +670,10 @@ class CaptureService : Service() {
         // Depois dos 30s, só encerra quando o OCR identificar um número novo
         // na etiqueta da faixa de preço. Se ainda não leu, mantém a operação
         // pendente e tenta novamente no próximo quadro; nunca inventa ERRO.
-        // O leitor pode devolver null na tentativa forçada por causa do intervalo
-        // mínimo entre leituras. Nesse caso, usa a leitura OCR válida obtida neste
-        // mesmo quadro (currentPriceQuote), sem transformar falha de OCR em ERRO.
+        // Só aceita a amostra produzida por uma execução real do OCR forçado.
+        // Se o intervalo mínimo impedir a leitura neste quadro, aguarda o próximo;
+        // nunca pontua com uma cotação reaproveitada do cache.
         val finalOcrQuote = forcedFreshQuote
-            ?: currentPriceQuote?.takeIf { it.isFinite() && it > 0.0 }
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
             elapsedNow >= activeEntryUntilElapsed &&
             finalOcrQuote != null && finalOcrQuote.isFinite() && finalOcrQuote > 0.0 &&
@@ -729,22 +688,6 @@ class CaptureService : Service() {
             val finalPrice = finalOcrQuote
             val validOcrResult = true
             val validResult = true
-            // No fechamento, usa o OCR final + escala calibrada para fazer
-            // uma última correção visual da linha até o preço original da entrada.
-            // O preço de entrada permanece imutável; o preço final serve apenas
-            // como referência para converter preço em coordenada Y neste quadro.
-            val closingLineY = livePriceLine?.y ?: lastKnownPriceLineY
-            val closingAnchorY = if (finalPrice != null && closingLineY >= 0 &&
-                anchorPixelsPerPrice.isFinite() && entryPriceAtStart.isFinite()) {
-                (closingLineY + (finalPrice - entryPriceAtStart) * anchorPixelsPerPrice)
-                    .toInt().coerceIn(det.chartRegion?.top ?: 0, (det.chartRegion?.bottom ?: h) - 1)
-            } else lastAnchoredMarkerY.takeIf { it >= 0 } ?: entryPriceLineYAtStart
-            if (closingAnchorY >= 0 && det.chartRegion != null) {
-                mainHandler.post {
-                    overlay?.finishBotMarkerAtY(closingAnchorY, det.chartRegion, w, h)
-                }
-                LogStore.log("OCR", "correção final da linha roxa: preçoEntrada=$entryPriceAtStart preçoFinal=$finalPrice yOriginalRecalculado=$closingAnchorY")
-            }
             val won = validOcrResult && when (finishedSignal) {
                 TradeSignal.COMPRA -> finalPrice!! > entryPriceAtStart
                 TradeSignal.VENDA -> finalPrice!! < entryPriceAtStart
@@ -807,12 +750,12 @@ class CaptureService : Service() {
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
             confirmedTradeSignal != TradeSignal.AGUARDAR &&
             livePriceLine != null && det.chartRegion != null &&
-            currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
+            forcedFreshQuote != null && forcedFreshQuote.isFinite() && forcedFreshQuote > 0.0) {
             val entrySignal = confirmedTradeSignal
             val entryY = livePriceLine.y
             activeEntrySignal = entrySignal
             entrySignalAtStart = entrySignal
-            entryPriceAtStart = currentPriceQuote
+            entryPriceAtStart = forcedFreshQuote
             entryPriceLineYAtStart = entryY
             lastAnchorSamplePrice = entryPriceAtStart
             lastAnchorSampleY = entryY
