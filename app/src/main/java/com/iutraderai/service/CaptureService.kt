@@ -710,9 +710,14 @@ class CaptureService : Service() {
         // Depois dos 30s, só encerra quando o OCR identificar um número novo
         // na etiqueta da faixa de preço. Se ainda não leu, mantém a operação
         // pendente e tenta novamente no próximo quadro; nunca inventa ERRO.
+        // O leitor pode devolver null na tentativa forçada por causa do intervalo
+        // mínimo entre leituras. Nesse caso, usa a leitura OCR válida obtida neste
+        // mesmo quadro (currentPriceQuote), sem transformar falha de OCR em ERRO.
+        val finalOcrQuote = forcedFreshQuote
+            ?: currentPriceQuote?.takeIf { it.isFinite() && it > 0.0 }
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
             elapsedNow >= activeEntryUntilElapsed &&
-            forcedFreshQuote != null && forcedFreshQuote.isFinite() && forcedFreshQuote > 0.0 &&
+            finalOcrQuote != null && finalOcrQuote.isFinite() && finalOcrQuote > 0.0 &&
             entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0) {
             val finishedSignal = entrySignalAtStart
             // Resultado exclusivamente pelo OCR numérico. Nunca reutiliza uma
@@ -721,7 +726,7 @@ class CaptureService : Service() {
             // Usa exclusivamente a leitura OCR recém-obtida neste quadro.
             // Não reutiliza cotação em cache nem valor antigo observado durante
             // a operação: o placar depende da comparação real dos dois preços.
-            val finalPrice = forcedFreshQuote
+            val finalPrice = finalOcrQuote
             val validOcrResult = true
             val validResult = true
             // No fechamento, usa o OCR final + escala calibrada para fazer
@@ -768,7 +773,7 @@ class CaptureService : Service() {
             LogStore.log("resultado", "ciclo 30s finalizado: " +
                 (if (!validResult) "INCONCLUSIVO (OCR sem leitura válida)" else if (won) "ACERTO" else "ERRO") +
                 "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
-                "método=OCR numérico fresco da faixa de preço; " +
+                "método=OCR numérico do quadro de fechamento; " +
                 "acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
