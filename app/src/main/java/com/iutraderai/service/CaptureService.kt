@@ -106,9 +106,9 @@ class CaptureService : Service() {
     @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
     // Mantém a confirmação interna até o OCR conseguir capturar uma cotação nova.
     @Volatile private var pendingEntrySignalForQuote = TradeSignal.AGUARDAR
+    @Volatile private var pendingEntrySignalSinceElapsed = 0L
     @Volatile private var activeEntryUntilElapsed = 0L
     @Volatile private var latestObservedPrice = Double.NaN
-    private val priceQuoteReader = com.iutraderai.analysis.PriceQuoteReader()
     private var entryPriceAtStart = Double.NaN
     // Posição da faixa no instante da entrada: fallback quando o OCR falha no fechamento.
     private var entryPriceLineYAtStart = -1
@@ -591,8 +591,8 @@ class CaptureService : Service() {
         // OCR captura o valor numérico da faixa de preço neste quadro.
         // Esse valor, e não a posição vertical da linha roxa, decide o resultado.
         if (livePriceLine != null) lastKnownPriceLineY = livePriceLine.y
-        var currentPriceQuote = livePriceLine?.let {
-            priceQuoteReader.read(frame.pixels, w, h, det.chartRegion, it.y, now)
+        val currentPriceQuote = livePriceLine?.let {
+            TradeAccessibilityService.readPriceQuote(it.y, SystemClock.elapsedRealtime(), 0L)
         }
         if (currentPriceQuote != null && currentPriceQuote.isFinite() && currentPriceQuote > 0.0) {
             latestObservedPrice = currentPriceQuote
@@ -640,6 +640,7 @@ class CaptureService : Service() {
             confirmedTradeSignal = candidateSignal
             if (activeEntrySignal == TradeSignal.AGUARDAR && pendingEntrySignalForQuote == TradeSignal.AGUARDAR) {
                 pendingEntrySignalForQuote = candidateSignal
+                pendingEntrySignalSinceElapsed = SystemClock.elapsedRealtime()
             }
         }
 
@@ -648,24 +649,17 @@ class CaptureService : Service() {
             lastLoggedTradeSignal = confirmedTradeSignal
         }
 
-        // Entrada e fechamento usam leitura OCR fresca da faixa de preço,
-        // nunca o valor em cache de até 700 ms atrás.
+        // Preço obtido do texto visível que o app da plataforma expõe via Acessibilidade.
+        // Exige uma amostra posterior à confirmação ou ao término dos 30 segundos.
         val elapsedForQuote = SystemClock.elapsedRealtime()
         val quoteLineY = livePriceLine?.y ?: lastKnownPriceLineY
-        var forcedFreshQuote: Double? = null
-        val needsFreshQuote = quoteLineY >= 0 && (
-            (activeEntrySignal != TradeSignal.AGUARDAR && elapsedForQuote >= activeEntryUntilElapsed) ||
-            (activeEntrySignal == TradeSignal.AGUARDAR && pendingEntrySignalForQuote != TradeSignal.AGUARDAR)
-        )
-        if (needsFreshQuote) {
-            val fresh = priceQuoteReader.read(
-                frame.pixels, w, h, det.chartRegion, quoteLineY, now, forceFresh = true
-            )
-            if (fresh != null && fresh.isFinite() && fresh > 0.0) {
-                currentPriceQuote = fresh
-                forcedFreshQuote = fresh
-                latestObservedPrice = fresh
-            }
+        val quoteNotBefore = if (activeEntrySignal != TradeSignal.AGUARDAR)
+            activeEntryUntilElapsed else pendingEntrySignalSinceElapsed
+        val forcedFreshQuote = if (quoteLineY >= 0 && quoteNotBefore > 0L) {
+            TradeAccessibilityService.readPriceQuote(quoteLineY, elapsedForQuote, quoteNotBefore)
+        } else null
+        if (forcedFreshQuote != null && forcedFreshQuote.isFinite() && forcedFreshQuote > 0.0) {
+            latestObservedPrice = forcedFreshQuote
         }
 
         // O OCR compara a cotação numérica da faixa no instante da entrada
@@ -678,10 +672,10 @@ class CaptureService : Service() {
         // Só aceita a amostra produzida por uma execução real do OCR forçado.
         // Se o intervalo mínimo impedir a leitura neste quadro, aguarda o próximo;
         // nunca pontua com uma cotação reaproveitada do cache.
-        val finalOcrQuote = forcedFreshQuote
+        val finalAccessibilityQuote = forcedFreshQuote
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
             elapsedNow >= activeEntryUntilElapsed &&
-            finalOcrQuote != null && finalOcrQuote.isFinite() && finalOcrQuote > 0.0 &&
+            finalAccessibilityQuote != null && finalAccessibilityQuote.isFinite() && finalAccessibilityQuote > 0.0 &&
             entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0) {
             val finishedSignal = entrySignalAtStart
             // Resultado exclusivamente pelo OCR numérico. Nunca reutiliza uma
@@ -690,7 +684,7 @@ class CaptureService : Service() {
             // Usa exclusivamente a leitura OCR recém-obtida neste quadro.
             // Não reutiliza cotação em cache nem valor antigo observado durante
             // a operação: o placar depende da comparação real dos dois preços.
-            val finalPrice = finalOcrQuote
+            val finalPrice = finalAccessibilityQuote
             val validOcrResult = true
             val validResult = true
             val won = validOcrResult && when (finishedSignal) {
@@ -704,7 +698,7 @@ class CaptureService : Service() {
                 .putInt("entry_wins", entryWins)
                 .putInt("entry_losses", entryLosses)
                 .apply()
-            LogStore.log("resultado", "placar atualizado por comparação OCR: " +
+            LogStore.log("resultado", "placar atualizado por comparação de texto acessível: " +
                 (if (won) "ACERTO" else "ERRO"))
             if (validResult && !discardCurrentEntryLearning) {
                 nextMovePredictor.recordOutcome(
@@ -719,9 +713,9 @@ class CaptureService : Service() {
             }
             discardCurrentEntryLearning = false
             LogStore.log("resultado", "ciclo 30s finalizado: " +
-                (if (!validResult) "INCONCLUSIVO (OCR sem leitura válida)" else if (won) "ACERTO" else "ERRO") +
-                "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
-                "método=OCR numérico do quadro de fechamento; " +
+                (if (!validResult) "INCONCLUSIVO (sem leitura acessível válida)" else if (won) "ACERTO" else "ERRO") +
+                "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalAcessibilidade=$finalPrice " +
+                "método=texto numérico da plataforma via Acessibilidade; " +
                 "acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
@@ -732,6 +726,7 @@ class CaptureService : Service() {
             lastAnchoredMarkerY = -1
             activeEntrySignal = TradeSignal.AGUARDAR
             pendingEntrySignalForQuote = TradeSignal.AGUARDAR
+            pendingEntrySignalSinceElapsed = 0L
             activeEntryUntilElapsed = 0L
             // Cada operação termina um ciclo de análise. A próxima entrada
             // precisa de duas confirmações alinhadas, sem herdar a confirmação anterior.
@@ -750,9 +745,8 @@ class CaptureService : Service() {
             }
         }
 
-        // A entrada só começa quando o OCR já identificou o número da faixa.
-        // Assim, o preço de entrada fica registrado numericamente e poderá ser
-        // comparado com uma nova leitura OCR ao fim dos 30 segundos.
+        // A entrada só começa quando a Acessibilidade entrega o número da faixa.
+        // O preço fica congelado na linha roxa e será comparado com nova leitura após 30s.
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
             pendingEntrySignalForQuote != TradeSignal.AGUARDAR &&
             livePriceLine != null && det.chartRegion != null &&
@@ -772,7 +766,7 @@ class CaptureService : Service() {
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
             activeEntryUntilElapsed = elapsedNow + 30_000L
-            LogStore.log("previsão", "entrada confirmada e marcador solicitado=$entrySignal; preço OCR de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; comparação OCR somente ao fim dos 30s")
+            LogStore.log("previsão", "entrada confirmada e marcador solicitado=$entrySignal; preço acessível de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; comparação por Acessibilidade após 30s")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h, entryPriceAtStart)
