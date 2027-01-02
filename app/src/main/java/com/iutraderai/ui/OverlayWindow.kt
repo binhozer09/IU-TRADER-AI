@@ -666,6 +666,15 @@ class OverlayWindow(
     /** Previsão independente do próximo movimento, sem executar ordens. */
     fun setNextMove(prediction: com.iutraderai.analysis.NextMovePrediction) {
         if (isBotMarkerFrozen()) return
+        if (prediction.blockedByLearning) {
+            val direction = if (prediction.direction == com.iutraderai.analysis.NextMove.POSSIVEL_SUBIR) "SUBIR" else "DESCER"
+            setTextIfChanged(
+                nextMoveText,
+                "BOT: PADRÃO BLOQUEADO · ${direction} — JÁ APRENDEU COM ERRO (${prediction.alignedSamples}/${prediction.totalSamples})"
+            )
+            nextMoveText.setTextColor(0xFFFF8A80.toInt())
+            return
+        }
         when (prediction.direction) {
             com.iutraderai.analysis.NextMove.POSSIVEL_SUBIR -> {
                 setTextIfChanged(nextMoveText, "BOT: POSSÍVEL ENTRADA · SUBIR — CONFIRMANDO ${prediction.alignedSamples}/${prediction.totalSamples}")
