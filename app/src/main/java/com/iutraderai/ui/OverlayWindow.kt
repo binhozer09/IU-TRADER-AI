@@ -445,11 +445,13 @@ class OverlayWindow(
         val density = context.resources.displayMetrics.density
         val marker = BotMarkerView(context)
         val markerHeight = (34f * density).toInt().coerceAtLeast(24)
-        val priceLabel = java.text.NumberFormat.getNumberInstance(java.util.Locale("pt", "BR")).apply {
-            maximumFractionDigits = 8
-            minimumFractionDigits = 0
-            isGroupingUsed = true
-        }.format(entryPrice)
+        val priceLabel = if (entryPrice.isFinite() && entryPrice > 0.0) {
+            java.text.NumberFormat.getNumberInstance(java.util.Locale("pt", "BR")).apply {
+                maximumFractionDigits = 8
+                minimumFractionDigits = 0
+                isGroupingUsed = true
+            }.format(entryPrice)
+        } else "—"
         marker.setLine(
             0f,
             27f * density,
