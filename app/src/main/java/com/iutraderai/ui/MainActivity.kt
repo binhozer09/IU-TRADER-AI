@@ -1,6 +1,7 @@
 package com.iutraderai.ui
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -80,6 +81,24 @@ class MainActivity : Activity() {
         root.addView(button("PARAR CAPTURA") {
             startService(Intent(this, CaptureService::class.java)
                 .setAction(CaptureService.ACTION_STOP))
+        })
+
+        root.addView(button("RESETAR PADRÕES APRENDIDOS") {
+            AlertDialog.Builder(this)
+                .setTitle("Resetar padrões do bot?")
+                .setMessage("Todos os padrões coletados de acerto e erro serão apagados. O bot começará a aprender novamente nas próximas operações. Essa ação não apaga o placar de acertos/erros.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("RESETAR") { _, _ ->
+                    getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
+                        .edit().remove("outcomes").apply()
+                    if (CaptureService.running) {
+                        startService(Intent(this, CaptureService::class.java)
+                            .setAction(CaptureService.ACTION_RESET_LEARNING))
+                    }
+                    Toast.makeText(this, "Padrões aprendidos apagados. O bot começará a coletar novos padrões.", Toast.LENGTH_LONG).show()
+                    LogStore.log("aprendizado", "todos os padrões aprendidos (acertos e erros) foram resetados pelo usuário")
+                }
+                .show()
         })
 
         root.addView(button("BACKTESTING DESCRITIVO (histórico da sessão)") {
