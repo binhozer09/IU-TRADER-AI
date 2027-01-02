@@ -633,6 +633,7 @@ class CaptureService : Service() {
         // nunca o valor em cache de até 700 ms atrás.
         val elapsedForQuote = SystemClock.elapsedRealtime()
         val quoteLineY = livePriceLine?.y ?: lastKnownPriceLineY
+        var forcedFreshQuote: Double? = null
         val needsFreshQuote = quoteLineY >= 0 && (
             (activeEntrySignal != TradeSignal.AGUARDAR && elapsedForQuote >= activeEntryUntilElapsed) ||
             (activeEntrySignal == TradeSignal.AGUARDAR && confirmedTradeSignal != TradeSignal.AGUARDAR)
@@ -643,6 +644,7 @@ class CaptureService : Service() {
             )
             if (fresh != null && fresh.isFinite() && fresh > 0.0) {
                 currentPriceQuote = fresh
+                forcedFreshQuote = fresh
                 latestObservedPrice = fresh
             }
         }
@@ -664,8 +666,8 @@ class CaptureService : Service() {
             // durante a operação, mas isso não altera o preço efetivo da entrada.
             // Só aceita OCR fresco do quadro de fechamento; currentPriceQuote
             // pode conter uma cotação anterior e não serve como preço final.
-            val finalPrice = if (needsFreshQuote) currentPriceQuote
-                ?.takeIf { it.isFinite() && it > 0.0 } else null
+            val finalPrice = forcedFreshQuote
+                ?.takeIf { it.isFinite() && it > 0.0 }
             val validOcrResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0 &&
                 finalPrice != null
             val validResult = validOcrResult
