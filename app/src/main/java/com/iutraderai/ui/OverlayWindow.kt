@@ -402,7 +402,8 @@ class OverlayWindow(
         chartRegion: RectPx?,
         durationMs: Long,
         captureWidth: Int,
-        captureHeight: Int
+        captureHeight: Int,
+        entryPrice: Double
     ) {
         // Uma entrada já marcada mantém sua linha original até o fim do ciclo.
         // Não permitir que uma nova atualização/reconfirmação reposicione o marcador.
@@ -411,7 +412,7 @@ class OverlayWindow(
         val label = if (signal == com.iutraderai.analysis.TradeSignal.COMPRA)
             "BOT: COMPRA / SUBIR" else "BOT: VENDA / DESCER"
         progressTemplate = "$label • 30s"
-        showBotMarkerAtY(yCapture, chartRegion, durationMs, captureWidth, captureHeight)
+        showBotMarkerAtY(yCapture, chartRegion, durationMs, captureWidth, captureHeight, entryPrice)
         renderProgressCountdown()
     }
 
@@ -427,7 +428,8 @@ class OverlayWindow(
         chartRegion: RectPx?,
         durationMs: Long,
         captureWidth: Int,
-        captureHeight: Int
+        captureHeight: Int,
+        entryPrice: Double
     ) {
         // O marcador é criado uma única vez por entrada. Nunca recalcular
         // sua posição a partir da faixa móvel enquanto existir uma linha ativa.
@@ -440,10 +442,22 @@ class OverlayWindow(
         val right = (chartRegion.right * sx).toInt().coerceIn(left + 1, screenW)
         val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
         val (segmentLeft, segmentRight) = clipMarkerSegment(left, right, y, screenW)
-        val markerHeight = ((16f * context.resources.displayMetrics.density).toInt().coerceAtLeast(12) / 2) * 2
+        val density = context.resources.displayMetrics.density
         val marker = BotMarkerView(context)
-        marker.setLine(0f, markerHeight / 2f, (segmentRight - segmentLeft).toFloat(),
-            3f * context.resources.displayMetrics.density)
+        val markerHeight = (34f * density).toInt().coerceAtLeast(24)
+        val priceLabel = java.text.NumberFormat.getNumberInstance(java.util.Locale("pt", "BR")).apply {
+            maximumFractionDigits = 8
+            minimumFractionDigits = 0
+            isGroupingUsed = true
+        }.format(entryPrice)
+        marker.setLine(
+            0f,
+            27f * density,
+            (segmentRight - segmentLeft).toFloat(),
+            3f * density,
+            priceLabel,
+            density
+        )
         val markerParams = WindowManager.LayoutParams(
             (segmentRight - segmentLeft).coerceAtLeast(40), markerHeight,
             if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -455,7 +469,7 @@ class OverlayWindow(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = segmentLeft
-            this.y = y - markerHeight / 2
+            this.y = y - marker.lineOffsetPx
             windowAnimations = 0
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             if (Build.VERSION.SDK_INT >= 28) {
@@ -470,7 +484,7 @@ class OverlayWindow(
         botMarkerView = marker
         botMarkerLayoutParams = markerParams
         botMarkerFixedX = segmentLeft
-        botMarkerFixedY = y - markerHeight / 2
+        botMarkerFixedY = y - marker.lineOffsetPx
         markerParams.x = botMarkerFixedX
         markerParams.y = botMarkerFixedY
         botMarkerFrozenUntilElapsed = SystemClock.elapsedRealtime() + durationMs
@@ -501,7 +515,7 @@ class OverlayWindow(
         val sy = screenH.toFloat() / captureHeight
         val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
         val params = botMarkerLayoutParams ?: return
-        val nextY = y - params.height / 2
+        val nextY = y - (botMarkerView?.lineOffsetPx ?: params.height / 2)
         if (kotlin.math.abs(nextY - params.y) < 1) return
         params.y = nextY
         botMarkerFixedY = nextY
@@ -568,7 +582,7 @@ class OverlayWindow(
         val sy = screenH.toFloat() / captureHeight
         val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
         val params = botMarkerLayoutParams ?: return
-        params.y = y - params.height / 2
+        params.y = y - (botMarkerView?.lineOffsetPx ?: params.height / 2)
         botMarkerFixedY = params.y
         try {
             wm.updateViewLayout(botMarkerView, params)
@@ -605,21 +619,58 @@ class OverlayWindow(
     }
 
     private class BotMarkerView(context: Context) : View(context) {
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        private val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFB65CFF.toInt()
             style = android.graphics.Paint.Style.STROKE
             strokeCap = android.graphics.Paint.Cap.ROUND
             setShadowLayer(5f, 0f, 0f, 0xFF7B2CBF.toInt())
         }
+        private val labelBackground = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xEE21152B.toInt()
+            style = android.graphics.Paint.Style.FILL
+        }
+        private val labelBorder = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFB65CFF.toInt()
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 1.2f
+        }
+        private val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f * context.resources.displayMetrics.density
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
         private var x1 = 0f
         private var x2 = 0f
         private var lineY = 0f
-        fun setLine(left: Float, y: Float, right: Float, width: Float) {
-            x1 = left; x2 = right; lineY = y; paint.strokeWidth = width
+        private var label = ""
+        var lineOffsetPx: Int = 0
+            private set
+
+        fun setLine(left: Float, y: Float, right: Float, width: Float, priceLabel: String, density: Float) {
+            x1 = left
+            x2 = right
+            lineY = y
+            linePaint.strokeWidth = width
+            label = priceLabel
+            lineOffsetPx = y.toInt()
         }
+
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            canvas.drawLine(x1, lineY, x2, lineY, paint)
+            val padX = 5f * context.resources.displayMetrics.density
+            val padY = 2f * context.resources.displayMetrics.density
+            val textWidth = labelPaint.measureText(label)
+            val labelHeight = labelPaint.fontMetrics.run { bottom - top }
+            val left = x1 + 5f * context.resources.displayMetrics.density
+            val top = (lineY - labelHeight - 5f * context.resources.displayMetrics.density).coerceAtLeast(0f)
+            val right = left + textWidth + padX * 2
+            val bottom = top + labelHeight + padY * 2
+            val radius = 4f * context.resources.displayMetrics.density
+            canvas.drawRoundRect(left, top, right, bottom, radius, radius, labelBackground)
+            canvas.drawRoundRect(left, top, right, bottom, radius, radius, labelBorder)
+            val baseline = top + padY - labelPaint.fontMetrics.top
+            canvas.drawText(label, left + padX, baseline, labelPaint)
+            canvas.drawLine(x1, lineY, x2, lineY, linePaint)
         }
     }
 
