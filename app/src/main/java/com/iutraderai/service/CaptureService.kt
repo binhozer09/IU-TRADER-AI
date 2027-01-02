@@ -632,13 +632,14 @@ class CaptureService : Service() {
         // Entrada e fechamento usam leitura OCR fresca da faixa de preço,
         // nunca o valor em cache de até 700 ms atrás.
         val elapsedForQuote = SystemClock.elapsedRealtime()
-        val needsFreshQuote = livePriceLine != null && (
+        val quoteLineY = livePriceLine?.y ?: lastKnownPriceLineY
+        val needsFreshQuote = quoteLineY >= 0 && (
             (activeEntrySignal != TradeSignal.AGUARDAR && elapsedForQuote >= activeEntryUntilElapsed) ||
             (activeEntrySignal == TradeSignal.AGUARDAR && confirmedTradeSignal != TradeSignal.AGUARDAR)
         )
         if (needsFreshQuote) {
             val fresh = priceQuoteReader.read(
-                frame.pixels, w, h, det.chartRegion, livePriceLine!!.y, now, forceFresh = true
+                frame.pixels, w, h, det.chartRegion, quoteLineY, now, forceFresh = true
             )
             if (fresh != null && fresh.isFinite() && fresh > 0.0) {
                 currentPriceQuote = fresh
@@ -661,8 +662,10 @@ class CaptureService : Service() {
             // Resultado exclusivamente pelo OCR numérico. Nunca reutiliza uma
             // cotação antiga nem a coordenada Y da faixa: o gráfico pode rolar
             // durante a operação, mas isso não altera o preço efetivo da entrada.
-            val finalPrice = currentPriceQuote
-                ?.takeIf { it.isFinite() && it > 0.0 }
+            // Só aceita OCR fresco do quadro de fechamento; currentPriceQuote
+            // pode conter uma cotação anterior e não serve como preço final.
+            val finalPrice = if (needsFreshQuote) currentPriceQuote
+                ?.takeIf { it.isFinite() && it > 0.0 } else null
             val validOcrResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0 &&
                 finalPrice != null
             val validResult = validOcrResult
@@ -671,9 +674,11 @@ class CaptureService : Service() {
                 TradeSignal.VENDA -> finalPrice!! < entryPriceAtStart
                 else -> false
             }
-            // Um lado só, +1 por ciclo, sempre: sem dado válido conta erro,
-            // nunca descarta o ciclo sem somar no placar.
-            if (won) entryWins++ else entryLosses++
+            // Sem OCR fresco, resultado inconclusivo: não fabrica erro nem
+            // contamina a memória de aprendizado com uma comparação inválida.
+            if (validResult) {
+                if (won) entryWins++ else entryLosses++
+            }
             if (validResult && !discardCurrentEntryLearning) {
                 nextMovePredictor.recordOutcome(
                     entryTrendAtStart, entryMovementAtStart, entryStrengthAtStart, won
@@ -687,9 +692,9 @@ class CaptureService : Service() {
             }
             discardCurrentEntryLearning = false
             LogStore.log("resultado", "ciclo 30s finalizado: " +
-                (if (won) "ACERTO" else "ERRO") +
+                (if (!validResult) "INCONCLUSIVO (OCR sem leitura válida)" else if (won) "ACERTO" else "ERRO") +
                 "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
-                "método=${if (validOcrResult) "OCR numérico" else "OCR indisponível, erro contado"}; " +
+                "método=${if (validOcrResult) "OCR numérico fresco" else "OCR indisponível; placar preservado"}; " +
                 "acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
