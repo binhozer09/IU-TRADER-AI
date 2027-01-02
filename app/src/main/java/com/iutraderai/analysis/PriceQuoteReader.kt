@@ -61,7 +61,10 @@ class PriceQuoteReader {
         if (region == null || width <= 0 || height <= 0 || pixels.size < width * height ||
             priceLineY < 0) return null
 
-        if (!forceFresh && lastAttemptAt != Long.MIN_VALUE && nowMs - lastAttemptAt < 450L) {
+        if (lastAttemptAt != Long.MIN_VALUE && nowMs - lastAttemptAt < 450L) {
+            // Leitura forçada nunca devolve valor antigo; apenas aguarda a próxima
+            // amostra quando ainda estamos dentro do intervalo mínimo entre OCRs.
+            if (forceFresh) return null
             return lastQuote.takeIf { it.isFinite() && nowMs - lastQuoteAt <= 900L }
         }
         lastAttemptAt = nowMs
