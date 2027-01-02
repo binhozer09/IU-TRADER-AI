@@ -652,6 +652,7 @@ class CaptureService : Service() {
         // Preço obtido do texto visível que o app da plataforma expõe via Acessibilidade.
         // Exige uma amostra posterior à confirmação ou ao término dos 30 segundos.
         val elapsedForQuote = SystemClock.elapsedRealtime()
+        val elapsedNow = elapsedForQuote
         val quoteLineY = livePriceLine?.y ?: lastKnownPriceLineY
         val quoteNotBefore = if (activeEntrySignal != TradeSignal.AGUARDAR)
             activeEntryUntilElapsed else pendingEntrySignalSinceElapsed
