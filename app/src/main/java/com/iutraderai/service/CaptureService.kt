@@ -75,6 +75,7 @@ class CaptureService : Service() {
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
         const val ACTION_STOP = "com.iutraderai.STOP"
+        const val ACTION_RESET_LEARNING = "com.iutraderai.RESET_LEARNING"
         @Volatile var running = false
         val history = ReadingHistory() // Mantido apenas para compatibilidade com a tela principal; não recebe análises.
         @Volatile var lastSummary: String = "Captura parada."
@@ -294,6 +295,13 @@ class CaptureService : Service() {
         if (intent?.action == ACTION_STOP) {
             LogStore.log("captura", "ACTION_STOP recebido")
             stopCapture("parada pelo usuário (PARAR CAPTURA)")
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RESET_LEARNING) {
+            nextMovePredictor.resetLearning()
+            getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
+                .edit().remove("outcomes").apply()
+            LogStore.log("aprendizado", "padrões aprendidos apagados; coleta reiniciada")
             return START_NOT_STICKY
         }
         // Foreground PRIMEIRO, sempre, mesmo em caminho de erro: quem chamou
