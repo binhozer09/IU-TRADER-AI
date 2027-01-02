@@ -662,16 +662,10 @@ class CaptureService : Service() {
             latestObservedPrice = forcedFreshQuote
         }
 
-        // O OCR compara a cotação numérica da faixa no instante da entrada
-        // com a cotação numérica atual. A linha roxa é apenas uma marca visual fixa.
-        // A decisão só acontece depois dos 30 segundos e usa uma leitura OCR fresca.
-        val elapsedNow = SystemClock.elapsedRealtime()
-        // Depois dos 30s, só encerra quando o OCR identificar um número novo
-        // na etiqueta da faixa de preço. Se ainda não leu, mantém a operação
-        // pendente e tenta novamente no próximo quadro; nunca inventa ERRO.
-        // Só aceita a amostra produzida por uma execução real do OCR forçado.
-        // Se o intervalo mínimo impedir a leitura neste quadro, aguarda o próximo;
-        // nunca pontua com uma cotação reaproveitada do cache.
+        // Compara o preço numérico capturado na entrada com uma nova leitura
+        // acessível após 30 segundos. A linha roxa é somente o marcador visual.
+        // Se a plataforma não expuser o preço como texto, mantém a operação pendente
+        // e não inventa um resultado.
         val finalAccessibilityQuote = forcedFreshQuote
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
             elapsedNow >= activeEntryUntilElapsed &&
@@ -685,9 +679,9 @@ class CaptureService : Service() {
             // Não reutiliza cotação em cache nem valor antigo observado durante
             // a operação: o placar depende da comparação real dos dois preços.
             val finalPrice = finalAccessibilityQuote
-            val validOcrResult = true
+            val validAccessibilityResult = true
             val validResult = true
-            val won = validOcrResult && when (finishedSignal) {
+            val won = validAccessibilityResult && when (finishedSignal) {
                 TradeSignal.COMPRA -> finalPrice!! > entryPriceAtStart
                 TradeSignal.VENDA -> finalPrice!! < entryPriceAtStart
                 else -> false
@@ -740,8 +734,7 @@ class CaptureService : Service() {
             LogStore.log("aprendizado", "ciclo encerrado; iniciando nova busca com duas confirmações alinhadas")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
-                // A correção final do OCR remove o marcador após 250ms;
-                // se não houve coordenada final válida, a expiração normal o remove.
+                // O marcador termina junto com o ciclo de 30 segundos.
             }
         }
 
