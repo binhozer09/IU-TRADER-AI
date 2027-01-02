@@ -1,3 +1,3 @@
 <resources>
-    <string name="trade_accessibility_description">Serviço opcional do IU TRADER AI, só para o toque da compra automática quando você ligar essa opção. Não lê o conteúdo das janelas, não recupera janelas, não tira capturas de tela e não realiza operações sozinho.</string>
+    <string name="trade_accessibility_description">O IU TRADER AI lê os números visíveis da faixa de preço no gráfico por meio da Acessibilidade. Também permite gestos da compra automática quando essa opção for ligada. Não realiza operações sozinho.</string>
 </resources>
