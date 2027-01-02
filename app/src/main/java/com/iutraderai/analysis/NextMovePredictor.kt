@@ -70,6 +70,13 @@ class NextMovePredictor(
         lastSampleAt = Long.MIN_VALUE
     }
 
+    /** Apaga padrões positivos e negativos, mantendo o preditor pronto para reaprender. */
+    @Synchronized
+    fun resetLearning() {
+        learned.clear()
+        reset()
+    }
+
     @Synchronized
     fun evaluate(
         trend: Trend,
