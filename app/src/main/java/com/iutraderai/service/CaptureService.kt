@@ -104,6 +104,8 @@ class CaptureService : Service() {
     // One entry per continuous pattern. Rearms only after the 30s cycle ends and a fresh neutral analysis is seen.
     @Volatile private var entryConsumedForCurrentPattern = false
     @Volatile private var activeEntrySignal = TradeSignal.AGUARDAR
+    // Mantém a confirmação interna até o OCR conseguir capturar uma cotação nova.
+    @Volatile private var pendingEntrySignalForQuote = TradeSignal.AGUARDAR
     @Volatile private var activeEntryUntilElapsed = 0L
     @Volatile private var latestObservedPrice = Double.NaN
     private val priceQuoteReader = com.iutraderai.analysis.PriceQuoteReader()
@@ -636,6 +638,9 @@ class CaptureService : Service() {
             pendingTradeSignal = candidateSignal
             pendingTradeSignalFrames = 1
             confirmedTradeSignal = candidateSignal
+            if (activeEntrySignal == TradeSignal.AGUARDAR && pendingEntrySignalForQuote == TradeSignal.AGUARDAR) {
+                pendingEntrySignalForQuote = candidateSignal
+            }
         }
 
         if (confirmedTradeSignal != TradeSignal.AGUARDAR && confirmedTradeSignal != lastLoggedTradeSignal) {
@@ -650,7 +655,7 @@ class CaptureService : Service() {
         var forcedFreshQuote: Double? = null
         val needsFreshQuote = quoteLineY >= 0 && (
             (activeEntrySignal != TradeSignal.AGUARDAR && elapsedForQuote >= activeEntryUntilElapsed) ||
-            (activeEntrySignal == TradeSignal.AGUARDAR && confirmedTradeSignal != TradeSignal.AGUARDAR)
+            (activeEntrySignal == TradeSignal.AGUARDAR && pendingEntrySignalForQuote != TradeSignal.AGUARDAR)
         )
         if (needsFreshQuote) {
             val fresh = priceQuoteReader.read(
@@ -726,6 +731,7 @@ class CaptureService : Service() {
             anchorPixelsPerPrice = Double.NaN
             lastAnchoredMarkerY = -1
             activeEntrySignal = TradeSignal.AGUARDAR
+            pendingEntrySignalForQuote = TradeSignal.AGUARDAR
             activeEntryUntilElapsed = 0L
             // Cada operação termina um ciclo de análise. A próxima entrada
             // precisa de duas confirmações alinhadas, sem herdar a confirmação anterior.
@@ -748,10 +754,11 @@ class CaptureService : Service() {
         // Assim, o preço de entrada fica registrado numericamente e poderá ser
         // comparado com uma nova leitura OCR ao fim dos 30 segundos.
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
-            confirmedTradeSignal != TradeSignal.AGUARDAR &&
+            pendingEntrySignalForQuote != TradeSignal.AGUARDAR &&
             livePriceLine != null && det.chartRegion != null &&
             forcedFreshQuote != null && forcedFreshQuote.isFinite() && forcedFreshQuote > 0.0) {
-            val entrySignal = confirmedTradeSignal
+            val entrySignal = pendingEntrySignalForQuote
+            pendingEntrySignalForQuote = TradeSignal.AGUARDAR
             val entryY = livePriceLine.y
             activeEntrySignal = entrySignal
             entrySignalAtStart = entrySignal
