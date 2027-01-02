@@ -50,38 +50,44 @@ class PriceQuoteReader {
         try {
             val result = Tasks.await(
                 recognizer.process(InputImage.fromBitmap(bitmap, 0)),
-                500L,
+                1600L,
                 TimeUnit.MILLISECONDS
             )
             val candidates = mutableListOf<Triple<Double, Int, Int>>()
+            fun addCandidate(raw: String, centerX: Int, centerY: Int) {
+                if (centerX < cropWidth * 0.48f) return
+                val normalized = raw.replace(" ", "").replace(",", ".")
+                    .replace(Regex("[^0-9.]"), "")
+                if (normalized.count { it == '.' } > 1) return
+                if (normalized.length < 3 || normalized.length > 18) return
+                val value = normalized.toDoubleOrNull() ?: return
+                if (!value.isFinite() || value <= 0.0) return
+                candidates.add(Triple(value, kotlin.math.abs(centerY - priceLineY),
+                    normalized.substringAfter('.', "").length))
+            }
             for (block in result.textBlocks) {
                 for (line in block.lines) {
+                    val lineBox = line.boundingBox
+                    if (lineBox != null) addCandidate(line.text, lineBox.centerX(), top + lineBox.centerY())
                     for (element in line.elements) {
                         val box = element.boundingBox ?: continue
-                        val centerX = box.centerX()
-                        if (centerX < cropWidth * 0.58f) continue
-                        val normalized = element.text
-                            .replace(" ", "")
-                            .replace(",", ".")
-                            .replace(Regex("[^0-9.]"), "")
-                        if (normalized.count { it == '.' } > 1) continue
-                        if (normalized.length < 3 || normalized.length > 18) continue
-                        val value = normalized.toDoubleOrNull() ?: continue
-                        if (!value.isFinite() || value <= 0.0) continue
-                        val centerY = top + box.centerY()
-                        candidates.add(Triple(value, kotlin.math.abs(centerY - priceLineY), normalized.substringAfter('.', "").length))
+                        addCandidate(element.text, box.centerX(), top + box.centerY())
                     }
                 }
             }
             val precise = candidates.filter { it.third >= 4 }
-            val best = (precise.ifEmpty { candidates }).minByOrNull { it.second }?.first
+            val best = (precise.ifEmpty { candidates })
+                .minWithOrNull(compareBy<Triple<Double, Int, Int>> { it.second }.thenByDescending { it.third })
+                ?.first
             if (best != null) {
                 lastQuote = best
                 lastQuoteAt = nowMs
             }
             return best
         } catch (_: Throwable) {
-            return lastQuote.takeIf { it.isFinite() && nowMs - lastQuoteAt <= 1200L }
+            // Uma leitura forçada no fechamento nunca pode devolver cotação antiga.
+            return if (forceFresh) null
+                else lastQuote.takeIf { it.isFinite() && nowMs - lastQuoteAt <= 1200L }
         } finally {
             bitmap.recycle()
         }
