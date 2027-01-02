@@ -786,8 +786,8 @@ class CaptureService : Service() {
             LogStore.log("aprendizado", "ciclo encerrado; iniciando nova busca com duas confirmações alinhadas")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
-                overlay?.clearBotMarker(force = true)
-                overlay?.showWaitingForEntry()
+                // A correção final do OCR remove o marcador após 250ms;
+                // se não houve coordenada final válida, a expiração normal o remove.
             }
         }
 
