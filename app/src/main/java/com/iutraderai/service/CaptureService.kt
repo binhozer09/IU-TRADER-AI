@@ -119,6 +119,7 @@ class CaptureService : Service() {
     private var entryStrengthAtStart = com.iutraderai.analysis.TrendStrength.INDEFINIDA
     private var entryWins = 0
     private var entryLosses = 0
+    @Volatile private var discardCurrentEntryLearning = false
     private var signalReason = "iniciando análise"
     private val movementTracker = MovementTracker()
     private val trendStabilizer = TrendStabilizer()
@@ -298,10 +299,12 @@ class CaptureService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_RESET_LEARNING) {
+            discardCurrentEntryLearning = entrySignalAtStart != TradeSignal.AGUARDAR
             nextMovePredictor.resetLearning()
             getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
                 .edit().remove("outcomes").apply()
-            LogStore.log("aprendizado", "padrões aprendidos apagados; coleta reiniciada")
+            LogStore.log("aprendizado", "padrões aprendidos apagados; coleta reiniciada" +
+                if (discardCurrentEntryLearning) "; resultado da operação já em andamento não será reaprendido" else "")
             return START_NOT_STICKY
         }
         // Foreground PRIMEIRO, sempre, mesmo em caminho de erro: quem chamou
@@ -670,7 +673,7 @@ class CaptureService : Service() {
             // Um lado só, +1 por ciclo, sempre: sem dado válido conta erro,
             // nunca descarta o ciclo sem somar no placar.
             if (won) entryWins++ else entryLosses++
-            if (validResult) {
+            if (validResult && !discardCurrentEntryLearning) {
                 nextMovePredictor.recordOutcome(
                     entryTrendAtStart, entryMovementAtStart, entryStrengthAtStart, won
                 )
@@ -678,7 +681,10 @@ class CaptureService : Service() {
                     .edit().putString("outcomes", nextMovePredictor.exportLearning()).apply()
                 LogStore.log("aprendizado", "resultado aprendido: " + (if (won) "ACERTO" else "ERRO") +
                     "; tendência=$entryTrendAtStart movimento=$entryMovementAtStart força=$entryStrengthAtStart")
+            } else if (discardCurrentEntryLearning) {
+                LogStore.log("aprendizado", "resultado de operação iniciada antes do reset não foi adicionado aos novos padrões")
             }
+            discardCurrentEntryLearning = false
             LogStore.log("resultado", "ciclo 30s finalizado: " +
                 (if (won) "ACERTO" else "ERRO") +
                 "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
