@@ -124,6 +124,7 @@ class CaptureService : Service() {
     private var entryStrengthAtStart = com.iutraderai.analysis.TrendStrength.INDEFINIDA
     private var entryWins = 0
     private var entryLosses = 0
+    @Volatile private var entryResultsLoaded = false
     @Volatile private var discardCurrentEntryLearning = false
     private var signalReason = "iniciando análise"
     private val movementTracker = MovementTracker()
@@ -298,6 +299,14 @@ class CaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         LogStore.init(filesDir)
+        if (!entryResultsLoaded) {
+            val savedResults = getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
+            entryWins = savedResults.getInt("entry_wins", 0).coerceAtLeast(0)
+            entryLosses = savedResults.getInt("entry_losses", 0).coerceAtLeast(0)
+            entryResultsLoaded = true
+            mainHandler.post { overlay?.setEntryResults(entryWins, entryLosses) }
+            LogStore.log("resultado", "placar carregado: acertos=$entryWins erros=$entryLosses")
+        }
         if (intent?.action == ACTION_STOP) {
             LogStore.log("captura", "ACTION_STOP recebido")
             stopCapture("parada pelo usuário (PARAR CAPTURA)")
@@ -719,9 +728,10 @@ class CaptureService : Service() {
                 .takeIf { it.isFinite() && it > 0.0 }
             val validOcrResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0 &&
                 finalPrice != null
-            // Com preço de entrada e preço final válidos, todo ciclo termina
-            // em ACERTO ou ERRO. Nunca deixa a operação sem contabilização.
-            val validResult = validOcrResult
+            // Todo ciclo confirmado de 30s precisa atualizar o placar.
+            // Se o OCR falhar, contabiliza ERRO para não deixar a operação
+            // invisível no contador; esse fallback NÃO alimenta o aprendizado.
+            val validResult = true
             // No fechamento, usa o OCR final + escala calibrada para fazer
             // uma última correção visual da linha até o preço original da entrada.
             // O preço de entrada permanece imutável; o preço final serve apenas
@@ -738,16 +748,22 @@ class CaptureService : Service() {
                 }
                 LogStore.log("OCR", "correção final da linha roxa: preçoEntrada=$entryPriceAtStart preçoFinal=$finalPrice yOriginalRecalculado=$closingAnchorY")
             }
-            val won = validResult && when (finishedSignal) {
+            val won = validOcrResult && when (finishedSignal) {
                 TradeSignal.COMPRA -> finalPrice!! > entryPriceAtStart
                 TradeSignal.VENDA -> finalPrice!! < entryPriceAtStart
                 else -> false
             }
-            // Sem OCR fresco, resultado inconclusivo: não fabrica erro nem
-            // contamina a memória de aprendizado com uma comparação inválida.
-            if (validResult) {
-                if (won) entryWins++ else entryLosses++
-            }
+            if (won) entryWins++ else entryLosses++
+            getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("entry_wins", entryWins)
+                .putInt("entry_losses", entryLosses)
+                .apply()
+            LogStore.log("resultado", if (validOcrResult) {
+                "placar atualizado por OCR: " + (if (won) "ACERTO" else "ERRO")
+            } else {
+                "OCR sem preço válido; ciclo contabilizado como ERRO por fallback"
+            })
             if (validResult && !discardCurrentEntryLearning) {
                 nextMovePredictor.recordOutcome(
                     entryTrendAtStart, entryMovementAtStart, entryStrengthAtStart, won
@@ -763,7 +779,7 @@ class CaptureService : Service() {
             LogStore.log("resultado", "ciclo 30s finalizado: " +
                 (if (!validResult) "INCONCLUSIVO (OCR sem leitura válida)" else if (won) "ACERTO" else "ERRO") +
                 "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
-                "método=${if (validOcrResult) "OCR numérico fresco" else "OCR indisponível; placar preservado"}; " +
+                "método=${if (validOcrResult) "OCR numérico" else "OCR indisponível; ERRO contabilizado por fallback"}; " +
                 "acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
