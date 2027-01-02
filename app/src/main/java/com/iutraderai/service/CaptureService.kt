@@ -110,6 +110,11 @@ class CaptureService : Service() {
     private var entryPriceAtStart = Double.NaN
     // Posição da faixa no instante da entrada: fallback quando o OCR falha no fechamento.
     private var entryPriceLineYAtStart = -1
+    // Calibração dinâmica preço↔pixel para manter o marcador no preço original durante o deslocamento do gráfico.
+    private var lastAnchorSamplePrice = Double.NaN
+    private var lastAnchorSampleY = -1
+    private var anchorPixelsPerPrice = Double.NaN
+    private var lastAnchoredMarkerY = -1
     // Última posição conhecida da faixa: se a linha sumir no quadro do
     // fechamento, o ciclo ainda fecha e conta com esta posição.
     private var lastKnownPriceLineY = -1
@@ -629,6 +634,46 @@ class CaptureService : Service() {
             lastLoggedTradeSignal = confirmedTradeSignal
         }
 
+        // Mantém a linha roxa ancorada ao preço numérico da entrada.
+        // A escala vertical é calibrada pelo deslocamento observado da faixa
+        // branca em relação às mudanças do preço OCR (pixels por unidade).
+        if (activeEntrySignal != TradeSignal.AGUARDAR &&
+            livePriceLine != null && currentPriceQuote != null &&
+            currentPriceQuote.isFinite() && currentPriceQuote > 0.0 &&
+            entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0) {
+            val samplePrice = currentPriceQuote
+            val sampleY = livePriceLine.y
+            if (lastAnchorSamplePrice.isFinite() && lastAnchorSampleY >= 0) {
+                val dp = samplePrice - lastAnchorSamplePrice
+                val dy = sampleY - lastAnchorSampleY
+                if (kotlin.math.abs(dp) > 1e-10 && kotlin.math.abs(dy) >= 1) {
+                    val measuredScale = -dy.toDouble() / dp
+                    if (measuredScale.isFinite() && measuredScale in 0.01..10_000_000.0) {
+                        anchorPixelsPerPrice = if (anchorPixelsPerPrice.isFinite()) {
+                            anchorPixelsPerPrice * 0.7 + measuredScale * 0.3
+                        } else measuredScale
+                    }
+                }
+            }
+            if (!lastAnchorSamplePrice.isFinite() ||
+                kotlin.math.abs(samplePrice - lastAnchorSamplePrice) > 1e-10 ||
+                sampleY != lastAnchorSampleY) {
+                lastAnchorSamplePrice = samplePrice
+                lastAnchorSampleY = sampleY
+            }
+            if (anchorPixelsPerPrice.isFinite()) {
+                val anchoredY = (sampleY +
+                    (samplePrice - entryPriceAtStart) * anchorPixelsPerPrice)
+                    .toInt().coerceIn(det.chartRegion?.top ?: 0, (det.chartRegion?.bottom ?: h) - 1)
+                if (kotlin.math.abs(anchoredY - lastAnchoredMarkerY) >= 1) {
+                    lastAnchoredMarkerY = anchoredY
+                    mainHandler.post {
+                        overlay?.updateBotMarkerAtY(anchoredY, det.chartRegion, w, h)
+                    }
+                }
+            }
+        }
+
         // Entrada e fechamento usam leitura OCR fresca da faixa de preço,
         // nunca o valor em cache de até 700 ms atrás.
         val elapsedForQuote = SystemClock.elapsedRealtime()
@@ -707,6 +752,10 @@ class CaptureService : Service() {
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
             entryPriceLineYAtStart = -1
+            lastAnchorSamplePrice = Double.NaN
+            lastAnchorSampleY = -1
+            anchorPixelsPerPrice = Double.NaN
+            lastAnchoredMarkerY = -1
             activeEntrySignal = TradeSignal.AGUARDAR
             activeEntryUntilElapsed = 0L
             // Cada operação termina um ciclo de análise. A próxima entrada
@@ -739,6 +788,10 @@ class CaptureService : Service() {
             entryPriceAtStart = currentPriceQuote
                 ?.takeIf { it.isFinite() && it > 0.0 } ?: Double.NaN
             entryPriceLineYAtStart = entryY
+            lastAnchorSamplePrice = entryPriceAtStart
+            lastAnchorSampleY = entryY
+            anchorPixelsPerPrice = Double.NaN
+            lastAnchoredMarkerY = entryY
             entryTrendAtStart = trend
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
