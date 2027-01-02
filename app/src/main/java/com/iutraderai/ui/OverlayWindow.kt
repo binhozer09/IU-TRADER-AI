@@ -485,7 +485,7 @@ class OverlayWindow(
                 }
             }
             botMarkerExpiry = expiry
-            markerHandler.postDelayed(expiry, durationMs)
+            markerHandler.postDelayed(expiry, durationMs + 350L)
             startMarkerTick(generation)
         } catch (t: Throwable) {
             clearBotMarker(force = true)
@@ -549,6 +549,40 @@ class OverlayWindow(
         val text = Regex("""\b\d{1,2}\s*s\b""").replaceFirst(template, "${remainingSeconds()}s")
         setTextIfChanged(nextMoveText, text)
         nextMoveText.setTextColor(if (template.contains("COMPRA")) 0xFF4CAF50.toInt() else 0xFFF44336.toInt())
+    }
+
+    /**
+     * Correção final solicitada pelo OCR: reposiciona a linha no nível do
+     * preço original calculado no quadro de fechamento e a remove logo depois.
+     * Não altera o prazo do contador nem o preço usado no resultado.
+     */
+    fun finishBotMarkerAtY(
+        yCapture: Int,
+        chartRegion: RectPx?,
+        captureWidth: Int,
+        captureHeight: Int
+    ) {
+        if (botMarkerView == null || chartRegion == null ||
+            captureWidth < 1 || captureHeight < 1) return
+        val (_, screenH) = screenSize()
+        val sy = screenH.toFloat() / captureHeight
+        val y = (yCapture * sy).toInt().coerceIn(0, screenH - 1)
+        val params = botMarkerLayoutParams ?: return
+        params.y = y - params.height / 2
+        botMarkerFixedY = params.y
+        try {
+            wm.updateViewLayout(botMarkerView, params)
+            botMarkerBounds = RectPx(chartRegion.left, yCapture - 14, chartRegion.right, yCapture + 14)
+            val generation = botMarkerGeneration
+            markerHandler.postDelayed({
+                if (generation == botMarkerGeneration) {
+                    clearBotMarker(force = true)
+                    showWaitingForEntry()
+                }
+            }, 250L)
+        } catch (t: Throwable) {
+            LogStore.logError("overlay", "falha na correção final da linha roxa pelo OCR", t)
+        }
     }
 
     fun clearBotMarker(force: Boolean = false) {
