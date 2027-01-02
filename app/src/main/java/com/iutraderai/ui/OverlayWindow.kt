@@ -444,8 +444,7 @@ class OverlayWindow(
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -458,8 +457,10 @@ class OverlayWindow(
             }
         }
         val generation = ++botMarkerGeneration
-        // Congela a posição absoluta da tela no instante da entrada. Não usa
-        // mais a linha de preço nem qualquer coordenada do gráfico durante os 30s.
+        // Congela a posição absoluta do display no instante da entrada.
+        // Esta janela é independente do conteúdo rolável do gráfico: depois
+        // de adicionada, só o countdown atualiza; X/Y nunca são recalculados
+        // a partir dos candles ou da faixa de preço durante os 30 segundos.
         botMarkerView = marker
         botMarkerLayoutParams = markerParams
         botMarkerFixedX = segmentLeft
