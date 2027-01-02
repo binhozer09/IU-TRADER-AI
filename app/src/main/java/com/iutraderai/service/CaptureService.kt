@@ -669,9 +669,7 @@ class CaptureService : Service() {
         // e não inventa um resultado.
         val finalAccessibilityQuote = forcedFreshQuote
         if (activeEntrySignal != TradeSignal.AGUARDAR &&
-            elapsedNow >= activeEntryUntilElapsed &&
-            finalAccessibilityQuote != null && finalAccessibilityQuote.isFinite() && finalAccessibilityQuote > 0.0 &&
-            entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0) {
+            elapsedNow >= activeEntryUntilElapsed) {
             val finishedSignal = entrySignalAtStart
             // Resultado exclusivamente pelo OCR numérico. Nunca reutiliza uma
             // cotação antiga nem a coordenada Y da faixa: o gráfico pode rolar
@@ -680,21 +678,25 @@ class CaptureService : Service() {
             // Não reutiliza cotação em cache nem valor antigo observado durante
             // a operação: o placar depende da comparação real dos dois preços.
             val finalPrice = finalAccessibilityQuote
-            val validAccessibilityResult = true
-            val validResult = true
-            val won = validAccessibilityResult && when (finishedSignal) {
+            val validResult = finalPrice != null && finalPrice.isFinite() && finalPrice > 0.0 &&
+                entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0
+            val won = validResult && when (finishedSignal) {
                 TradeSignal.COMPRA -> finalPrice!! > entryPriceAtStart
                 TradeSignal.VENDA -> finalPrice!! < entryPriceAtStart
                 else -> false
             }
-            if (won) entryWins++ else entryLosses++
-            getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
-                .edit()
-                .putInt("entry_wins", entryWins)
-                .putInt("entry_losses", entryLosses)
-                .apply()
-            LogStore.log("resultado", "placar atualizado por comparação de texto acessível: " +
-                (if (won) "ACERTO" else "ERRO"))
+            if (validResult) {
+                if (won) entryWins++ else entryLosses++
+                getSharedPreferences("iu_trader_learning", Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt("entry_wins", entryWins)
+                    .putInt("entry_losses", entryLosses)
+                    .apply()
+                LogStore.log("resultado", "placar atualizado por comparação numérica acessível: " +
+                    (if (won) "ACERTO" else "ERRO"))
+            } else {
+                LogStore.log("resultado", "ciclo terminou sem preço numérico de entrada/saída; não contabilizado")
+            }
             if (validResult && !discardCurrentEntryLearning) {
                 nextMovePredictor.recordOutcome(
                     entryTrendAtStart, entryMovementAtStart, entryStrengthAtStart, won
@@ -739,18 +741,20 @@ class CaptureService : Service() {
             }
         }
 
-        // A entrada só começa quando a Acessibilidade entrega o número da faixa.
-        // O preço fica congelado na linha roxa e será comparado com nova leitura após 30s.
+        // A operação interna começa no instante da confirmação visual.
+        // A Acessibilidade serve apenas para comparar preços; nunca pode bloquear
+        // a linha roxa nem o cronômetro interno de 30 segundos.
         if (activeEntrySignal == TradeSignal.AGUARDAR &&
             pendingEntrySignalForQuote != TradeSignal.AGUARDAR &&
-            livePriceLine != null && det.chartRegion != null &&
-            forcedFreshQuote != null && forcedFreshQuote.isFinite() && forcedFreshQuote > 0.0) {
+            (livePriceLine != null || lastKnownPriceLineY >= 0) &&
+            det.chartRegion != null) {
             val entrySignal = pendingEntrySignalForQuote
             pendingEntrySignalForQuote = TradeSignal.AGUARDAR
-            val entryY = livePriceLine.y
+            val entryY = livePriceLine?.y ?: lastKnownPriceLineY
+            val entryQuote = forcedFreshQuote ?: currentPriceQuote
             activeEntrySignal = entrySignal
             entrySignalAtStart = entrySignal
-            entryPriceAtStart = forcedFreshQuote
+            entryPriceAtStart = entryQuote?.takeIf { it.isFinite() && it > 0.0 } ?: Double.NaN
             entryPriceLineYAtStart = entryY
             lastAnchorSamplePrice = entryPriceAtStart
             lastAnchorSampleY = entryY
@@ -760,7 +764,8 @@ class CaptureService : Service() {
             entryMovementAtStart = movementDirection
             entryStrengthAtStart = reading.strength
             activeEntryUntilElapsed = elapsedNow + 30_000L
-            LogStore.log("previsão", "entrada confirmada e marcador solicitado=$entrySignal; preço acessível de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; comparação por Acessibilidade após 30s")
+            entryConsumedForCurrentPattern = true
+            LogStore.log("previsão", "OPERAÇÃO INTERNA INICIADA imediatamente após confirmação=$entrySignal; preço acessível de entrada=$entryPriceAtStart; linha roxa fixa em y=$entryY; cronômetro interno=30s")
             mainHandler.post {
                 overlay?.setEntryResults(entryWins, entryLosses)
                 overlay?.startBotEntry(entrySignal, entryY, det.chartRegion, 30_000L, w, h, entryPriceAtStart)
