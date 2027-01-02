@@ -689,8 +689,7 @@ class CaptureService : Service() {
             LogStore.log("resultado", "ciclo 30s finalizado: " +
                 (if (won) "ACERTO" else "ERRO") +
                 "; previsão=$finishedSignal preçoEntrada=$entryPriceAtStart preçoFinalOCR=$finalPrice " +
-                "linhaEntradaY=$entryPriceLineYAtStart linhaFinalY=$finalLineY; " +
-                "método=${if (validOcrResult) "OCR" else if (validVisualResult) "posição da faixa (fallback)" else "sem dado, erro contado"}; " +
+                "método=${if (validOcrResult) "OCR numérico" else "OCR indisponível, erro contado"}; " +
                 "acertos=$entryWins erros=$entryLosses")
             entrySignalAtStart = TradeSignal.AGUARDAR
             entryPriceAtStart = Double.NaN
