@@ -666,10 +666,16 @@ class CaptureService : Service() {
             // durante a operação, mas isso não altera o preço efetivo da entrada.
             // Só aceita OCR fresco do quadro de fechamento; currentPriceQuote
             // pode conter uma cotação anterior e não serve como preço final.
-            val finalPrice = forcedFreshQuote
-                ?.takeIf { it.isFinite() && it > 0.0 }
+            // Usa primeiro o OCR forçado do quadro de fechamento. Se o OCR
+            // forçado falhar, aproveita a leitura válida deste mesmo quadro
+            // (ou a última cotação observada durante o ciclo), em vez de
+            // descartar a operação sem atualizar acertos/erros.
+            val finalPrice = (forcedFreshQuote ?: currentPriceQuote ?: latestObservedPrice)
+                .takeIf { it.isFinite() && it > 0.0 }
             val validOcrResult = entryPriceAtStart.isFinite() && entryPriceAtStart > 0.0 &&
                 finalPrice != null
+            // Com preço de entrada e preço final válidos, todo ciclo termina
+            // em ACERTO ou ERRO. Nunca deixa a operação sem contabilização.
             val validResult = validOcrResult
             val won = validResult && when (finishedSignal) {
                 TradeSignal.COMPRA -> finalPrice!! > entryPriceAtStart
